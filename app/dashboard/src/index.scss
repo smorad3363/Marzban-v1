@@ -336,3 +336,70 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
 @media (min-width: 80em) { .user-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 29.99em) { .user-card-grid { padding: 6px; gap: 10px; } .user-card { padding: 10px; gap: 8px; } }
 @media (prefers-reduced-motion: reduce) { .user-card-action:active { transform: none; } }
+
+/* Colorlib Login Page 03-inspired presentation. No auth or form changes. */
+@property --login-v03-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+@keyframes login-v03-rotate { to { --login-v03-angle: 360deg; } }
+.console-login {
+  --login-bg: #f1f3fa;
+  --login-card: #ffffff;
+  --login-text: #191c2b;
+  --login-muted: #596178;
+  --login-line: #cdd2e3;
+  --login-input: #f8f9fd;
+  --login-focus: #6452cf;
+  --panel-accent: var(--login-focus);
+  --panel-text-muted: var(--login-muted);
+  --panel-text: var(--login-text);
+  --panel-input: var(--login-input);
+  --panel-border: var(--login-line);
+  --panel-border-strong: var(--login-line);
+  --panel-surface: var(--login-card);
+  color: var(--login-text);
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  align-content: center;
+  justify-items: center;
+  gap: 0 !important;
+  padding: 24px 16px !important;
+  background-color: var(--login-bg);
+  background-image: radial-gradient(ellipse at 50% 40%, rgba(108,80,224,.13), transparent 60%), linear-gradient(rgba(137,149,190,.09) 1px, transparent 1px), linear-gradient(90deg, rgba(137,149,190,.09) 1px, transparent 1px);
+  background-size: auto, 32px 32px, 32px 32px;
+}
+.chakra-ui-dark .console-login {
+  --login-bg: #090b13;
+  --login-card: #10131e;
+  --login-text: #f0f2fa;
+  --login-muted: #a4adc1;
+  --login-line: #30364a;
+  --login-input: #0c0f19;
+  --login-focus: #a89bff;
+}
+.console-login > :first-child {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 448px;
+  min-height: 0 !important;
+  padding: clamp(24px, 5vw, 36px) !important;
+  border: 2px solid transparent;
+  border-radius: 22px;
+  background: linear-gradient(var(--login-card), var(--login-card)) padding-box, conic-gradient(from var(--login-v03-angle, 0deg), #7865f4, #343651 32%, #48d8ed 58%, #343651 83%, #7865f4) border-box;
+  animation: login-v03-rotate 10s linear infinite;
+  box-shadow: 0 24px 80px rgba(0,0,0,.20), 0 0 44px rgba(113,92,228,.10);
+}
+.console-login > :first-child > :nth-child(2) { flex: 0 1 auto !important; padding-block: 28px !important; }
+.console-login > :first-child > :nth-child(2) > div { max-width: 100% !important; }
+.console-login .console-login-story { display: none !important; }
+.console-login h1 { font-size: clamp(25px, 5vw, 30px) !important; }
+.console-login .console-brand-symbol { color:var(--login-focus); border-color:var(--login-line); background:var(--login-input); }
+.console-login .chakra-input { min-height: 48px; color:var(--login-text); background:var(--login-input); border-color:var(--login-line); }
+.console-login .chakra-input::placeholder { color:var(--login-muted); opacity:.85; }
+.console-login .chakra-input:focus-visible { border-color:var(--login-focus); }
+.console-login button[type="submit"] { background:#6754da; color:#fff; font-weight:700; }
+.console-login button[type="submit"]:hover { background:#5945c9; }
+.console-login button[type="submit"]:active { background:#4d3bb6; }
+@media (prefers-reduced-motion: reduce) { .console-login > :first-child { animation:none; } }
