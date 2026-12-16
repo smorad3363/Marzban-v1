@@ -560,7 +560,6 @@
   "admins.role": "نقش ادمین",
   "admins.roleHelp": "مالک از طریق ابزار مدیریت خط فرمان سرور تعیین می‌شود.",
   "admins.role.OWNER": "مالک",
-  "admins.role.SUPER_ADMIN": "مدیر ارشد",
   "admins.role.ADMIN": "ادمین",
   "admins.managerAdmins": "ادمین‌های ارشد",
   "admins.creditLedgerHelp": "برای تغییر اعتبار از بخش دادن یا پس‌گرفتن اعتبار استفاده کنید.",
