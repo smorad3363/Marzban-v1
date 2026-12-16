@@ -346,27 +346,23 @@ $ sudo docker-compose exec -it marzban bash
 برای کسب اطلاعات بیشتر می توانید [مستندات CLI مرزبان](./cli/README.md) را مطالعه کنید.
 
 
-# نود داخلی مرزبان
+# نود مرزبان
 
-در V1.0.3، **Node Runtime V2** داخل خود مرزبان قرار دارد و دیگر به پکیج یا ایمیج جداگانه Marzban-node نیاز نیست. نود از همان ایمیج نسخه‌بندی‌شده پنل استفاده می‌کند، دیتابیس MySQL ندارد و اطلاعاتش به‌صورت جداگانه در `/opt/marzban-node` و `/var/lib/marzban-node` نگهداری می‌شود.
-
-از بخش **Nodes** در Master، Certificate نود را کپی کنید؛ کلید خصوصی پنل نباید روی نود قرار بگیرد. سپس دستور زیر را روی سرور نود اجرا کنید. نصب‌کننده خودش از شما می‌خواهد کل PEM را از `BEGIN CERTIFICATE` تا `END CERTIFICATE` paste کنید:
+برای نصب نود جدید فقط از نصب‌کننده مستقل و به‌روز [Marzban-scripts](https://github.com/smorad3363/Marzban-scripts) استفاده کنید. گواهی نود را از بخش Nodes پنل کپی کنید؛ کلید خصوصی پنل را منتقل نکنید.
 
 ```bash
-sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/smorad3363/Marzban-v1/main/scripts/marzban.sh)" @ node install --version latest
+sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/smorad3363/Marzban-scripts/master/marzban-node.sh)" @ install --name master
 ```
 
-برای نصب غیرتعاملی/اتوماتیک، گزینه `--client-cert-file /path/to/panel-client.crt` همچنان پشتیبانی می‌شود.
-
-دستورهای کاربردی:
+آپدیت و بررسی نود با نام master:
 
 ```bash
-marzban node status
-marzban node logs
-marzban node update --version latest
+master update
+master status
+master logs
 ```
 
-Node Runtime V2 از اعتبارسنجی سخت‌گیرانه گواهی، تحویل پایدار رویدادها و تشخیص IP بر اساس capability تأییدشده استفاده می‌کند. اگر پنل و نود روی یک سرور باشند، CLI نود در `/usr/local/bin/marzban-node` جدا نگه داشته می‌شود و آپدیت نود، CLI یا metadata نسخه پنل را بازنویسی نمی‌کند.
+مسیر نصب جدید نود داخلی V2 در شاخه اصلی بازنشسته شده است. کد و مدیریت نودهای موجود برای حفظ سازگاری باقی می‌ماند؛ مهاجرت خودکار انجام نمی‌شود. تگ‌های تاریخی بدون تغییر باقی می‌مانند.
 
 # ارسال اعلان‌ها به آدرس وبهوک
 شما می‌توانید آدرسی را برای مرزبان فراهم کنید تا تغییرات کاربران را به صورت اعلان برای شما ارسال کند.

@@ -388,7 +388,13 @@ marzban cli [OPTIONS] COMMAND [ARGS]...
 # Marzban Node
 
 Проект Marzban представляет [Marzban-node](https://github.com/gozargah/marzban-node), который помогает Вам в распределении инфраструктуры. С помощью Marzban-node можно распределить инфраструктуру по нескольким узлам, получив такие преимущества, как высокая доступность, масштабируемость и гибкость. Marzban-node позволяет пользователям подключаться к различным серверам, предоставляя им гибкость в выборе, а не ограничиваться только одним сервером.
-Более подробная информация и инструкции по установке приведены в [официальной документации Marzban-node](https://github.com/gozargah/marzban-node).
+Для новых узлов используйте только поддерживаемый установщик [Marzban-scripts](https://github.com/smorad3363/Marzban-scripts):
+
+```bash
+sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/smorad3363/Marzban-scripts/master/marzban-node.sh)" @ install --name master
+```
+
+Обновление: `master update`.
 
 
 # Webhook уведомления

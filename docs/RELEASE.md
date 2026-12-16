@@ -16,8 +16,17 @@ For a **future** release:
 marzban update --version v1.1.10
 sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/smorad3363/Marzban-v1/v1.1.10/scripts/marzban.sh)" @ install --version v1.1.10 --database mysql
 sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/smorad3363/Marzban-v1/v1.1.10/scripts/marzban.sh)" @ install-script v1.1.10
-sudo marzban node install --version v1.1.10
 ```
+
+## Current node installation policy
+
+For new nodes use only the maintained standalone installer:
+
+```bash
+sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/smorad3363/Marzban-scripts/master/marzban-node.sh)" @ install --name master
+```
+
+Update it with `master update`. The built-in V2 runtime and historical release tags remain available for existing deployments and compatibility tests; the public fresh-install entry on current main is retired.
 
 ## Permanent latest-stable entry point
 

@@ -38,7 +38,7 @@ def test_node_installer_is_release_verified_and_keeps_panel_private_key_off_node
     assert 'release_commit_for_version "$expected_version"' in installer
     assert 'org.opencontainers.image.revision' in installer
     assert 'Built-in Node deployment accepts published release versions only.' in installer
-    assert 'marzban node <install|update|status|doctor|logs>' in installer
+    assert 'marzban node <update|status|doctor|logs>' in installer
     assert 'shift; node_command "$@";;' in installer
     assert 'NODE_SCRIPT_PATH="/usr/local/bin/marzban-node"' in installer
     node_section = installer.split("node_is_installed()", 1)[1].split("rollback_command()", 1)[0]
@@ -280,3 +280,14 @@ node_doctor_command
     assert failed.returncode != 0
     assert "Stored panel client certificate is missing" in failed.stdout
     assert "super-secret-sentinel" not in failed.stdout
+
+
+def test_retired_public_node_install_is_non_mutating():
+    result = subprocess.run(
+        ["bash", "-c", 'source scripts/marzban.sh; node_install_command() { echo UNEXPECTED_INSTALL; return 0; }; node_command install --version latest'],
+        text=True, capture_output=True,
+    )
+    assert result.returncode != 0
+    assert "UNEXPECTED_INSTALL" not in result.stdout
+    assert "Marzban-scripts/master/marzban-node.sh" in result.stdout
+    assert "@ install --name master" in result.stdout

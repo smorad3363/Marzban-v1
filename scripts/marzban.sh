@@ -2939,17 +2939,21 @@ node_command() {
     local action="${1:-help}"
     [ "$#" -gt 0 ] && shift || true
     case "$action" in
-        install) node_install_command "$@" ;;
+        install)
+            colorized_echo red "Built-in Node fresh installation is retired. Use the maintained standalone installer:"
+            printf '%s\n' 'sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/smorad3363/Marzban-scripts/master/marzban-node.sh)" @ install --name master'
+            return 1
+            ;;
         update) node_update_command "$@" ;;
         status) node_status_command "$@" ;;
         doctor) node_doctor_command "$@" ;;
         logs) node_logs_command "$@" ;;
         help|-h|--help)
-            echo "Usage: marzban node <install|update|status|doctor|logs> [options]"
+            echo "Usage: marzban node <update|status|doctor|logs> [options]"
             ;;
         *)
             colorized_echo red "Unknown node command: $action"
-            echo "Usage: marzban node <install|update|status|doctor|logs> [options]"
+            echo "Usage: marzban node <update|status|doctor|logs> [options]"
             return 1
             ;;
     esac
@@ -3027,7 +3031,7 @@ usage() {
     colorized_echo yellow "  rollback        $(tput sgr0)– Roll back to an exact version"
     colorized_echo yellow "  version         $(tput sgr0)– Show CLI, runtime, image, and digest integrity"
     colorized_echo yellow "  mysql-upgrade   $(tput sgr0)– Safely migrate MySQL to ${MYSQL_TARGET_IMAGE}"
-    colorized_echo yellow "  node            $(tput sgr0)– Install, update, inspect, or read logs from built-in Node Runtime V2"
+    colorized_echo yellow "  node            $(tput sgr0)– Manage existing built-in Node Runtime V2 deployments"
     colorized_echo yellow "  uninstall       $(tput sgr0)– Uninstall Marzban"
     colorized_echo yellow "  install-script  $(tput sgr0)– Install Marzban script"
     colorized_echo yellow "  backup          $(tput sgr0)– Manual backup launch"
