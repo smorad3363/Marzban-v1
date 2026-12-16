@@ -16,7 +16,7 @@ for (const detail of ['IntegrityError SQLAlchemy', 'خطا: SELECT password FROM
   assert.ok(/^\[[A-Za-z0-9_.:-]+\] /.test(result), 'Expected safe structured error code');
 }
 assert.ok(localizedApiError({ data: { detail: { code: 'backup_missing_part', part: 3, total: 4 } } }).includes('3'));
-assert.ok(!localizedApiError({ data: { detail: { code: 'plan_only_direct_edit_forbidden' } } }).includes('forbidden'));
+assert.equal(localizedApiError({ data: { detail: { code: 'plan_only_direct_edit_forbidden' } } }), '[plan_only_direct_edit_forbidden] این کاربر فقط از طریق پلن قابل تغییر است.');
 assert.equal(safeUserMessage('نام کاربری تکراری است.'), 'نام کاربری تکراری است.');
 assert.equal(safeUserMessage('Traceback: خطای داخلی'), null);
 console.log('UI error mapping: 8 assertions passed');
