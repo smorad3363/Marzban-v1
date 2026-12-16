@@ -136,10 +136,21 @@ if (process.argv.includes('--record')) {
     "marzban-cli.py": "793e98694d637e5dacdc3b670620904cf7df72a9020c28b4ed3da7531198c5a2",
     "tests/test_cli_admin_bootstrap.py": "4d3b1bf3d561ed4ef0646e329afcb478d1aef07aff950abcd0b243e4acc00edd"
 };
+  // Explicit owner duration and public error correction; exact digests only.
+  const approvedNewMasterFix = {
+    "app/utils/user_duration.py": "574b3114ce5449ae1e0987c539fb409a1b5b8190b9305b512985e035a5fdcedc",
+    "app/db/crud.py": "f49c8d862aae662726a8c2732f80af67abebf47920242f1fb130015da20a9fb6",
+    "app/routers/user.py": "f338cf6d22203d094f3eee94346e6e4b418614d3359e31fe6303a73663f8959c",
+    "app/routers/admin_hierarchy.py": "20c118a1e8caf90d0b41ae2c8521aed579da742d34df624c9157c564271de29d",
+    "app/utils/api_errors.py": "a686391680bf9aeb3b2b600fd83ae8418ec990fd7f184be0a41929e28f9b2cf4",
+    "tests/test_capped_duration_policy.py": "019494b59b00f1c9ce839124dc058209ab43b4b1b87fb510eeacdaca5f79b52f",
+    "tests/test_stage4_api_errors.py": "8d6bd4053edbb9cd189662197afa7e3a88ce27f3e50eda89e3dfd4ebf87b1a24",
+    "app/utils/marzhelp_policy.py": "2e0ea0e7ed162a42eb35075342a26731c2dec285eb1a81f5488f65ecc21c84f0"
+};
   for (const file of protectedNames) {
     if (approvedFeatureFile(file)) continue;
     const digest = crypto.createHash('sha256').update(fs.readFileSync(path.join(repository, file))).digest('hex');
-    assert.equal(digest, approvedCliPasswordFix[file] || protectedFiles[file], file + ': protected backend, API or policy source changed');
+    assert.equal(digest, approvedNewMasterFix[file] || approvedCliPasswordFix[file] || protectedFiles[file], file + ': protected backend, API or policy source changed');
   }
   console.log(`Preserved original API payloads, unaffected query/action contracts and protected backend sources across ${Object.keys(contracts).length} files; approved workspace interactions have behavioral coverage.`);
 }
