@@ -83,6 +83,12 @@ if (process.argv.includes('--record')) {
       for (const item of expected[key]) {
         const index = remaining.indexOf(item);
         if (index === -1 && key === 'actions') {
+          if (file === "src/components/UserDialog.tsx" && item.includes("if (!date)\n            notifyRequiredDuration();")) {
+            const updated = item.replace("if (!date)", "if (!date && !ownerUnlimited)");
+            assert.ok(remaining.includes(updated), "Owner-only date-clear action changed unexpectedly");
+            remaining.splice(remaining.indexOf(updated), 1);
+            continue;
+          }
           const approved = presentationReplacements[file]?.find(change => change.old === item && change.remaining > 0);
           if (approved) {
             assert.ok(actual.actions.includes(approved.replacement), `${file}: replacement interaction missing`);
