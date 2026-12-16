@@ -9,7 +9,7 @@ from collections import Counter
 from datetime import date, datetime, timezone
 from typing import Iterable
 
-from sqlalchemy import and_, exists, or_
+from sqlalchemy import and_, exists, func, or_
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -128,7 +128,10 @@ def role_code(admin: Admin | object) -> str:
 def is_owner(db: Session, admin: Admin | object) -> bool:
     if not hierarchy_enabled(db):
         return bool(getattr(admin, "is_sudo", False))
-    return role_code(admin) == OWNER and getattr(admin, "id", None) == owner_id(db)
+    # The singleton selected by create-owner is authoritative, even if legacy
+    # role metadata has drifted. Never trust a standalone sudo/role flag.
+    selected = owner_id(db)
+    return selected is not None and getattr(admin, "id", None) == selected
 
 
 def can_manage_children(db: Session, admin: Admin | object) -> bool:
@@ -203,6 +206,49 @@ def allowed_child_billing_modes(
     return [admin_billing.BillingMode.LEGACY_COMPAT]
 
 
+def validate_delegated_policy(db: Session, parent: Admin, requested) -> None:
+    """A child cannot receive network, device or duration permissions absent in its parent."""
+    if is_owner(db, parent) or not hierarchy_enabled(db):
+        return
+    policy = db.get(MarzhelpAdminSettings, parent.id)
+    if policy is None:
+        raise HierarchyError("parent_policy_missing", "Parent policy is missing")
+    violations = []
+    for all_field, list_field in (("all_inbounds", "allowed_inbounds"), ("all_user_limits", "allowed_user_limits")):
+        if not getattr(policy, all_field) and (
+            getattr(requested, all_field) or
+            not set(getattr(requested, list_field)).issubset(getattr(policy, list_field))
+        ):
+            violations.append(list_field)
+    def modes(value):
+        return {getattr(item, "value", item) for item in value}
+    if not modes(requested.allowed_subscription_modes).issubset(modes(policy.allowed_subscription_modes)):
+        violations.append("allowed_subscription_modes")
+    if policy.max_user_duration_days is not None and (
+        requested.max_user_duration_days is None or requested.max_user_duration_days > policy.max_user_duration_days
+    ):
+        violations.append("max_user_duration_days")
+    if policy.expiry_date is not None and (
+        requested.expiry_date is None or requested.expiry_date > policy.expiry_date
+    ):
+        violations.append("expiry_date")
+    for flag in ("prevent_unlimited_traffic", "prevent_user_deletion", "prevent_user_reset"):
+        if getattr(policy, flag) and not getattr(requested, flag):
+            violations.append(flag)
+    if violations:
+        raise HierarchyError("child_policy_exceeds_parent", "Child policy exceeds parent permissions: " + ", ".join(violations))
+
+
+def delegation_snapshot(settings: MarzhelpAdminSettings | None) -> dict:
+    if settings is None:
+        return {}
+    return {key: getattr(settings, key) for key in (
+        "can_create_admins", "can_delegate_admin_creation", "can_create_allocated_children",
+        "admin_creation_limit", "admin_creations_used", "delegated_admin_creation_limit",
+        "user_creation_mode_id", "can_manage_plans",
+    )}
+
+
 def configure_new_child_admin_creation(
     db: Session,
     *,
@@ -217,18 +263,25 @@ def configure_new_child_admin_creation(
     can_create_allocated_children: bool,
     admin_creation_limit: int | None,
 ) -> None:
+    db.flush()
     parent_settings = (
         db.query(MarzhelpAdminSettings)
         .filter(MarzhelpAdminSettings.admin_id == parent.id)
         .with_for_update()
+        .populate_existing()
         .one_or_none()
     )
     if parent_settings is None:
         raise HierarchyError("policy_missing", "Parent policy is missing")
-    if not admin_in_scope(db, actor, parent.id):
+    if not admin_in_scope(db, actor, parent.id) or not can_manage_children(db, actor):
         raise HierarchyError("admin_scope_forbidden", "Parent is outside actor scope")
+    require_active_account(db, actor)
+    require_active_account(db, parent)
     if not is_owner(db, parent) and not parent_settings.can_create_admins:
         raise HierarchyError("admin_create_forbidden", "Parent cannot create administrators")
+    validate_delegated_policy(db, parent, child_settings)
+    if actor.id != parent.id:
+        validate_delegated_policy(db, actor, child_settings)
     if child_role not in allowed_child_roles(parent):
         raise HierarchyError("child_role_too_powerful", "Child cannot be more powerful than parent")
     if child_billing_mode not in allowed_child_billing_modes(db, parent, parent_settings):
@@ -236,6 +289,8 @@ def configure_new_child_admin_creation(
             "child_billing_mode_forbidden",
             "Child billing mode must follow the parent billing contract",
         )
+    if can_create_admins and not is_owner(db, actor) and not bool(db.get(MarzhelpAdminSettings, actor.id).can_delegate_admin_creation):
+        raise HierarchyError("admin_creation_delegation_forbidden", "Actor cannot delegate Admin creation permission")
     if can_delegate_admin_creation and not can_create_admins:
         raise HierarchyError(
             "delegation_requires_creation",
@@ -308,8 +363,10 @@ def update_child_admin_creation(
 ) -> MarzhelpAdminSettings:
     if child.parent_admin_id is None or child.id == owner_id(db):
         raise HierarchyError("owner_policy_immutable", "Owner creation policy is unrestricted")
-    if not admin_in_scope(db, actor, child.id):
-        raise HierarchyError("admin_scope_forbidden", "Admin is outside actor scope")
+    if not admin_in_scope(db, actor, child.id) or not can_manage_children(db, actor) or actor.id == child.id:
+        raise HierarchyError("admin_scope_forbidden", "Admin creation permissions are controlled by an authorized parent")
+    require_active_account(db, actor)
+    db.flush()
     ids = sorted({child.id, int(child.parent_admin_id)})
     locked = {
         row.admin_id: row
@@ -317,6 +374,7 @@ def update_child_admin_creation(
         .filter(MarzhelpAdminSettings.admin_id.in_(ids))
         .order_by(MarzhelpAdminSettings.admin_id)
         .with_for_update()
+        .populate_existing()
         .all()
     }
     if set(locked) != set(ids):
@@ -326,6 +384,8 @@ def update_child_admin_creation(
     child_settings = locked[child.id]
     if parent is None:
         raise HierarchyError("parent_missing", "Parent administrator does not exist")
+    if can_create_admins and not is_owner(db, actor) and not bool(db.get(MarzhelpAdminSettings, actor.id).can_delegate_admin_creation):
+        raise HierarchyError("admin_creation_delegation_forbidden", "Actor cannot delegate Admin creation permission")
     if role_code(child) not in allowed_child_roles(parent):
         raise HierarchyError("child_role_too_powerful", "Child cannot be more powerful than parent")
     if can_delegate_admin_creation and not can_create_admins:
@@ -411,11 +471,27 @@ def account_status_code(db: Session, admin_id: int) -> str:
     return str(value or ACTIVE)
 
 
+def effective_account_status_code(db: Session, admin_id: int) -> str:
+    """An ancestor's suspension is an effective restriction, not a local state mutation."""
+    if not hierarchy_enabled(db):
+        return account_status_code(db, admin_id)
+    selected = owner_id(db)
+    if admin_id == selected:
+        return ACTIVE
+    ids = {admin_id} | {r[0] for r in db.query(AdminHierarchy.ancestor_id).filter(
+        AdminHierarchy.descendant_id == admin_id).all()}
+    ids.discard(selected)
+    states = {row[0] for row in db.query(AdminAccountStatus.code).join(
+        MarzhelpAdminSettings, MarzhelpAdminSettings.account_status_id == AdminAccountStatus.id
+    ).filter(MarzhelpAdminSettings.admin_id.in_(ids)).all()}
+    return DISABLED if DISABLED in states else SUSPENDED if SUSPENDED in states else ACTIVE
+
+
 def require_active_account(db: Session, admin: Admin | object) -> None:
     admin_id = getattr(admin, "id", None)
     if admin_id is None or not hierarchy_enabled(db):
         return
-    state = account_status_code(db, int(admin_id))
+    state = effective_account_status_code(db, int(admin_id))
     if state != ACTIVE:
         raise HierarchyError("account_read_only", f"Administrative account is {state.lower()}")
 
@@ -636,7 +712,7 @@ def set_owner(db: Session, username: str) -> dict:
         raise
 
 
-def reparent_subtree(db: Session, actor: Admin, target: Admin, new_parent: Admin) -> None:
+def reparent_subtree(db: Session, actor: Admin, target: Admin, new_parent: Admin, *, commit: bool = True) -> None:
     if not is_owner(db, actor):
         raise HierarchyError("owner_required", "Only Owner can reparent a subtree")
     if target.id == actor.id or target.id == new_parent.id:
@@ -650,11 +726,52 @@ def reparent_subtree(db: Session, actor: Admin, target: Admin, new_parent: Admin
         AdminHierarchy.descendant_id == new_parent.id,
     ).first():
         raise HierarchyError("cycle_detected", "The new parent is inside the target subtree")
+    require_active_account(db, new_parent)
+    if target.parent_admin_id == new_parent.id:
+        return
     admins = db.query(Admin).order_by(Admin.id).with_for_update().all()
+    old_parent_id = target.parent_admin_id
+    ids = {target.id, new_parent.id}
+    if old_parent_id is not None:
+        ids.add(old_parent_id)
+    policies = {row.admin_id: row for row in db.query(MarzhelpAdminSettings)
+                .filter(MarzhelpAdminSettings.admin_id.in_(ids))
+                .order_by(MarzhelpAdminSettings.admin_id).with_for_update().populate_existing().all()}
+    child = policies.get(target.id)
+    parent = policies.get(new_parent.id)
+    if child is None or parent is None:
+        raise HierarchyError("policy_missing", "Both reparent accounts require policy")
+    validate_delegated_policy(db, new_parent, child)
+    # Outstanding resource delegation belongs to the old parent. Reparenting
+    # must not silently move it, even when the new parent is Owner.
+    if old_parent_id is not None:
+        outstanding = db.query(func.coalesce(func.sum(AdminCreditTransfer.delta), 0)).filter(
+            AdminCreditTransfer.adjusted_admin_id == target.id
+        ).scalar()
+        if int(outstanding or 0) > 0:
+            raise HierarchyError("reparent_credit_settlement_required", "Settle delegated credit before changing parent")
+    if not is_owner(db, new_parent):
+        if child.can_create_admins and not parent.can_delegate_admin_creation:
+            raise HierarchyError("admin_creation_delegation_forbidden", "New parent cannot delegate Admin creation")
+        remaining = admin_creation_remaining(db, new_parent, parent)
+        reservation = int(child.admin_creation_limit or 0)
+        if remaining is not None and (child.can_create_admins and child.admin_creation_limit is None or remaining < 1 + reservation):
+            raise HierarchyError("admin_creation_quota_exhausted", "New parent has insufficient Admin creation quota")
+        parent.admin_creations_used = int(parent.admin_creations_used or 0) + 1
+        parent.delegated_admin_creation_limit = int(parent.delegated_admin_creation_limit or 0) + reservation
+    old_parent = db.get(Admin, old_parent_id) if old_parent_id else None
+    old_policy = policies.get(old_parent_id)
+    if old_parent is not None and old_policy is not None and not is_owner(db, old_parent):
+        old_policy.delegated_admin_creation_limit = max(
+            int(old_policy.delegated_admin_creation_limit or 0) - int(child.admin_creation_limit or 0), 0
+        )
     target.parent_admin_id = new_parent.id
     settings = hierarchy_settings(db, lock=True)
     _rebuild_closure(db, admins, int(settings.max_depth if settings else 64))
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
 
 
 def attach_new_child(
@@ -705,8 +822,10 @@ def configure_child_user_creation_access(
         raise HierarchyError("user_credit_plan_only", "USER_CREDIT administrators are always Plan Only")
     if can_manage_plans:
         raise HierarchyError("plan_management_owner_only", "Plan management is Owner-only")
-    if not is_owner(db, actor):
-        parent_settings = db.get(MarzhelpAdminSettings, parent.id)
+    for authority in {parent.id: parent, actor.id: actor}.values():
+        if is_owner(db, authority):
+            continue
+        parent_settings = db.get(MarzhelpAdminSettings, authority.id)
         if parent_settings is None:
             raise HierarchyError("parent_policy_missing", "Parent policy is missing")
         requested = creation_mode_capabilities_by_id(USER_CREATION_MODE_IDS[mode])
@@ -807,6 +926,13 @@ def transfer_credit(
         raise HierarchyError("invalid_idempotency_key", "A bounded idempotency key is required")
     if not is_owner(db, actor) and actor.id != source.id:
         raise HierarchyError("credit_scope_forbidden", "Only source admin or Owner can transfer credit")
+    if operation_type in {"owner_adjustment", "migration"} and not is_owner(db, actor):
+        raise HierarchyError("credit_scope_forbidden", "Only Owner may perform an administrative credit adjustment")
+    if source.id == target.id:
+        raise HierarchyError("invalid_operation", "Credit cannot be transferred to the same account")
+    require_active_account(db, actor)
+    if operation_type == "grant":
+        require_active_account(db, source)
     if operation_type in {"grant", "reclaim"} and target.parent_admin_id != source.id:
         raise HierarchyError("direct_child_required", "Credit moves only between a parent and direct child")
 
@@ -841,6 +967,7 @@ def transfer_credit(
             if existing is not None:
                 return checked_existing(existing)
 
+            db.flush()
             ids = sorted({source.id, target.id})
             wallets = {
                 item.admin_id: item
@@ -848,6 +975,7 @@ def transfer_credit(
                 .filter(MarzhelpAdminSettings.admin_id.in_(ids))
                 .order_by(MarzhelpAdminSettings.admin_id)
                 .with_for_update()
+                .populate_existing()
                 .all()
             }
             if set(wallets) != set(ids):
@@ -1248,7 +1376,7 @@ def _freeze_admin_once(
         raise HierarchyError(
             "freeze_forbidden", "Only Owner or an authorized parent can freeze this subtree"
         )
-    if target.id == actor.id or role_code(target) == OWNER:
+    if target.id == actor.id or is_owner(db, target):
         raise HierarchyError("invalid_freeze_target", "Owner cannot be frozen")
     if not idempotency_key or len(idempotency_key) > 128:
         raise HierarchyError("invalid_idempotency_key", "A bounded idempotency key is required")
@@ -1447,6 +1575,8 @@ def unfreeze_admin(
             int(summary.get("restored_users", 0)),
             False,
         )
+    if target.parent_admin_id is not None and effective_account_status_code(db, target.parent_admin_id) != ACTIVE:
+        raise HierarchyError("ancestor_suspended", "Resolve the ancestor suspension first")
     target_settings = (
         db.query(MarzhelpAdminSettings)
         .filter(MarzhelpAdminSettings.admin_id == target.id)
@@ -1461,7 +1591,7 @@ def unfreeze_admin(
         .with_for_update()
         .one_or_none()
     )
-    if event is None or event.operation_type != "owner_freeze" or event.status != "complete":
+    if event is None or event.admin_id != target.id or event.operation_type != "owner_freeze" or event.status != "complete":
         raise HierarchyError("no_active_freeze", "Admin has no active Owner Freeze")
     snapshots = (
         db.query(AdminSuspensionAdmin, MarzhelpAdminSettings)
@@ -1491,10 +1621,22 @@ def unfreeze_admin(
         .with_for_update()
         .all()
     )
+    db.flush()
+    from app.utils import financial_controls
     restored_users = 0
+    now = utc_now_naive()
     for snapshot, user in user_rows:
-        if user.status == UserStatus.disabled:
-            user.status = UserStatus(snapshot.previous_status)
+        penalty = user.device_limit_state
+        if (user.status == UserStatus.disabled
+            and user.admin_id is not None
+            and effective_account_status_code(db, user.admin_id) == ACTIVE
+            and not financial_controls.connections_blocked(db, user.admin_id)
+            and not (penalty is not None and penalty.penalty_status in {"temporarily_disabled", "permanently_disabled"})):
+            expired = (user.expire is not None and user.expire <= now.replace(tzinfo=timezone.utc).timestamp()) or (
+                snapshot.previous_status == "on_hold" and user.on_hold_timeout is not None and user.on_hold_timeout <= now
+            )
+            exhausted = user.data_limit is not None and int(user.used_traffic or 0) >= user.data_limit
+            user.status = UserStatus.expired if expired else UserStatus.limited if exhausted else UserStatus(snapshot.previous_status)
             snapshot.sync_status = "restored"
             restored_users += 1
         else:
@@ -1523,8 +1665,11 @@ def suspend_admin(
     batch_size: int = 500,
     commit: bool = True,
 ) -> AdminSuspensionEvent:
-    if not admin_in_scope(db, actor, target.id) or actor.id == target.id:
+    if not admin_in_scope(db, actor, target.id) or actor.id == target.id or is_owner(db, target):
         raise HierarchyError("suspension_scope_forbidden", "Target admin is outside actor scope")
+    require_active_account(db, actor)
+    if account_status_code(db, target.id) != ACTIVE:
+        raise HierarchyError("account_read_only", "Target already has a suspension or disable state")
     event = AdminSuspensionEvent(
         admin_id=target.id,
         actor_admin_id=actor.id,
@@ -1569,6 +1714,8 @@ def suspend_admin(
         )
     else:
         settings_query = settings_query.filter(MarzhelpAdminSettings.admin_id == target.id)
+    # Keep an already-suspended or disabled descendant's independent event.
+    settings_query = settings_query.filter(MarzhelpAdminSettings.account_status_id == ACCOUNT_STATUS_IDS[ACTIVE])
     settings_query.update(
         {
             MarzhelpAdminSettings.account_status_id: ACCOUNT_STATUS_IDS[SUSPENDED],
@@ -1592,12 +1739,14 @@ def resume_admin(db: Session, *, actor: Admin, target: Admin) -> int:
     """Resume legacy automatic suspension without treating it as Owner Freeze."""
     if not admin_in_scope(db, actor, target.id) or actor.id == target.id:
         raise HierarchyError("resume_scope_forbidden", "Target admin is outside actor scope")
+    if target.parent_admin_id is not None and effective_account_status_code(db, target.parent_admin_id) != ACTIVE:
+        raise HierarchyError("ancestor_suspended", "Resolve the ancestor suspension first")
     settings = db.query(MarzhelpAdminSettings).filter_by(admin_id=target.id).with_for_update().one_or_none()
     if settings is None or settings.account_status_id != ACCOUNT_STATUS_IDS[SUSPENDED]:
         raise HierarchyError("no_active_suspension", "Admin has no resumable suspension event")
     event_id = settings.suspension_event_id
     event = db.get(AdminSuspensionEvent, event_id) if event_id else None
-    if event_id and (event is None or event.operation_type != "suspension" or event.status != "complete"):
+    if event_id and (event is None or event.admin_id != target.id or event.operation_type != "suspension" or event.status != "complete"):
         raise HierarchyError("no_active_suspension", "Use the matching Owner Freeze recovery operation")
     policies = db.query(MarzhelpAdminSettings).filter(
         MarzhelpAdminSettings.suspension_event_id == event_id,
@@ -1626,7 +1775,7 @@ def resume_admin(db: Session, *, actor: Admin, target: Admin) -> int:
             snapshot.sync_status = "skipped_changed"
             continue
         penalty = user.device_limit_state
-        if financial_controls.connections_blocked(db, user.admin_id) or (
+        if effective_account_status_code(db, user.admin_id) != ACTIVE or financial_controls.connections_blocked(db, user.admin_id) or (
             penalty is not None and penalty.penalty_status in {"temporarily_disabled", "permanently_disabled"}
         ):
             snapshot.sync_status = "skipped_changed"

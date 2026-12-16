@@ -38,6 +38,7 @@ def require_spending(db, admin_id, *, allow_unfunded=False):
     if admin_id is None: return
     admin = db.get(Admin, admin_id)
     if admin is not None and admin_hierarchy.is_owner(db, admin): return
+    if admin is not None: admin_hierarchy.require_active_account(db, admin)
     ids = {admin_id} | {r[0] for r in db.query(AdminHierarchy.ancestor_id).filter(AdminHierarchy.descendant_id == admin_id).all()}
     ids.discard(admin_hierarchy.owner_id(db))
     for settings in db.query(MarzhelpAdminSettings).filter(MarzhelpAdminSettings.admin_id.in_(ids)).all():

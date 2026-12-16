@@ -75,14 +75,8 @@ PLAN_ONLY_MODE_ID = 2
 def _is_effective_owner(db: Session, actor: Admin | object | None) -> bool:
     if actor is None:
         return False
-    hierarchy_on = bool(
-        db.query(AdminHierarchySettings.enabled)
-        .filter(AdminHierarchySettings.id == 1)
-        .scalar()
-    )
-    if not hierarchy_on:
-        return bool(getattr(actor, "is_sudo", False))
-    return getattr(actor, "id", None) == db.query(SystemOwner.admin_id).filter(SystemOwner.id == 1).scalar()
+    from app.utils import admin_hierarchy
+    return admin_hierarchy.is_owner(db, actor)
 
 
 def validate_plan_only_direct_edit(
@@ -264,24 +258,9 @@ def _settings(db: Session, admin_id: int | None, lock: bool = False) -> Marzhelp
     if admin_id is None:
         return None
     admin = db.get(Admin, admin_id)
-    if admin is not None:
-        hierarchy_on = bool(
-            db.query(AdminHierarchySettings.enabled)
-            .filter(AdminHierarchySettings.id == 1)
-            .scalar()
-        )
-        real_owner_id = (
-            db.query(SystemOwner.admin_id)
-            .filter(SystemOwner.id == 1)
-            .scalar()
-            if hierarchy_on
-            else None
-        )
-        if admin.role_id == 1 or real_owner_id == admin.id:
-            return None
-    if admin is not None and admin.is_sudo:
-        if not hierarchy_on:
-            return None
+    from app.utils import admin_hierarchy
+    if admin is not None and admin_hierarchy.is_owner(db, admin):
+        return None
     query = db.query(MarzhelpAdminSettings).filter(MarzhelpAdminSettings.admin_id == admin_id)
     if lock:
         query = query.with_for_update().populate_existing()
@@ -627,7 +606,7 @@ def quota_summaries(
 def allowed_inbound_tags(db: Session, admin: Admin) -> set[str] | None:
     """Return None for unrestricted access, otherwise exact allowed tags."""
 
-    if admin.is_sudo:
+    if _is_effective_owner(db, admin):
         return None
     settings = _settings(db, admin.id)
     if settings is None or settings.all_inbounds:
@@ -636,7 +615,7 @@ def allowed_inbound_tags(db: Session, admin: Admin) -> set[str] | None:
 
 
 def allowed_user_limits(db: Session, admin: Admin) -> set[int] | None:
-    if admin.is_sudo:
+    if _is_effective_owner(db, admin):
         return None
     settings = _settings(db, admin.id)
     if settings is None or settings.all_user_limits:
@@ -649,7 +628,7 @@ def user_inbound_tags(dbuser: User) -> set[str]:
 
 
 def can_access_user(db: Session, admin: Admin, dbuser: User) -> bool:
-    if admin.is_sudo:
+    if _is_effective_owner(db, admin):
         return True
     if dbuser.admin_id != admin.id:
         return False
@@ -1519,6 +1498,10 @@ def validate_no_active_penalty(dbuser: User) -> None:
     from sqlalchemy.orm import object_session
     from app.utils.financial_controls import connections_blocked
     db=object_session(dbuser)
+    if db is not None and dbuser.admin_id is not None:
+        from app.utils import admin_hierarchy
+        if admin_hierarchy.effective_account_status_code(db, dbuser.admin_id) != admin_hierarchy.ACTIVE:
+            raise MarzhelpPolicyError("admin_account_read_only", "An administrator or ancestor is suspended")
     if db is not None and connections_blocked(db, dbuser.admin_id):
         raise MarzhelpPolicyError("financial_users_disabled", "Financial debt prevents user activation")
     state = dbuser.device_limit_state
@@ -1542,10 +1525,21 @@ def validate_start_expiration(db: Session, dbuser: User, expire: int) -> None:
 
 def validate_transfer(db: Session, dbuser: User, new_admin_id: int) -> None:
     owner_changes = dbuser.admin_id != new_admin_id
+    from app.utils import admin_hierarchy
+    target = db.get(Admin, new_admin_id)
     settings = _settings(db, new_admin_id, lock=True)
+    if admin_hierarchy.hierarchy_enabled(db) and (target is None or not admin_hierarchy.is_owner(db, target)) and settings is None:
+        raise MarzhelpPolicyError("policy_missing", "Destination administrator policy is missing")
     if settings is not None:
-        if owner_changes and dbuser.expire in (None, 0) and not dbuser.on_hold_expire_duration:
-            raise MarzhelpPolicyError("duration_required", "Set a finite duration before transferring to a reseller")
+        if owner_changes:
+            on_hold = getattr(dbuser.status, "value", dbuser.status) == "on_hold"
+            finite = (on_hold and int(dbuser.on_hold_expire_duration or 0) > 0) or (not on_hold and int(dbuser.expire or 0) > 0)
+            if not finite or (dbuser.next_plan is not None and not (dbuser.next_plan.expire and dbuser.next_plan.expire > 0)):
+                raise MarzhelpPolicyError("duration_required", "Set a finite duration before transferring to a reseller")
+            try:
+                admin_hierarchy.require_active_account(db, target)
+            except admin_hierarchy.HierarchyError as exc:
+                raise MarzhelpPolicyError(exc.code, str(exc)) from exc
         _validate_account(settings)
         _validate_inbounds(settings, user_inbound_tags(dbuser))
         _validate_concurrent_user_limit(settings, dbuser.concurrent_user_limit)
@@ -1556,7 +1550,11 @@ def validate_transfer(db: Session, dbuser: User, new_admin_id: int) -> None:
             dbuser.data_limit,
             dbuser.concurrent_user_limit,
         )
-        _validate_expiration(settings, dbuser.expire, dbuser.on_hold_expire_duration)
+        _validate_expiration(settings, dbuser.expire, dbuser.on_hold_expire_duration if dbuser.status == UserStatus.on_hold else None)
+        if dbuser.next_plan is not None:
+            _validate_data_limit(settings, _effective_data_limit(dbuser.next_plan.data_limit))
+            _validate_subscription_mode(settings, _effective_data_limit(dbuser.next_plan.data_limit), dbuser.concurrent_user_limit)
+            _validate_expiration(settings, _effective_expire(dbuser.next_plan.expire))
         data_limit = _effective_data_limit(dbuser.data_limit)
         _validate_traffic_credit(
             db,

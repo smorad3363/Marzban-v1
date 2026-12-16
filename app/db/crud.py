@@ -1089,6 +1089,10 @@ def set_owner(
     Returns:
         User: The updated user object.
     """
+    db.refresh(dbuser, with_for_update=True)
+    ids = {value for value in (dbuser.admin_id, admin.id) if value is not None}
+    db.query(MarzhelpAdminSettings).filter(MarzhelpAdminSettings.admin_id.in_(ids)).order_by(
+        MarzhelpAdminSettings.admin_id).with_for_update().populate_existing().all()
     marzhelp_policy.validate_transfer(db, dbuser, admin.id)
     dbuser.admin = admin
     if commit:

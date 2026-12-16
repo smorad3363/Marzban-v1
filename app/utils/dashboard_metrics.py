@@ -332,14 +332,7 @@ def overview(
     )
     previous_week, current_week, next_week = _week_bounds(normalized_now, timezone_offset_minutes)
     hierarchy_on = admin_hierarchy.hierarchy_enabled(db)
-    actor_is_owner = (
-        bool(actor.is_sudo)
-        if not hierarchy_on
-        else (
-            admin_hierarchy.role_code(actor) == admin_hierarchy.OWNER
-            and actor.id == admin_hierarchy.owner_id(db)
-        )
-    )
+    actor_is_owner = admin_hierarchy.is_owner(db, actor)
     allowed_inbounds = marzhelp_policy.allowed_inbound_tags(db, actor)
     visible = _visible_users(
         db,

@@ -153,10 +153,25 @@ if (process.argv.includes('--record')) {
     "tests/test_stage4_api_errors.py": "8d6bd4053edbb9cd189662197afa7e3a88ce27f3e50eda89e3dfd4ebf87b1a24",
     "app/utils/marzhelp_policy.py": "2e0ea0e7ed162a42eb35075342a26731c2dec285eb1a81f5488f65ecc21c84f0"
 };
+  // Owner-authorized hierarchy audit: only these exact backend and test digests.
+  const approvedHierarchyAudit = {
+    "app/db/crud.py": "3f20f6bec222cf0aed44705a74ac1babacc4d95d8a90ec327dc29676eec124f4",
+    "app/models/admin.py": "96da6d081d6341cebbec41d1c5e481d565d3147a867cd4549b89c29856d7b8e8",
+    "app/routers/admin.py": "2b367f5fd7b5357be96dd2d66f62680cda10efe63dc97ae8764543fd56dba33b",
+    "app/routers/admin_hierarchy.py": "36e2897067502468236c15edbc9982cd40e0018a4fad7cac8f5a1faa2d011bca",
+    "app/utils/admin_hierarchy.py": "18a8da5d8fd4b9b7def4a7bf98752907463d05e987ab77bcdc1b0538694a9c44",
+    "app/utils/api_errors.py": "6c24da2dd251d133e95f46d4d14da7b8653060f687dcea0c783222393cd03e1e",
+    "app/utils/dashboard_metrics.py": "1293bd6a1021327bd4b853904127e20554f32a03f89861898967a04214ed8643",
+    "app/utils/financial_controls.py": "d11df7560bea5cdcfbd88e13fbef8e1165b9b6ecc825413e88157e62fc81f6b2",
+    "app/utils/marzhelp_policy.py": "c401553fcce12e888107486bb3907625b09358bb70c12df0469cd390468a4169",
+    "app/utils/money_billing.py": "9d29cd22a0526e5e8675210d887cc1e20d78691769a864cf51ce0fcdf092234e",
+    "tests/test_admin_hierarchy_service.py": "92ebe1d2cbb62ce6ee3202a6165dda8375c5d6d3282fe6a0076b76e2783a1aba",
+    "tests/test_capped_duration_policy.py": "9602dca6123db0d1ab34d516b730a214cf06ae3acc699422073ceeea52f5af52"
+};
   for (const file of protectedNames) {
     if (approvedFeatureFile(file)) continue;
     const digest = crypto.createHash('sha256').update(fs.readFileSync(path.join(repository, file))).digest('hex');
-    assert.equal(digest, approvedNewMasterFix[file] || approvedCliPasswordFix[file] || protectedFiles[file], file + ': protected backend, API or policy source changed');
+    assert.equal(digest, approvedHierarchyAudit[file] || approvedNewMasterFix[file] || approvedCliPasswordFix[file] || protectedFiles[file], file + ': protected backend, API or policy source changed');
   }
   console.log(`Preserved original API payloads, unaffected query/action contracts and protected backend sources across ${Object.keys(contracts).length} files; approved workspace interactions have behavioral coverage.`);
 }

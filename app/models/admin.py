@@ -82,15 +82,25 @@ class Admin(BaseModel):
                 if dbadmin.password_reset_at > payload.get("created_at"):
                     return
 
-            return cls.model_validate(dbadmin)
+            return cls.from_authenticated_record(db, dbadmin)
 
         authenticated = admin_hierarchy.authenticate_api_token(db, token)
         if authenticated is None:
             return
         dbadmin, scopes = authenticated
-        result = cls.model_validate(dbadmin)
+        result = cls.from_authenticated_record(db, dbadmin)
         result.auth_method = "automation"
         result.api_scopes = scopes
+        return result
+
+    @classmethod
+    def from_authenticated_record(cls, db: Session, dbadmin):
+        from app.utils import admin_hierarchy
+        result = cls.model_validate(dbadmin)
+        if admin_hierarchy.hierarchy_enabled(db):
+            owner = admin_hierarchy.is_owner(db, dbadmin)
+            result.role = "OWNER" if owner else "ADMIN"
+            result.is_sudo = owner
         return result
 
     @classmethod
@@ -109,7 +119,10 @@ class Admin(BaseModel):
             )
         dbadmin = crud.get_admin(db, admin.username)
         if dbadmin is not None and admin_hierarchy.hierarchy_enabled(db):
-            state = admin_hierarchy.account_status_code(db, dbadmin.id)
+            owner = admin_hierarchy.is_owner(db, dbadmin)
+            admin.role = "OWNER" if owner else "ADMIN"
+            admin.is_sudo = owner
+            state = admin_hierarchy.effective_account_status_code(db, dbadmin.id)
             read_only_paths = {"/api/admin", "/api/admin/logout", "/api/account/summary", "/api/account/activity", "/api/admin-management/requests-alerts"}
             suspended_read_allowed = (
                 state == admin_hierarchy.SUSPENDED
@@ -183,14 +196,7 @@ class Admin(BaseModel):
 
         admin = cls.get_current(request, db, token)
         dbadmin = crud.get_admin(db, admin.username)
-        effective_owner_session = bool(
-            dbadmin is not None
-            and admin.is_sudo
-            and (
-                not admin_hierarchy.hierarchy_enabled(db)
-                or dbadmin.id == admin_hierarchy.owner_id(db)
-            )
-        )
+        effective_owner_session = dbadmin is not None and admin_hierarchy.is_owner(db, dbadmin)
         if dbadmin is None or not (
             effective_owner_session or admin_hierarchy.can_manage_children(db, dbadmin)
         ):

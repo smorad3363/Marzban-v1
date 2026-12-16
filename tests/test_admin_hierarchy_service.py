@@ -1039,3 +1039,129 @@ def test_owner_money_grant_is_idempotent(db):
     assert replay_created is False
     assert result["target_balance_toman"] == 1_000_000
     assert replay["target_balance_toman"] == 1_000_000
+
+
+def test_canonical_owner_identity_rejects_stale_sudo_and_role_flags(db, monkeypatch):
+    from app.models.admin import Admin as SessionAdmin
+    owner, other, _, _, _ = _legacy_tree(db)
+    other.is_sudo = True
+    other.role_id = admin_hierarchy.ROLE_IDS[admin_hierarchy.OWNER]
+    owner.role_id = admin_hierarchy.ROLE_IDS[admin_hierarchy.ADMIN]
+    db.commit()
+    assert admin_hierarchy.is_owner(db, owner)
+    assert not admin_hierarchy.is_owner(db, other)
+    assert marzhelp_policy._settings(db, other.id) is not None
+    other_api = SessionAdmin.from_authenticated_record(db, other)
+    assert other_api.role == "ADMIN" and not other_api.is_sudo
+    owner_api = SessionAdmin.from_authenticated_record(db, owner)
+    assert owner_api.role == "OWNER" and owner_api.is_sudo
+    other.role_id = admin_hierarchy.ROLE_IDS[admin_hierarchy.SUPER_ADMIN]
+    db.commit()
+    assert admin_hierarchy.role_code(other) == "ADMIN"
+
+
+def test_parent_cannot_delegate_network_duration_or_device_permissions_it_lacks(db):
+    from app.models.admin import MarzhelpAdminPolicy
+    owner, parent, _, _, _ = _legacy_tree(db)
+    policy = db.get(MarzhelpAdminSettings, parent.id)
+    policy.all_inbounds = False
+    policy.all_user_limits = False
+    policy.max_user_duration_days = 30
+    db.commit()
+    requested = MarzhelpAdminPolicy(max_user_duration_days=60)
+    with pytest.raises(admin_hierarchy.HierarchyError) as err:
+        admin_hierarchy.validate_delegated_policy(db, parent, requested)
+    assert err.value.code == "child_policy_exceeds_parent"
+    assert "allowed_inbounds" in str(err.value)
+    assert "allowed_user_limits" in str(err.value)
+    assert "max_user_duration_days" in str(err.value)
+    admin_hierarchy.validate_delegated_policy(db, owner, requested)
+
+
+def test_parent_suspension_effective_even_if_child_local_status_is_active(db, monkeypatch):
+    from app.utils import financial_controls
+    owner, parent, child, _, _ = _legacy_tree(db)
+    admin_hierarchy.attach_new_child(db, actor=owner, parent=parent, child=child, child_role="ADMIN")
+    p = db.get(MarzhelpAdminSettings, parent.id)
+    p.account_status_id = admin_hierarchy.ACCOUNT_STATUS_IDS["SUSPENDED"]
+    db.commit()
+    assert admin_hierarchy.account_status_code(db, child.id) == "ACTIVE"
+    assert admin_hierarchy.effective_account_status_code(db, child.id) == "SUSPENDED"
+    with pytest.raises(admin_hierarchy.HierarchyError):
+        financial_controls.require_spending(db, child.id)
+    api_child = APIAdmin(id=child.id, username=child.username)
+    monkeypatch.setattr(APIAdmin, "get_admin", classmethod(lambda cls, token, db: api_child))
+    request = Request({"type":"http","method":"POST","path":"/api/user","headers":[]})
+    with pytest.raises(HTTPException) as exc:
+        APIAdmin.get_current(request=request, db=db, token="test")
+    assert exc.value.status_code == 403
+    p.account_status_id = admin_hierarchy.ACCOUNT_STATUS_IDS["ACTIVE"]
+    db.commit()
+    assert admin_hierarchy.effective_account_status_code(db, child.id) == "ACTIVE"
+
+
+def test_descendant_cannot_resume_parent_suspension_event(db):
+    from app.db.models import AdminSuspensionEvent
+    owner, parent, child, _, _ = _legacy_tree(db)
+    admin_hierarchy.attach_new_child(db, actor=owner, parent=parent, child=child, child_role="ADMIN")
+    event = admin_hierarchy.suspend_admin(db, actor=owner, target=parent)
+    with pytest.raises(admin_hierarchy.HierarchyError):
+        admin_hierarchy.resume_admin(db, actor=owner, target=child)
+    db.rollback()
+    assert db.get(AdminSuspensionEvent, event.id).status == "complete"
+    assert admin_hierarchy.effective_account_status_code(db, child.id) == "SUSPENDED"
+
+
+def test_credit_transfer_must_not_move_outstanding_credit_to_new_parent(db):
+    owner, parent, child, _, _ = _legacy_tree(db)
+    ps = db.get(MarzhelpAdminSettings, parent.id)
+    cs = db.get(MarzhelpAdminSettings, child.id)
+    ps.can_create_admins = True
+    cs.total_traffic = 0
+    db.commit()
+    admin_hierarchy.transfer_credit(db, actor=owner, source=owner, target=child, amount=100,
+                                    operation_type="grant", idempotency_key="audit-reparent-grant")
+    with pytest.raises(admin_hierarchy.HierarchyError) as err:
+        admin_hierarchy.reparent_subtree(db, owner, child, parent)
+    assert err.value.code == "reparent_credit_settlement_required"
+    db.rollback()
+    assert child.parent_admin_id == owner.id
+    admin_hierarchy.transfer_credit(db, actor=owner, source=owner, target=child, amount=100,
+                                    operation_type="reclaim", idempotency_key="audit-reparent-reclaim")
+    admin_hierarchy.reparent_subtree(db, owner, child, parent)
+    assert child.parent_admin_id == parent.id
+
+
+def test_transfer_cannot_use_purchase_overdraft_or_create_credit(db):
+    owner, parent, child, ps, cs = _money_tree(db)
+    ps.money_balance_toman = 100
+    ps.last_positive_charge_toman = 1000
+    cs.money_balance_toman = 1000
+    db.commit()
+    with pytest.raises(admin_hierarchy.HierarchyError) as err:
+        money_billing.transfer_money(db, actor=parent, parent=parent, child=child, amount_toman=101,
+                                     operation_type="grant", idempotency_key="audit-overgrant")
+    assert err.value.code == "money_balance_insufficient"
+    db.rollback()
+    assert ps.money_balance_toman == 100 and cs.money_balance_toman == 1000
+
+
+def test_usage_ledger_closes_bucket_when_grant_intervenes(db):
+    owner, parent, child, ps, cs = _money_tree(db)
+    ps.billing_mode = cs.billing_mode = "USED_TRAFFIC"
+    ps.used_traffic_price_per_gib_toman = 20
+    cs.used_traffic_price_per_gib_toman = 30
+    db.commit()
+    money_billing.settle_used_traffic(db, {child.id: 1024**3})
+    db.commit()
+    money_billing.transfer_money(db, actor=parent, parent=parent, child=child, amount_toman=100,
+                                 operation_type="grant", idempotency_key="audit-interleaved-grant")
+    db.commit()
+    money_billing.settle_used_traffic(db, {child.id: 1024**3})
+    money_billing.settle_used_traffic(db, {child.id: 1024**3})
+    db.commit()
+    for admin in (parent, child):
+        rows = db.query(AdminMoneyTransaction).filter_by(admin_id=admin.id).order_by(AdminMoneyTransaction.id).all()
+        assert len(rows) == 3
+        assert all(r.balance_before + r.delta_toman == r.balance_after for r in rows)
+        assert all(a.balance_after == b.balance_before for a,b in zip(rows, rows[1:]))

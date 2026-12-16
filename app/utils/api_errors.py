@@ -21,6 +21,15 @@ STATUS_CODES = {
 }
 
 ERROR_CODE_MESSAGES = {
+    "child_policy_exceeds_parent": "مجوز شبکه، دستگاه، مدت یا محدودیت‌های نماینده نمی‌تواند از ادمین بالادستی بیشتر باشد.",
+    "admin_creation_delegation_forbidden": "ادمین بالادستی مجوز واگذاری ساخت زیرمجموعه را ندارد.",
+    "admin_creation_quota_exhausted": "سهمیه ساخت ادمین بالادستی کافی نیست.",
+    "account_read_only": "حساب شما یا ادمین بالادستی معلق یا غیرفعال است.",
+    "ancestor_suspended": "ابتدا تعلیق ادمین بالادستی را برطرف کنید.",
+    "policy_missing": "تنظیمات دسترسی ادمین کامل نیست؛ مالک باید آن را بررسی کند.",
+    "admin_account_read_only": "حساب ادمین یا بالادستی او معلق است؛ فعال‌سازی کاربر مجاز نیست.",
+    "credit_exhausted": "اعتبار قابل واگذاری ادمین بالادستی کافی نیست.",
+    "reparent_credit_settlement_required": "پیش از تغییر بالادستی، اعتبار واگذارشده قبلی را تسویه کنید.",
     "admin_already_exists": "این نام ادمین قبلاً ثبت شده است.",
     "category_name_exists": "دسته‌بندی با این نام وجود دارد.",
     "access_group_name_exists": "گروه دسترسی با این نام وجود دارد.",

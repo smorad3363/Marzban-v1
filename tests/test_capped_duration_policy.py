@@ -174,3 +174,20 @@ def test_owner_can_clear_expiry_of_own_user_only(database,monkeypatch):
     with pytest.raises(MarzhelpPolicyError):
         crud.update_user(db,other,UserModify(expire=0),actor=owner)
     db.rollback()
+
+
+def test_transfer_cannot_hide_unlimited_expiry_behind_stale_hold_duration(database,monkeypatch):
+    db,_=database
+    tag,_=_network(db,monkeypatch)
+    owner,_=_admin(db,'transfer-owner')
+    owner.is_sudo=True
+    db.commit()
+    child,_=_admin(db,'transfer-child')
+    user=crud.create_user(db,_payload('transfer-unlimited',tag).model_copy(update={'expire':0}),admin=owner)
+    user.on_hold_expire_duration=86400
+    db.commit()
+    with pytest.raises(MarzhelpPolicyError) as err:
+        crud.set_owner(db,user,child)
+    assert err.value.code=='duration_required'
+    db.rollback()
+    assert user.admin_id==owner.id and user.expire is None
