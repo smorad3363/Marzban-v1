@@ -12,7 +12,8 @@ vm.runInNewContext(code, { exports: exportsObject, require: () => ({ default: { 
 const { localizedApiError, safeUserMessage } = exportsObject;
 for (const detail of ['IntegrityError SQLAlchemy', 'خطا: SELECT password FROM admins', { code: 'internal_driver_crashed' }, { message_fa: 'خطا: pymysql.IntegrityError' }]) {
   const result = localizedApiError({ data: { detail } });
-  assert.equal(result, locale['errors.fallback']);
+  assert.ok(result.endsWith(locale['errors.fallback']), result);
+  assert.ok(/^\[[A-Za-z0-9_.:-]+\] /.test(result), 'Expected safe structured error code');
 }
 assert.ok(localizedApiError({ data: { detail: { code: 'backup_missing_part', part: 3, total: 4 } } }).includes('3'));
 assert.ok(!localizedApiError({ data: { detail: { code: 'plan_only_direct_edit_forbidden' } } }).includes('forbidden'));
