@@ -19,7 +19,7 @@ import { ArrowRightOnRectangleIcon, ServerStackIcon, ShieldCheckIcon, MoonIcon, 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { resetDashboardState } from "contexts/DashboardContext";
 import { Input } from "components/Input";
-import { FC, useEffect, useState } from "react";
+import { FC, useEffect, useRef, useState } from "react";
 import { FieldValues, useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -36,6 +36,7 @@ const schema = z.object({
 
 export const Login: FC = () => {
   useBranding();
+  const loginSurface = useRef<HTMLDivElement>(null);
   const { colorMode, toggleColorMode } = useColorMode();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -48,6 +49,44 @@ export const Login: FC = () => {
     removeAuthToken();
     resetDashboardState();
     if (location.pathname !== "/login") navigate("/login", { replace: true });
+  }, []);
+
+  useEffect(() => {
+    const surface = loginSurface.current;
+    if (!surface) return;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const pointer = window.matchMedia("(hover: hover) and (pointer: fine)");
+    let frame = 0;
+    let x = 0;
+    let y = 0;
+    const paint = () => {
+      frame = 0;
+      surface.style.setProperty("--login-pointer-x", `${x.toFixed(2)}px`);
+      surface.style.setProperty("--login-pointer-y", `${y.toFixed(2)}px`);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(paint); };
+    const reset = () => { x = 0; y = 0; schedule(); };
+    const move = (event: PointerEvent) => {
+      if (motion.matches || !pointer.matches || event.pointerType !== "mouse") return;
+      const bounds = surface.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      x = Math.max(-28, Math.min(28, ((event.clientX - bounds.left) / bounds.width - .5) * 56));
+      y = Math.max(-28, Math.min(28, ((event.clientY - bounds.top) / bounds.height - .5) * 56));
+      schedule();
+    };
+    surface.addEventListener("pointermove", move, { passive: true });
+    surface.addEventListener("pointerleave", reset);
+    window.addEventListener("blur", reset);
+    motion.addEventListener("change", reset);
+    pointer.addEventListener("change", reset);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      surface.removeEventListener("pointermove", move);
+      surface.removeEventListener("pointerleave", reset);
+      window.removeEventListener("blur", reset);
+      motion.removeEventListener("change", reset);
+      pointer.removeEventListener("change", reset);
+    };
   }, []);
 
   const login = (values: FieldValues) => {
@@ -71,7 +110,7 @@ export const Login: FC = () => {
   };
 
   return (
-    <Grid className="console-login" templateColumns={{ base: "1fr", lg: "1fr 1fr" }} gap={{ base: 0, lg: 6 }} p={{ base: 0, lg: 5 }}>
+    <Grid ref={loginSurface} className="console-login" templateColumns={{ base: "1fr", lg: "1fr 1fr" }} gap={{ base: 0, lg: 6 }} p={{ base: 0, lg: 5 }}>
       <Flex direction="column" minH="calc(100dvh - 40px)" minW={0} px={{ base: 6, md: 12 }} pt="max(24px, env(safe-area-inset-top))" pb="max(20px, env(safe-area-inset-bottom))">
         <HStack justify="flex-end" w="full" gap={4}>
           <IconButton variant="outline" size="sm" flexShrink={0} aria-label={colorMode === "dark" ? "تم روشن" : "تم تیره"} onClick={toggleColorMode} icon={colorMode === "dark" ? <SunIcon width="18" /> : <MoonIcon width="18" />} />

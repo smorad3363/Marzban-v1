@@ -374,6 +374,11 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
   position: relative;
   isolation: isolate;
   overflow: hidden;
+  width: 100%;
+  min-height: 100dvh;
+  border-radius: 0;
+  --login-pointer-x: 0px;
+  --login-pointer-y: 0px;
   animation: login-v03-rotate 10s linear infinite;
 }
 .chakra-ui-dark .console-login {
@@ -391,12 +396,14 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
 .console-login::before {
   content: "";
   position: absolute;
-  inset: -18%;
+  inset: calc(-30% - 60px);
   z-index: -1;
   pointer-events: none;
   background: conic-gradient(from var(--login-v03-angle, 0deg) at 50% 50%, var(--login-glow-purple) 0%, var(--login-glow-soft) 26%, var(--login-glow-cyan) 58%, var(--login-glow-soft) 82%, var(--login-glow-purple) 100%);
   filter: blur(clamp(70px, 11vmax, 180px));
-  mask-image: radial-gradient(ellipse at center, #000 0%, #000 35%, rgba(0,0,0,.65) 75%, rgba(0,0,0,.28) 100%);
+  mask-image: radial-gradient(ellipse at center, #000 0%, #000 45%, rgba(0,0,0,.78) 75%, rgba(0,0,0,.5) 100%);
+  transform: translate3d(var(--login-pointer-x), var(--login-pointer-y), 0);
+  transition: transform 650ms cubic-bezier(.2,.7,.25,1);
 }
 .console-login > :first-child {
   box-sizing: border-box;
@@ -408,6 +415,7 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
   padding: clamp(24px, 5vw, 36px) !important;
   border: 2px solid transparent;
   border-radius: 22px;
+  overflow: hidden;
   background: linear-gradient(var(--login-card), var(--login-card)) padding-box, conic-gradient(from var(--login-v03-angle, 0deg), #7865f4, #343651 32%, #48d8ed 58%, #343651 83%, #7865f4) border-box;
   box-shadow: 0 24px 80px rgba(0,0,0,.20);
 }
@@ -422,4 +430,4 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
 .console-login button[type="submit"] { background:#6754da; color:#fff; font-weight:700; }
 .console-login button[type="submit"]:hover { background:#5945c9; }
 .console-login button[type="submit"]:active { background:#4d3bb6; }
-@media (prefers-reduced-motion: reduce) { .console-login { animation:none; } }
+@media (prefers-reduced-motion: reduce) { .console-login { animation:none; } .console-login::before { transform:none; transition:none; } }
