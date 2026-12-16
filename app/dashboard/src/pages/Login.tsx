@@ -17,7 +17,6 @@ import {
 } from "@chakra-ui/react";
 import { ArrowRightOnRectangleIcon, ServerStackIcon, ShieldCheckIcon, MoonIcon, SunIcon, AdjustmentsHorizontalIcon } from "@heroicons/react/24/outline";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { BrandMark } from "components/BrandMark";
 import { resetDashboardState } from "contexts/DashboardContext";
 import { Input } from "components/Input";
 import { FC, useEffect, useState } from "react";
@@ -36,7 +35,7 @@ const schema = z.object({
 });
 
 export const Login: FC = () => {
-  const { branding } = useBranding();
+  useBranding();
   const { colorMode, toggleColorMode } = useColorMode();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -74,20 +73,12 @@ export const Login: FC = () => {
   return (
     <Grid className="console-login" templateColumns={{ base: "1fr", lg: "1fr 1fr" }} gap={{ base: 0, lg: 6 }} p={{ base: 0, lg: 5 }}>
       <Flex direction="column" minH="calc(100dvh - 40px)" minW={0} px={{ base: 6, md: 12 }} pt="max(24px, env(safe-area-inset-top))" pb="max(20px, env(safe-area-inset-bottom))">
-        <HStack justify="space-between" w="full" gap={4}>
-          <HStack spacing={3} minW={0}>
-            {branding.logo_url ? <Box as="img" src={branding.logo_url} alt={`${branding.panel_name} logo`} boxSize="40px" objectFit="contain" /> : <Box className="console-brand-symbol"><BrandMark aria-hidden="true" boxSize="25px" /></Box>}
-          </HStack>
+        <HStack justify="flex-end" w="full" gap={4}>
           <IconButton variant="outline" size="sm" flexShrink={0} aria-label={colorMode === "dark" ? "تم روشن" : "تم تیره"} onClick={toggleColorMode} icon={colorMode === "dark" ? <SunIcon width="18" /> : <MoonIcon width="18" />} />
         </HStack>
         <Flex flex="1" align="center" justify="center" py={{ base: 10, lg: 14 }}>
           <Box w="full" maxW="400px">
-            <HStack spacing={2} color="var(--panel-accent)" fontSize="xs" mb={4}><ShieldCheckIcon width="17" aria-hidden="true" /><Text>ورود به فضای مدیریت</Text></HStack>
-            <VStack align="start" w="full" spacing={3}>
-              <Text as="h1" fontSize={{ base: "30px", md: "36px" }} lineHeight="1.5" letterSpacing="-.025em" fontWeight="700">{branding.login_title}</Text>
-              <Text color="var(--panel-text-muted)" fontSize="sm" lineHeight="1.9">{branding.description || t("login.welcomeBack")}</Text>
-            </VStack>
-            <Box w="full" pt={8}>
+            <Box w="full">
               <form onSubmit={handleSubmit(login)}>
                 <VStack spacing={5}>
                   <FormControl><Input w="full" label={t("username")} placeholder={t("username")} autoComplete="username" {...register("username")} error={t(errors?.username?.message as string)} /></FormControl>

@@ -38,7 +38,7 @@ for (const status of [403, 429, 500, 503]) {
   assert.equal(loginErrorMessage(err), localizedApiError(err));
 }
 const loginPage = fs.readFileSync(path.join(root, 'src/pages/Login.tsx'), 'utf8');
-for (const unwanted of ['MANAGEMENT CONSOLE', 'دسترسی به بخش‌های پنل مطابق مجوزهای حساب شماست.', '<Footer', '{branding.panel_name}</Text>']) {
+for (const unwanted of ['MANAGEMENT CONSOLE', 'دسترسی به بخش‌های پنل مطابق مجوزهای حساب شماست.', '<Footer', '{branding.panel_name}</Text>', 'ورود به فضای مدیریت', 'branding.login_title', 'branding.description', 'branding.logo_url', '<BrandMark']) {
   assert.ok(!loginPage.includes(unwanted), 'Unexpected login label: ' + unwanted);
 }
 assert.ok(loginPage.includes('setError(loginErrorMessage(err))'));
