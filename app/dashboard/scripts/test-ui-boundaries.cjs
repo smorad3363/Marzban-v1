@@ -137,7 +137,8 @@ if (process.argv.includes('--record')) {
     "tests/test_stage5_restricted_creation_namespace.py": "c829c4db031e0a36f4c5e05bdfe7fce727584d225341a2ffc05411df3110b976",
     "app/db/migrations/versions/d9e4f6b2a710_retire_legacy_super_admin.py": "deff6f67092785ff0ff8612f70769aa9526d5986b9af65979e0e134469e064a1",
     "tests/test_user_access_scope.py": "7a2fff19bbf95285192c6db4fac31882e44998aa39e45c98eaf185e21149b432",
-    "app/utils/marzhelp_policy.py": "e2e77e72baf264e21c08e29edeeed54ec9f18daa602bc0a29d6655df662977f2"
+    "app/utils/marzhelp_policy.py": "e2e77e72baf264e21c08e29edeeed54ec9f18daa602bc0a29d6655df662977f2",
+    "tests/test_mysql_stage8_bulk_jobs.py": "4b33a2ce4c5f2fcdb0ff18fee8309e6f61a8b40fbd5a54fbc4442ed1732a2500"
 };
   const approvedFeatureFile = file => ss2022Allowlist.has(file) || nodeMemoryAllowlist.has(file) || workspaceReleaseFiles.has(file);
   assert.deepEqual(Object.keys(protectedFiles).filter(file => !protectedNames.includes(file)), [],
