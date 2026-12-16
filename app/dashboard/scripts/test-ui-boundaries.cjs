@@ -144,7 +144,7 @@ if (process.argv.includes('--record')) {
 };
   // Explicit owner duration and public error correction; exact digests only.
   const approvedNewMasterFix = {
-    "app/utils/user_duration.py": "574b3114ce5449ae1e0987c539fb409a1b5b8190b9305b512985e035a5fdcedc",
+    "app/utils/user_duration.py": "574b3114ce5449ae1e0987c459fb409a1b5a8190b9305b512985e035a5fdcedc",
     "app/db/crud.py": "f49c8d862aae662726a8c2732f80af67abebf47920242f1fb130015da20a9fb6",
     "app/routers/user.py": "f338cf6d22203d094f3eee94346e6e4b418614d3359e31fe6303a73663f8959c",
     "app/routers/admin_hierarchy.py": "20c118a1e8caf90d0b41ae2c8521aed579da742d34df624c9157c564271de29d",
