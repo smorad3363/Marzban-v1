@@ -726,6 +726,15 @@ def reparent_subtree(db: Session, actor: Admin, target: Admin, new_parent: Admin
         raise HierarchyError("cycle_detected", "The new parent is inside the target subtree")
     require_active_account(db, new_parent)
     if target.parent_admin_id == new_parent.id:
+        # A same-parent request is also a repair of missing closure rows,
+        # without spending the creation quota or moving delegated credit.
+        admins = db.query(Admin).order_by(Admin.id).with_for_update().all()
+        settings = hierarchy_settings(db, lock=True)
+        _rebuild_closure(db, admins, int(settings.max_depth if settings else 64))
+        if commit:
+            db.commit()
+        else:
+            db.flush()
         return
     admins = db.query(Admin).order_by(Admin.id).with_for_update().all()
     old_parent_id = target.parent_admin_id

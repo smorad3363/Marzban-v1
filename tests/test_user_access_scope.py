@@ -722,6 +722,10 @@ def test_explicit_owner_transfer_then_delete_keeps_both_allocations_non_refundab
     owner, super_admin, child, _, settings = _seed_credit_hierarchy(db)
     allocated = 10 * 1024**3
     user = _provision_credit_user(db, child, "transfer-delete", allocated)
+    # This test is about nonrefundable allocation accounting, not legacy
+    # no-expiry accounts. A reseller transfer now requires finite expiry.
+    user.expire = int((datetime.now(timezone.utc) + timedelta(days=30)).timestamp())
+    db.commit()
     user_id = user.id
 
     transferred = set_user_owner(
