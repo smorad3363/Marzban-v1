@@ -1544,6 +1544,8 @@ def validate_transfer(db: Session, dbuser: User, new_admin_id: int) -> None:
     owner_changes = dbuser.admin_id != new_admin_id
     settings = _settings(db, new_admin_id, lock=True)
     if settings is not None:
+        if owner_changes and dbuser.expire in (None, 0) and not dbuser.on_hold_expire_duration:
+            raise MarzhelpPolicyError("duration_required", "Set a finite duration before transferring to a reseller")
         _validate_account(settings)
         _validate_inbounds(settings, user_inbound_tags(dbuser))
         _validate_concurrent_user_limit(settings, dbuser.concurrent_user_limit)

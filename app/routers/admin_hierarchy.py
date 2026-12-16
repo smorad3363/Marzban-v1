@@ -92,6 +92,7 @@ from app.utils import (
     trials,
 )
 from app.utils.audit import AuditLogService, get_client_ip
+from app.utils.api_errors import user_creation_conflict_detail
 
 
 router = APIRouter(
@@ -1996,9 +1997,9 @@ def create_user_from_plan(
             idempotency_key=values.idempotency_key,
             access_group_id=values.access_group_id,
         )
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(status_code=409, detail="User already exists")
+        raise HTTPException(status_code=409, detail=user_creation_conflict_detail(exc)) from exc
     except Exception as exc:
         _raise_domain(exc)
     if created:

@@ -39,6 +39,7 @@ from app.utils import (
     report,
     responses,
 )
+from app.utils.api_errors import user_creation_conflict_detail
 from app.utils.audit import (
     AuditLogService,
     changed_fields,
@@ -63,7 +64,7 @@ def add_user(
 
     - **username**: 3 to 32 characters, can include a-z, 0-9, and underscores.
     - **status**: User's status, defaults to `active`. Special rules if `on_hold`.
-    - **expire**: Required future UTC expiration timestamp, or a positive on-hold duration.
+    - **expire**: Future UTC expiration timestamp, or a positive on-hold duration. Owner may omit expiry for their own service.
     - **data_limit**: Max data usage in bytes (e.g., `1073741824` for 1GB). `0` means unlimited.
     - **data_limit_reset_strategy**: Defines how/if data limit resets. `no_reset` means it never resets.
     - **proxies**: Dictionary of protocol settings (e.g., `vmess`, `vless`).
@@ -79,7 +80,7 @@ def add_user(
     dbadmin = crud.get_admin(db, admin.username)
     form_cost_toman = 0
     form_preset = None
-    if dbadmin is not None and admin_hierarchy.hierarchy_enabled(db):
+    if dbadmin is not None and admin_hierarchy.hierarchy_enabled(db) and not admin_hierarchy.is_owner(db, dbadmin):
         settings = db.get(MarzhelpAdminSettings, dbadmin.id)
         billing_mode = admin_billing.billing_mode(settings) if settings is not None else None
         if (
@@ -137,9 +138,9 @@ def add_user(
             )
         db.commit()
         db.refresh(dbuser)
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(status_code=409, detail="User already exists")
+        raise HTTPException(status_code=409, detail=user_creation_conflict_detail(exc)) from exc
     except admin_hierarchy.HierarchyError as exc:
         db.rollback()
         raise HTTPException(status_code=400, detail={"code": exc.code, "message": str(exc)})
@@ -188,7 +189,7 @@ def modify_user(
 
     - **username**: Cannot be changed. Used to identify the user.
     - **status**: User's new status. Can be 'active', 'disabled', 'on_hold', 'limited', or 'expired'.
-    - **expire**: Future UTC timestamp for new account expiration; finite time is required. Use `null` or omit for no change.
+    - **expire**: Future UTC timestamp for expiration; Owner may set `0` for no expiry on their own service. Use `null` or omit for no change.
     - **data_limit**: New max data usage in bytes (e.g., `1073741824` for 1GB). Set to `0` for unlimited, `null` for no change.
     - **data_limit_reset_strategy**: New strategy for data limit reset. Options include 'daily', 'weekly', 'monthly', or 'no_reset'.
     - **proxies**: Dictionary of new protocol settings (e.g., `vmess`, `vless`). Empty dictionary means no change.

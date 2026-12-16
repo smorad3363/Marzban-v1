@@ -448,3 +448,46 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
 .console-login button[type="submit"]:hover { background:#5945c9; }
 .console-login button[type="submit"]:active { background:#4d3bb6; }
 @media (prefers-reduced-motion: reduce) { .console-login::before, .console-login::after { animation:none; transform:none; transition:none; } }
+
+/* Ocean glass login palette, approved for testing. */
+.console-login {
+  --login-bg: #a4b4c0;
+  --login-card: rgba(224, 234, 239, .63);
+  --login-card-edge: rgba(238, 248, 252, .48);
+  --login-text: #182b36;
+  --login-muted: #405563;
+  --login-line: rgba(73, 100, 115, .34);
+  --login-input: rgba(235, 243, 247, .62);
+  --login-focus: #316881;
+  --login-glow-purple: rgba(78, 159, 200, .55);
+  --login-glow-cyan: rgba(70, 132, 160, .42);
+  --login-glow-soft: rgba(112, 125, 137, .45);
+  --login-button: #356d87;
+  --login-button-hover: #285d76;
+  --login-button-active: #214f65;
+}
+.chakra-ui-dark .console-login {
+  --login-bg: #15232d;
+  --login-card: rgba(23, 38, 48, .57);
+  --login-card-edge: rgba(154, 195, 216, .23);
+  --login-text: #eff6fa;
+  --login-muted: #b6c8d2;
+  --login-line: rgba(153, 191, 212, .25);
+  --login-input: rgba(66, 94, 111, .55);
+  --login-focus: #86c5e5;
+  --login-glow-purple: rgba(65, 155, 204, .80);
+  --login-glow-cyan: rgba(37, 111, 148, .76);
+  --login-glow-soft: rgba(118, 130, 142, .60);
+  --login-button: #387c9c;
+  --login-button-hover: #306c8a;
+  --login-button-active: #285c77;
+}
+.console-login > :first-child {
+  -webkit-backdrop-filter: blur(20px) saturate(115%);
+  backdrop-filter: blur(20px) saturate(115%);
+  box-shadow: 0 24px 70px rgba(10, 25, 35, .18), inset 0 1px 0 rgba(230, 245, 255, .09);
+}
+.console-login .chakra-input { background: var(--login-input) !important; color: var(--login-text); }
+.console-login button[type="submit"] { background: var(--login-button); color: #fff; }
+.console-login button[type="submit"]:hover { background: var(--login-button-hover); }
+.console-login button[type="submit"]:active { background: var(--login-button-active); }
