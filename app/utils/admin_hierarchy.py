@@ -38,9 +38,8 @@ from app.utils import admin_billing, marzhelp_policy
 
 
 OWNER = "OWNER"
-SUPER_ADMIN = "SUPER_ADMIN"
 ADMIN = "ADMIN"
-ROLE_IDS = {OWNER: 1, SUPER_ADMIN: 2, ADMIN: 3}
+ROLE_IDS = {OWNER: 1, ADMIN: 3}
 
 ACTIVE = "ACTIVE"
 SUSPENDED = "SUSPENDED"
@@ -117,11 +116,10 @@ def role_code(admin: Admin | object) -> str:
     role = getattr(admin, "role", None)
     code = getattr(role, "code", None)
     if code:
-        return ADMIN if str(code) == SUPER_ADMIN else str(code)
+        return OWNER if str(code) == OWNER else ADMIN
     role_id = getattr(admin, "role_id", None)
-    for candidate, candidate_id in ROLE_IDS.items():
-        if role_id == candidate_id:
-            return ADMIN if candidate == SUPER_ADMIN else candidate
+    if role_id is not None:
+        return OWNER if role_id == ROLE_IDS[OWNER] else ADMIN
     return OWNER if bool(getattr(admin, "is_sudo", False)) else ADMIN
 
 

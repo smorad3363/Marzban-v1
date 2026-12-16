@@ -47,7 +47,7 @@ class Admin(BaseModel):
     @classmethod
     def normalize_role(cls, value):
         value = getattr(value, "code", value)
-        return "ADMIN" if value == "SUPER_ADMIN" else value
+        return value if value in (None, "OWNER", "ADMIN") else "ADMIN"
 
     @field_validator("users_usage",  mode='before')
     def cast_to_int(cls, v):

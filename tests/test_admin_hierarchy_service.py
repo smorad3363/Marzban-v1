@@ -1055,7 +1055,7 @@ def test_canonical_owner_identity_rejects_stale_sudo_and_role_flags(db, monkeypa
     assert other_api.role == "ADMIN" and not other_api.is_sudo
     owner_api = SessionAdmin.from_authenticated_record(db, owner)
     assert owner_api.role == "OWNER" and owner_api.is_sudo
-    other.role_id = admin_hierarchy.ROLE_IDS[admin_hierarchy.SUPER_ADMIN]
+    other.role_id = 2  # legacy database role id
     db.commit()
     assert admin_hierarchy.role_code(other) == "ADMIN"
 
@@ -1165,3 +1165,30 @@ def test_usage_ledger_closes_bucket_when_grant_intervenes(db):
         assert len(rows) == 3
         assert all(r.balance_before + r.delta_toman == r.balance_after for r in rows)
         assert all(a.balance_after == b.balance_before for a,b in zip(rows, rows[1:]))
+
+
+def test_retire_legacy_role_preserves_admin_and_policy(db):
+    import importlib.util
+    from pathlib import Path
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    owner, child, _, _, _ = _legacy_tree(db)
+    child.role_id = 2
+    child.is_sudo = True
+    db.commit()
+    child_id = child.id
+    policy_id = db.get(MarzhelpAdminSettings, child_id).admin_id
+    path = Path(__file__).parents[1] / "app/db/migrations/versions/d9e4f6b2a710_retire_legacy_super_admin.py"
+    spec = importlib.util.spec_from_file_location("retire_legacy_role", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    migration.op = Operations(MigrationContext.configure(db.connection()))
+    migration.upgrade()
+    migration.upgrade()
+    db.commit()
+    db.expire_all()
+    assert db.get(Admin, child_id).role_id == 3
+    assert not db.get(Admin, child_id).is_sudo
+    assert db.get(MarzhelpAdminSettings, policy_id) is not None
+    assert db.query(AdminRole).count() == 2
+    assert admin_hierarchy.is_owner(db, owner)

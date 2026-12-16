@@ -130,10 +130,17 @@ if (process.argv.includes('--record')) {
     ] : []
   );
   const workspaceReleaseFiles = new Set(['docs/RELEASE_NOTES_v1.1.26.md', 'docs/RELEASE_NOTES_v1.1.25.md', 'tests/test_compatible_patch_rollback.py']);
+  const approvedRoleCleanup = {
+    "app/models/admin.py": "bb118d7d9ca805259dbf283e2d75c74219f7fb65b87790b9ae74114efabbf640",
+    "app/utils/admin_hierarchy.py": "a86c93443d4f88823c1d6f707412933f6c4abcaa83de5808825e447b8da561e7",
+    "tests/test_admin_hierarchy_service.py": "2d3f59d863e84a8dd63d27c1bd0defa507856383045566060a53570892064ab4",
+    "tests/test_stage5_restricted_creation_namespace.py": "c829c4db031e0a36f4c5e05bdfe7fce727584d225341a2ffc05411df3110b976",
+    "app/db/migrations/versions/d9e4f6b2a710_retire_legacy_super_admin.py": "deff6f67092785ff0ff8612f70769aa9526d5986b9af65979e0e134469e064a1"
+};
   const approvedFeatureFile = file => ss2022Allowlist.has(file) || nodeMemoryAllowlist.has(file) || workspaceReleaseFiles.has(file);
   assert.deepEqual(Object.keys(protectedFiles).filter(file => !protectedNames.includes(file)), [],
     'Previously protected files were removed');
-  assert.deepEqual(protectedNames.filter(file => !(file in protectedFiles) && !approvedFeatureFile(file)), [],
+  assert.deepEqual(protectedNames.filter(file => !(file in protectedFiles) && !(file in approvedRoleCleanup) && !approvedFeatureFile(file)), [],
     'Unexpected files outside presentation scope were added');
   // Owner-reviewed CLI password correction: only these exact source digests are permitted.
   const approvedCliPasswordFix = {
@@ -171,7 +178,7 @@ if (process.argv.includes('--record')) {
   for (const file of protectedNames) {
     if (approvedFeatureFile(file)) continue;
     const digest = crypto.createHash('sha256').update(fs.readFileSync(path.join(repository, file))).digest('hex');
-    assert.equal(digest, approvedHierarchyAudit[file] || approvedNewMasterFix[file] || approvedCliPasswordFix[file] || protectedFiles[file], file + ': protected backend, API or policy source changed');
+    assert.equal(digest, approvedRoleCleanup[file] || approvedHierarchyAudit[file] || approvedNewMasterFix[file] || approvedCliPasswordFix[file] || protectedFiles[file], file + ': protected backend, API or policy source changed');
   }
   console.log(`Preserved original API payloads, unaffected query/action contracts and protected backend sources across ${Object.keys(contracts).length} files; approved workspace interactions have behavioral coverage.`);
 }

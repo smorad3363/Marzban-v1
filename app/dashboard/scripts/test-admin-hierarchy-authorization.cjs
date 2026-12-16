@@ -19,8 +19,8 @@ vm.runInNewContext(output, { exports: testModule.exports, module: testModule });
 const { canManageHierarchyNode } = testModule.exports;
 
 const owner = { id: 1, role: "OWNER" };
-const parent = { id: 2, role: "SUPER_ADMIN" };
-const outsider = { id: 3, role: "SUPER_ADMIN" };
+const parent = { id: 2, role: "ADMIN" };
+const outsider = { id: 3, role: "ADMIN" };
 const child = { id: 4, parent_admin_id: 2 };
 
 assert.equal(canManageHierarchyNode(owner, child), true);

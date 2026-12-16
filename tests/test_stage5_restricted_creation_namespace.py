@@ -134,7 +134,7 @@ def test_prefix_is_stable_unique_and_existing_users_are_not_renamed(db, monkeypa
     third, _ = _admin(session, "third")
     first.is_sudo = True
     first.role_id = admin_hierarchy.ROLE_IDS[admin_hierarchy.OWNER]
-    second.role_id = admin_hierarchy.ROLE_IDS[admin_hierarchy.SUPER_ADMIN]
+    second.role_id = 2  # legacy database role id
     second.parent_admin_id = first.id
     third.role_id = admin_hierarchy.ROLE_IDS[admin_hierarchy.ADMIN]
     third.parent_admin_id = second.id
@@ -441,7 +441,7 @@ def test_seat_plan_renewal_charges_exact_cost_once_on_retry(db, monkeypatch):
     session, _ = db
     tag, host = _network(session, monkeypatch)
     admin, settings = _admin(session, "seat-plan", billing_mode="SEAT_CREDIT", capacity=10)
-    admin.role_id = admin_hierarchy.ROLE_IDS[admin_hierarchy.SUPER_ADMIN]
+    admin.role_id = 2  # legacy database role id
     settings.user_creation_mode_id = 2  # PLAN_ONLY; Form-only accounts cannot use Plans.
     owner, _ = _admin(session, "plan-owner")
     owner.is_sudo = True

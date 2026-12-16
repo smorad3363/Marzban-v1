@@ -337,29 +337,30 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
 @media (max-width: 29.99em) { .user-card-grid { padding: 6px; gap: 10px; } .user-card { padding: 10px; gap: 8px; } }
 @media (prefers-reduced-motion: reduce) { .user-card-action:active { transform: none; } }
 
-/* Colorlib Login Page 03-inspired presentation. No auth or form changes. */
+/* Minimal ocean login: solid readable surface, quiet moving background. */
 @keyframes login-fluid-drift-a {
-  0%, 100% { background-position: 12% 18%, 88% 73%, 42% 100%; }
-  33% { background-position: 64% 8%, 20% 85%, 98% 42%; }
-  67% { background-position: 85% 58%, 42% 12%, 8% 62%; }
+  0%, 100% { transform: translate3d(var(--login-pointer-x), var(--login-pointer-y), 0) scale(1); }
+  50% { transform: translate3d(calc(var(--login-pointer-x) + 5%), calc(var(--login-pointer-y) - 4%), 0) scale(1.08); }
 }
 @keyframes login-fluid-drift-b {
-  0%, 100% { background-position: 78% 12%, 14% 82%; }
-  38% { background-position: 24% 54%, 92% 38%; }
-  74% { background-position: 64% 94%, 12% 14%; }
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-5%, 6%, 0) scale(1.12); }
 }
 .console-login {
-  --login-bg: #bfc3cf;
-  --login-card: #daddE6;
-  --login-card-edge: #a9adbf;
-  --login-text: #191c2b;
-  --login-muted: #596178;
-  --login-line: #cdd2e3;
-  --login-input: #e2e4ec;
-  --login-glow-purple: rgba(86, 71, 139, .25);
-  --login-glow-cyan: rgba(45, 99, 110, .23);
-  --login-glow-soft: rgba(105, 94, 139, .20);
-  --login-focus: #6452cf;
+  --login-bg: #a4b7c4;
+  --login-card: #e3eaee;
+  --login-card-edge: #bac9d2;
+  --login-text: #183240;
+  --login-muted: #4a606e;
+  --login-line: #b6c6d0;
+  --login-input: #f0f4f6;
+  --login-focus: #236582;
+  --login-blue: #83b9d1;
+  --login-slate: #8c9da9;
+  --login-deep: #6c94a9;
+  --login-button: #276780;
+  --login-button-hover: #20576e;
+  --login-button-active: #194b61;
   --panel-accent: var(--login-focus);
   --panel-text-muted: var(--login-muted);
   --panel-text: var(--login-text);
@@ -374,8 +375,7 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
   justify-items: center;
   gap: 0 !important;
   padding: 24px 16px !important;
-  background-color: var(--login-bg);
-  background-image: none;
+  background: var(--login-bg);
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -386,108 +386,59 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
   --login-pointer-y: 0px;
 }
 .chakra-ui-dark .console-login {
-  --login-bg: #0b0e16;
-  --login-card: #12151e;
-  --login-card-edge: #282b38;
-  --login-text: #f0f2fa;
-  --login-muted: #a4adc1;
-  --login-line: #30364a;
-  --login-input: #0c0f19;
-  --login-focus: #a89bff;
-  --login-glow-purple: rgba(48, 34, 86, .70);
-  --login-glow-cyan: rgba(18, 60, 67, .64);
-  --login-glow-soft: rgba(42, 48, 76, .52);
+  --login-bg: #12222e;
+  --login-card: #192b38;
+  --login-card-edge: #344b5a;
+  --login-text: #eef4f7;
+  --login-muted: #b2c4ce;
+  --login-line: #3a5261;
+  --login-input: #142531;
+  --login-focus: #8ac6e2;
+  --login-blue: #326681;
+  --login-slate: #384b5a;
+  --login-deep: #214456;
+  --login-button: #286c8d;
+  --login-button-hover: #245e7b;
+  --login-button-active: #1d5069;
 }
 .console-login::before, .console-login::after {
   content: "";
   position: absolute;
-  inset: -12%;
+  inset: -18%;
   z-index: -1;
   pointer-events: none;
   background-repeat: no-repeat;
-  filter: blur(clamp(45px, 7vmax, 110px));
-  transform: translate3d(var(--login-pointer-x), var(--login-pointer-y), 0);
-  transition: transform 1100ms ease-out;
 }
 .console-login::before {
-  background-image: radial-gradient(ellipse, var(--login-glow-purple), transparent 70%), radial-gradient(ellipse, var(--login-glow-cyan), transparent 72%), radial-gradient(ellipse, var(--login-glow-soft), transparent 70%);
-  background-size: 112% 115%, 105% 110%, 120% 105%;
-  background-position: 12% 18%, 88% 73%, 42% 100%;
-  animation: login-fluid-drift-a 46s ease-in-out infinite;
+  background-image: radial-gradient(ellipse at 18% 24%, var(--login-blue), transparent 58%), radial-gradient(ellipse at 84% 78%, var(--login-deep), transparent 62%);
+  animation: login-fluid-drift-a 65s ease-in-out infinite;
 }
 .console-login::after {
-  background-image: radial-gradient(ellipse, var(--login-glow-cyan), transparent 72%), radial-gradient(ellipse, var(--login-glow-purple), transparent 74%);
-  background-size: 88% 105%, 100% 88%;
-  background-position: 78% 12%, 14% 82%;
-  opacity: .48;
-  animation: login-fluid-drift-b 63s ease-in-out infinite;
+  background-image: radial-gradient(ellipse at 83% 18%, var(--login-slate), transparent 55%);
+  opacity: .70;
+  animation: login-fluid-drift-b 82s ease-in-out infinite;
 }
 .console-login > :first-child {
   box-sizing: border-box;
   position: relative;
   z-index: 0;
   width: 100%;
-  max-width: 448px;
+  max-width: 416px;
   min-height: 0 !important;
   padding: clamp(24px, 5vw, 36px) !important;
   border: 1px solid var(--login-card-edge);
-  border-radius: 22px;
+  border-radius: 18px;
   overflow: hidden;
   background: var(--login-card);
-  box-shadow: 0 24px 80px rgba(0,0,0,.20), 0 0 36px var(--login-glow-soft);
+  box-shadow: 0 16px 48px rgba(8, 24, 35, .22);
 }
-.console-login > :first-child > :nth-child(2) { flex: 0 1 auto !important; padding-block: 28px !important; }
+.console-login > :first-child > :nth-child(2) { flex: 0 1 auto !important; padding-block: 20px !important; }
 .console-login > :first-child > :nth-child(2) > div { max-width: 100% !important; }
 .console-login .console-login-story { display: none !important; }
-.console-login h1 { font-size: clamp(25px, 5vw, 30px) !important; }
-.console-login .console-brand-symbol { color:var(--login-focus); border-color:var(--login-line); background:var(--login-input); }
-.console-login .chakra-input { min-height: 48px; color:var(--login-text); background:var(--login-input); border-color:var(--login-line); }
-.console-login .chakra-input::placeholder { color:var(--login-muted); opacity:.85; }
-.console-login .chakra-input:focus-visible { border-color:var(--login-focus); }
-.console-login button[type="submit"] { background:#6754da; color:#fff; font-weight:700; }
-.console-login button[type="submit"]:hover { background:#5945c9; }
-.console-login button[type="submit"]:active { background:#4d3bb6; }
-@media (prefers-reduced-motion: reduce) { .console-login::before, .console-login::after { animation:none; transform:none; transition:none; } }
-
-/* Ocean glass login palette, approved for testing. */
-.console-login {
-  --login-bg: #a4b4c0;
-  --login-card: rgba(224, 234, 239, .63);
-  --login-card-edge: rgba(238, 248, 252, .48);
-  --login-text: #182b36;
-  --login-muted: #405563;
-  --login-line: rgba(73, 100, 115, .34);
-  --login-input: rgba(235, 243, 247, .62);
-  --login-focus: #316881;
-  --login-glow-purple: rgba(78, 159, 200, .55);
-  --login-glow-cyan: rgba(70, 132, 160, .42);
-  --login-glow-soft: rgba(112, 125, 137, .45);
-  --login-button: #356d87;
-  --login-button-hover: #285d76;
-  --login-button-active: #214f65;
-}
-.chakra-ui-dark .console-login {
-  --login-bg: #15232d;
-  --login-card: rgba(23, 38, 48, .57);
-  --login-card-edge: rgba(154, 195, 216, .23);
-  --login-text: #eff6fa;
-  --login-muted: #b6c8d2;
-  --login-line: rgba(153, 191, 212, .25);
-  --login-input: rgba(66, 94, 111, .55);
-  --login-focus: #86c5e5;
-  --login-glow-purple: rgba(65, 155, 204, .80);
-  --login-glow-cyan: rgba(37, 111, 148, .76);
-  --login-glow-soft: rgba(118, 130, 142, .60);
-  --login-button: #387c9c;
-  --login-button-hover: #306c8a;
-  --login-button-active: #285c77;
-}
-.console-login > :first-child {
-  -webkit-backdrop-filter: blur(20px) saturate(115%);
-  backdrop-filter: blur(20px) saturate(115%);
-  box-shadow: 0 24px 70px rgba(10, 25, 35, .18), inset 0 1px 0 rgba(230, 245, 255, .09);
-}
-.console-login .chakra-input { background: var(--login-input) !important; color: var(--login-text); }
-.console-login button[type="submit"] { background: var(--login-button); color: #fff; }
+.console-login .chakra-input { min-height: 48px; color: var(--login-text); background: var(--login-input); border-color: var(--login-line); }
+.console-login .chakra-input::placeholder { color: var(--login-muted); opacity: .9; }
+.console-login .chakra-input:focus-visible { border-color: var(--login-focus); }
+.console-login button[type="submit"] { background: var(--login-button); color: #fff; font-weight: 700; }
 .console-login button[type="submit"]:hover { background: var(--login-button-hover); }
 .console-login button[type="submit"]:active { background: var(--login-button-active); }
+@media (prefers-reduced-motion: reduce) { .console-login::before, .console-login::after { animation: none; transform: none; } }
