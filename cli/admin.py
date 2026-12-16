@@ -2,6 +2,7 @@ from typing import Optional, Union
 
 import typer
 from decouple import UndefinedValueError, config
+from pydantic import ValidationError
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -17,7 +18,7 @@ from config import SUDOERS
 
 from . import utils
 
-app = typer.Typer(no_args_is_help=True)
+app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False)
 
 
 @app.command(name="set-owner")
@@ -223,7 +224,13 @@ def update_admin(username: str = typer.Option(..., *utils.FLAGS["username"], pro
         if not admin:
             utils.error(f"There's no admin with username \"{username}\"!")
 
-        crud.partial_update_admin(db, admin, _get_modify_model(admin))
+        try:
+            changes = _get_modify_model(admin)
+        except ValidationError as exc:
+            fields = ", ".join(".".join(map(str, error["loc"])) for error in exc.errors(include_input=False))
+            utils.error(f"Invalid admin update fields: {fields}")
+            return
+        crud.partial_update_admin(db, admin, changes)
         utils.success(f'Admin "{username}" updated successfully.')
 
 
