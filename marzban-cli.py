@@ -12,7 +12,7 @@ import cli.admin
 import cli.subscription
 import cli.user
 
-app = typer.Typer(no_args_is_help=True, add_completion=False)
+app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_show_locals=False)
 app.add_typer(cli.admin.app, name="admin")
 app.add_typer(cli.subscription.app, name="subscription")
 app.add_typer(cli.user.app, name="user")

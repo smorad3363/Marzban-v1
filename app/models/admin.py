@@ -253,7 +253,9 @@ class AdminModify(BaseModel):
 
 
 class AdminPartialModify(AdminModify):
-    __annotations__ = {k: Optional[v] for k, v in AdminModify.__annotations__.items()}
+    """Inherit optional fields and their defaults for partial updates."""
+
+    pass
 
 
 class AdminInDB(Admin):
