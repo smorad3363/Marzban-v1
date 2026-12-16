@@ -19,7 +19,6 @@ import { ArrowRightOnRectangleIcon, ServerStackIcon, ShieldCheckIcon, MoonIcon, 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { BrandMark } from "components/BrandMark";
 import { resetDashboardState } from "contexts/DashboardContext";
-import { Footer } from "components/Footer";
 import { Input } from "components/Input";
 import { FC, useEffect, useState } from "react";
 import { FieldValues, useForm } from "react-hook-form";
@@ -27,7 +26,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { fetch } from "service/http";
 import { removeAuthToken, setAuthToken } from "utils/authStorage";
-import { localizedApiError } from "utils/apiError";
+import { loginErrorMessage } from "utils/loginError";
 import { useBranding } from "hooks/useBranding";
 import { z } from "zod";
 
@@ -68,7 +67,7 @@ export const Login: FC = () => {
         resetDashboardState();
         navigate("/");
       })
-      .catch((err) => setError(localizedApiError(err)))
+      .catch((err) => setError(loginErrorMessage(err)))
       .finally(setLoading.bind(null, false));
   };
 
@@ -78,7 +77,6 @@ export const Login: FC = () => {
         <HStack justify="space-between" w="full" gap={4}>
           <HStack spacing={3} minW={0}>
             {branding.logo_url ? <Box as="img" src={branding.logo_url} alt={`${branding.panel_name} logo`} boxSize="40px" objectFit="contain" /> : <Box className="console-brand-symbol"><BrandMark aria-hidden="true" boxSize="25px" /></Box>}
-            <Box minW={0}><Text fontSize="sm" fontWeight="700" noOfLines={2}>{branding.panel_name}</Text><Text fontSize="xs" color="var(--panel-text-muted)" letterSpacing=".08em">MANAGEMENT CONSOLE</Text></Box>
           </HStack>
           <IconButton variant="outline" size="sm" flexShrink={0} aria-label={colorMode === "dark" ? "تم روشن" : "تم تیره"} onClick={toggleColorMode} icon={colorMode === "dark" ? <SunIcon width="18" /> : <MoonIcon width="18" />} />
         </HStack>
@@ -98,11 +96,9 @@ export const Login: FC = () => {
                   <Button isLoading={loading} type="submit" w="full" colorScheme="primary" mt={1} minH="48px" rightIcon={<ArrowRightOnRectangleIcon width="18px" aria-hidden="true" />}>{t("login")}</Button>
                 </VStack>
               </form>
-              <Text mt={6} textAlign="center" fontSize="xs" color="var(--panel-text-muted)" lineHeight="1.9">دسترسی به بخش‌های پنل مطابق مجوزهای حساب شماست.</Text>
             </Box>
           </Box>
         </Flex>
-        <Footer />
       </Flex>
       <Flex className="console-login-story" display={{ base: "none", lg: "flex" }} direction="column" justify="space-between" p={{ lg: 8, xl: 12 }} overflow="hidden">
         <HStack color="var(--panel-text-muted)" fontSize="xs" justify="space-between"><Text letterSpacing=".15em" fontSize="xs">MARZBAN / WORKSPACE</Text><ShieldCheckIcon width="20" aria-hidden="true" /></HStack>

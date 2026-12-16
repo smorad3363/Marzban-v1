@@ -19,3 +19,26 @@ assert.ok(!localizedApiError({ data: { detail: { code: 'plan_only_direct_edit_fo
 assert.equal(safeUserMessage('نام کاربری تکراری است.'), 'نام کاربری تکراری است.');
 assert.equal(safeUserMessage('Traceback: خطای داخلی'), null);
 console.log('UI error mapping: 8 assertions passed');
+
+const loginErrorExports = {};
+const loginErrorSource = fs.readFileSync(path.join(root, 'src/utils/loginError.ts'), 'utf8');
+vm.runInNewContext(ts.transpileModule(loginErrorSource, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText,
+  { exports: loginErrorExports, require: () => exportsObject });
+const { loginErrorMessage } = loginErrorExports;
+const credentialFailure = { response: { status: 401, _data: { detail: {
+  error_code: 'AUTHENTICATION_REQUIRED', message_fa: 'برای ادامه دوباره وارد حساب شوید.', request_id: 'test-trace'
+} } } };
+assert.equal(loginErrorMessage(credentialFailure), 'نام کاربری یا رمز عبور اشتباه است.');
+assert.ok(localizedApiError(credentialFailure).includes('AUTHENTICATION_REQUIRED'));
+assert.ok(localizedApiError(credentialFailure).includes('test-trace'));
+assert.equal(loginErrorMessage({statusCode: 401}), 'نام کاربری یا رمز عبور اشتباه است.');
+for (const status of [403, 429, 500, 503]) {
+  const err = { response: { status, _data: { detail: { request_id: 'test-trace' } } } };
+  assert.equal(loginErrorMessage(err), localizedApiError(err));
+}
+const loginPage = fs.readFileSync(path.join(root, 'src/pages/Login.tsx'), 'utf8');
+for (const unwanted of ['MANAGEMENT CONSOLE', 'دسترسی به بخش‌های پنل مطابق مجوزهای حساب شماست.', '<Footer', '{branding.panel_name}</Text>']) {
+  assert.ok(!loginPage.includes(unwanted), 'Unexpected login label: ' + unwanted);
+}
+assert.ok(loginPage.includes('setError(loginErrorMessage(err))'));
+console.log('Login credential error and presentation regression checks passed');
