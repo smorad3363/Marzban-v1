@@ -1550,7 +1550,7 @@ def validate_transfer(db: Session, dbuser: User, new_admin_id: int) -> None:
             dbuser.data_limit,
             dbuser.concurrent_user_limit,
         )
-        _validate_expiration(settings, dbuser.expire, dbuser.on_hold_expire_duration if dbuser.status == UserStatus.on_hold else None)
+        _validate_expiration(settings, dbuser.expire, dbuser.on_hold_expire_duration if getattr(dbuser.status, "value", dbuser.status) == "on_hold" else None)
         if dbuser.next_plan is not None:
             _validate_data_limit(settings, _effective_data_limit(dbuser.next_plan.data_limit))
             _validate_subscription_mode(settings, _effective_data_limit(dbuser.next_plan.data_limit), dbuser.concurrent_user_limit)
