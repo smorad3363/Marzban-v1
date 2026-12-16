@@ -21,6 +21,35 @@ STATUS_CODES = {
 }
 
 ERROR_CODE_MESSAGES = {
+    "child_policy_exceeds_parent": "مجوز شبکه، دستگاه، مدت یا محدودیت‌های نماینده نمی‌تواند از ادمین بالادستی بیشتر باشد.",
+    "admin_creation_delegation_forbidden": "ادمین بالادستی مجوز واگذاری ساخت زیرمجموعه را ندارد.",
+    "admin_creation_quota_exhausted": "سهمیه ساخت ادمین بالادستی کافی نیست.",
+    "account_read_only": "حساب شما یا ادمین بالادستی معلق یا غیرفعال است.",
+    "ancestor_suspended": "ابتدا تعلیق ادمین بالادستی را برطرف کنید.",
+    "policy_missing": "تنظیمات دسترسی ادمین کامل نیست؛ مالک باید آن را بررسی کند.",
+    "admin_account_read_only": "حساب ادمین یا بالادستی او معلق است؛ فعال‌سازی کاربر مجاز نیست.",
+    "credit_exhausted": "اعتبار قابل واگذاری ادمین بالادستی کافی نیست.",
+    "reparent_credit_settlement_required": "پیش از تغییر بالادستی، اعتبار واگذارشده قبلی را تسویه کنید.",
+    "admin_already_exists": "این نام ادمین قبلاً ثبت شده است.",
+    "category_name_exists": "دسته‌بندی با این نام وجود دارد.",
+    "access_group_name_exists": "گروه دسترسی با این نام وجود دارد.",
+    "plan_name_exists": "پلن با این نام وجود دارد.",
+    "template_name_exists": "قالب با این نام وجود دارد.",
+    "inbound_name_exists": "این نام ورودی قبلاً ثبت شده است.",
+    "idempotency_conflict": "این درخواست قبلاً برای عملیات دیگری ثبت شده است؛ فرم را دوباره باز کنید.",
+    "money_balance_insufficient": "موجودی کیف پول برای خرید یا تمدید این پلن کافی نیست.",
+    "money_funding_required": "ابتدا کیف پول ادمین را شارژ کنید.",
+    "financial_account_frozen": "حساب مالی تعلیق شده است؛ ابتدا موجودی را بررسی کنید.",
+    "plan_access_forbidden": "پلن برای این حساب در دسترس نیست.",
+    "customer_username_too_long": "نام کاربری با احتساب پیشوند ادمین بیش از حد طولانی است.",
+    "creation_forbidden": "امکان ساخت کاربر برای این ادمین غیرفعال است.",
+    "duration_exceeded": "مدت انتخابی از سقف مجاز این ادمین بیشتر است.",
+    "unlimited_expiration_forbidden": "ساخت اشتراک بدون تاریخ انقضا برای این ادمین مجاز نیست.",
+    "plan_only": "این ادمین فقط می‌تواند از طریق پلن کاربر بسازد.",
+    "form_only": "این ادمین فقط می‌تواند از فرم دستی کاربر بسازد.",
+    "inbound_scope_empty": "هیچ ورودی مجازی برای این ادمین تنظیم نشده است.",
+    "inbound_unavailable": "ورودی انتخاب‌شده در سرور در دسترس نیست.",
+    "access_group_forbidden": "اجازه استفاده از این گروه دسترسی را ندارید.",
     "invalid_expiration_date": "تاریخ پایان اکانت خارج از محدوده تقویم معتبر است.",
     "duration_required": "حتماً یک مدت مشخص برای اکانت تنظیم کنید؛ زمان خالی یا نامحدود مجاز نیست.",
     "category_in_use": "این دسته‌بندی پلن فعال دارد؛ ابتدا پلن‌ها را منتقل یا بایگانی کنید.",
@@ -82,6 +111,34 @@ def request_id(request: Any) -> str:
     return str(getattr(request.state, "request_id", "unknown"))
 
 
+# Map only known public messages; never expose database exception text.
+LEGACY_PUBLIC_CODES = {
+    "User already exists": "username_already_exists",
+    "Admin already exists": "admin_already_exists",
+    "Category name already exists in this owner scope": "category_name_exists",
+    "Access Group name already exists": "access_group_name_exists",
+    "Plan name already exists in this owner scope": "plan_name_exists",
+    "Template by this name already exists": "template_name_exists",
+    "Target inbound already exists": "inbound_name_exists",
+}
+
+
+def user_creation_conflict_detail(exc: Exception) -> dict[str, str]:
+    original = getattr(exc, "orig", None)
+    args = getattr(original, "args", ())
+    message = str(args[1] if len(args) > 1 else original or "")
+    # MySQL's duplicate-key message ends with the actual index name.
+    # Check only that suffix, not the user-controlled duplicate value.
+    key = re.search(r"for key ['\x60]([^'\x60]+)['\x60]\s*$", message, re.I)
+    mysql_username = bool(args and args[0] == 1062 and key and key.group(1).split(".")[-1] == "ix_users_username")
+    sqlite_username = message == "UNIQUE constraint failed: users.username"
+    if mysql_username or sqlite_username:
+        return {"code": "username_already_exists", "field": "username"}
+    if args and args[0] == 1062 and key and key.group(1).split(".")[-1] == "uq_user_plan_assignment_idempotency_key":
+        return {"code": "idempotency_conflict"}
+    return {"code": "DATABASE_CONFLICT"}
+
+
 def http_error_detail(status_code: int, detail: object, trace_id: str) -> dict[str, Any]:
     fallback_code, fallback_message = STATUS_CODES.get(
         status_code,
@@ -89,7 +146,8 @@ def http_error_detail(status_code: int, detail: object, trace_id: str) -> dict[s
     )
     source = detail if isinstance(detail, dict) else {}
     token_detail = detail if isinstance(detail, str) and ERROR_CODE_PATTERN.fullmatch(detail) else None
-    code = str(source.get("error_code") or source.get("code") or token_detail or fallback_code)
+    legacy_code = LEGACY_PUBLIC_CODES.get(detail) if isinstance(detail, str) else None
+    code = str(source.get("error_code") or source.get("code") or legacy_code or token_detail or fallback_code)
     candidate_message = source.get("message_fa") or source.get("message") or detail
     message_fa = candidate_message if contains_persian(candidate_message) else ERROR_CODE_MESSAGES.get(code, fallback_message)
     result: dict[str, Any] = {

@@ -17,17 +17,15 @@ import {
 } from "@chakra-ui/react";
 import { ArrowRightOnRectangleIcon, ServerStackIcon, ShieldCheckIcon, MoonIcon, SunIcon, AdjustmentsHorizontalIcon } from "@heroicons/react/24/outline";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { BrandMark } from "components/BrandMark";
 import { resetDashboardState } from "contexts/DashboardContext";
-import { Footer } from "components/Footer";
 import { Input } from "components/Input";
-import { FC, useEffect, useState } from "react";
+import { FC, useEffect, useRef, useState } from "react";
 import { FieldValues, useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { fetch } from "service/http";
 import { removeAuthToken, setAuthToken } from "utils/authStorage";
-import { localizedApiError } from "utils/apiError";
+import { loginErrorMessage } from "utils/loginError";
 import { useBranding } from "hooks/useBranding";
 import { z } from "zod";
 
@@ -37,7 +35,8 @@ const schema = z.object({
 });
 
 export const Login: FC = () => {
-  const { branding } = useBranding();
+  useBranding();
+  const loginSurface = useRef<HTMLDivElement>(null);
   const { colorMode, toggleColorMode } = useColorMode();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -50,6 +49,44 @@ export const Login: FC = () => {
     removeAuthToken();
     resetDashboardState();
     if (location.pathname !== "/login") navigate("/login", { replace: true });
+  }, []);
+
+  useEffect(() => {
+    const surface = loginSurface.current;
+    if (!surface) return;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const pointer = window.matchMedia("(hover: hover) and (pointer: fine)");
+    let frame = 0;
+    let x = 0;
+    let y = 0;
+    const paint = () => {
+      frame = 0;
+      surface.style.setProperty("--login-pointer-x", `${x.toFixed(2)}px`);
+      surface.style.setProperty("--login-pointer-y", `${y.toFixed(2)}px`);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(paint); };
+    const reset = () => { x = 0; y = 0; schedule(); };
+    const move = (event: PointerEvent) => {
+      if (motion.matches || !pointer.matches || event.pointerType !== "mouse") return;
+      const bounds = surface.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      x = Math.max(-28, Math.min(28, ((event.clientX - bounds.left) / bounds.width - .5) * 56));
+      y = Math.max(-28, Math.min(28, ((event.clientY - bounds.top) / bounds.height - .5) * 56));
+      schedule();
+    };
+    surface.addEventListener("pointermove", move, { passive: true });
+    surface.addEventListener("pointerleave", reset);
+    window.addEventListener("blur", reset);
+    motion.addEventListener("change", reset);
+    pointer.addEventListener("change", reset);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      surface.removeEventListener("pointermove", move);
+      surface.removeEventListener("pointerleave", reset);
+      window.removeEventListener("blur", reset);
+      motion.removeEventListener("change", reset);
+      pointer.removeEventListener("change", reset);
+    };
   }, []);
 
   const login = (values: FieldValues) => {
@@ -68,28 +105,19 @@ export const Login: FC = () => {
         resetDashboardState();
         navigate("/");
       })
-      .catch((err) => setError(localizedApiError(err)))
+      .catch((err) => setError(loginErrorMessage(err)))
       .finally(setLoading.bind(null, false));
   };
 
   return (
-    <Grid className="console-login" templateColumns={{ base: "1fr", lg: "1fr 1fr" }} gap={{ base: 0, lg: 6 }} p={{ base: 0, lg: 5 }}>
+    <Grid ref={loginSurface} className="console-login" templateColumns={{ base: "1fr", lg: "1fr 1fr" }} gap={{ base: 0, lg: 6 }} p={{ base: 0, lg: 5 }}>
       <Flex direction="column" minH="calc(100dvh - 40px)" minW={0} px={{ base: 6, md: 12 }} pt="max(24px, env(safe-area-inset-top))" pb="max(20px, env(safe-area-inset-bottom))">
-        <HStack justify="space-between" w="full" gap={4}>
-          <HStack spacing={3} minW={0}>
-            {branding.logo_url ? <Box as="img" src={branding.logo_url} alt={`${branding.panel_name} logo`} boxSize="40px" objectFit="contain" /> : <Box className="console-brand-symbol"><BrandMark aria-hidden="true" boxSize="25px" /></Box>}
-            <Box minW={0}><Text fontSize="sm" fontWeight="700" noOfLines={2}>{branding.panel_name}</Text><Text fontSize="xs" color="var(--panel-text-muted)" letterSpacing=".08em">MANAGEMENT CONSOLE</Text></Box>
-          </HStack>
+        <HStack justify="flex-end" w="full" gap={4}>
           <IconButton variant="outline" size="sm" flexShrink={0} aria-label={colorMode === "dark" ? "تم روشن" : "تم تیره"} onClick={toggleColorMode} icon={colorMode === "dark" ? <SunIcon width="18" /> : <MoonIcon width="18" />} />
         </HStack>
         <Flex flex="1" align="center" justify="center" py={{ base: 10, lg: 14 }}>
           <Box w="full" maxW="400px">
-            <HStack spacing={2} color="var(--panel-accent)" fontSize="xs" mb={4}><ShieldCheckIcon width="17" aria-hidden="true" /><Text>ورود به فضای مدیریت</Text></HStack>
-            <VStack align="start" w="full" spacing={3}>
-              <Text as="h1" fontSize={{ base: "30px", md: "36px" }} lineHeight="1.5" letterSpacing="-.025em" fontWeight="700">{branding.login_title}</Text>
-              <Text color="var(--panel-text-muted)" fontSize="sm" lineHeight="1.9">{branding.description || t("login.welcomeBack")}</Text>
-            </VStack>
-            <Box w="full" pt={8}>
+            <Box w="full">
               <form onSubmit={handleSubmit(login)}>
                 <VStack spacing={5}>
                   <FormControl><Input w="full" label={t("username")} placeholder={t("username")} autoComplete="username" {...register("username")} error={t(errors?.username?.message as string)} /></FormControl>
@@ -98,11 +126,9 @@ export const Login: FC = () => {
                   <Button isLoading={loading} type="submit" w="full" colorScheme="primary" mt={1} minH="48px" rightIcon={<ArrowRightOnRectangleIcon width="18px" aria-hidden="true" />}>{t("login")}</Button>
                 </VStack>
               </form>
-              <Text mt={6} textAlign="center" fontSize="xs" color="var(--panel-text-muted)" lineHeight="1.9">دسترسی به بخش‌های پنل مطابق مجوزهای حساب شماست.</Text>
             </Box>
           </Box>
         </Flex>
-        <Footer />
       </Flex>
       <Flex className="console-login-story" display={{ base: "none", lg: "flex" }} direction="column" justify="space-between" p={{ lg: 8, xl: 12 }} overflow="hidden">
         <HStack color="var(--panel-text-muted)" fontSize="xs" justify="space-between"><Text letterSpacing=".15em" fontSize="xs">MARZBAN / WORKSPACE</Text><ShieldCheckIcon width="20" aria-hidden="true" /></HStack>

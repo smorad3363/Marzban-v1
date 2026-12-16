@@ -92,6 +92,7 @@ from app.utils import (
     trials,
 )
 from app.utils.audit import AuditLogService, get_client_ip
+from app.utils.api_errors import user_creation_conflict_detail
 
 
 router = APIRouter(
@@ -323,6 +324,8 @@ def _node_response(
     quota_summary: dict | None = None,
     owner_row: bool = False,
 ) -> HierarchyAdminNode:
+    if not preloaded:
+        owner_row = admin_hierarchy.is_owner(db, row)
     if settings is None and not preloaded:
         settings = db.get(MarzhelpAdminSettings, row.id)
     if status is None and settings is not None and not preloaded:
@@ -360,8 +363,7 @@ def _node_response(
     return HierarchyAdminNode(
         id=row.id,
         username=row.username,
-        role=(admin_hierarchy.ADMIN if role == admin_hierarchy.SUPER_ADMIN else role)
-        or admin_hierarchy.role_code(row),
+        role=admin_hierarchy.OWNER if owner_row else admin_hierarchy.ADMIN,
         parent_admin_id=row.parent_admin_id,
         depth=depth,
         external_api_enabled=bool(row.external_api_enabled),
@@ -439,6 +441,7 @@ def get_admin_tree(
             .order_by(AdminHierarchy.depth, DBAdmin.username)
             .all()
         )
+        selected_owner = admin_hierarchy.owner_id(db)
         owner_view = admin_hierarchy.can_manage_children(db, actor)
         settings_map = {row.id: settings for row, _, settings, *_ in rows if settings is not None}
         quota_map = marzhelp_policy.quota_summaries(
@@ -458,7 +461,7 @@ def get_admin_tree(
                 referral=referral if owner_view else None,
                 active_owner_freeze_event_id=freeze_event_id if owner_view else None,
                 quota_summary=quota_map.get(row.id),
-                owner_row=role == admin_hierarchy.OWNER,
+                owner_row=row.id == selected_owner,
             )
             for row, depth, settings, status, role, referral, freeze_event_id in rows
         ]
@@ -552,7 +555,6 @@ def create_child(
                 note="system:initial_child_credit",
                 commit=False,
             )
-        db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail="Admin already exists")
@@ -571,9 +573,12 @@ def create_child(
             "parent_admin_id": parent.id,
             "role": values.role,
             "billing_mode": values.billing_mode.value,
+            "delegation": admin_hierarchy.delegation_snapshot(settings),
         },
         request=request,
+        commit=False,
     )
+    db.commit()
     return _node_response(db, child, 1)
 
 
@@ -590,8 +595,9 @@ def reparent_admin(
     parent = _target(db, values.parent_username)
     previous_parent = target.parent_admin_id
     try:
-        admin_hierarchy.reparent_subtree(db, actor, target, parent)
+        admin_hierarchy.reparent_subtree(db, actor, target, parent, commit=False)
     except Exception as exc:
+        db.rollback()
         _raise_domain(exc)
     AuditLogService.log(
         db,
@@ -604,7 +610,9 @@ def reparent_admin(
         previous_value={"parent_admin_id": previous_parent},
         new_value={"parent_admin_id": parent.id},
         request=request,
+        commit=False,
     )
+    db.commit()
     return {"detail": "Admin subtree reparented"}
 
 
@@ -1106,6 +1114,7 @@ def update_user_creation_mode(
     if not _parent_or_owner(db, actor, target):
         raise HTTPException(status_code=403, detail="Only parent or Owner can set creation mode")
     settings = db.get(MarzhelpAdminSettings, target.id)
+    parent = db.get(DBAdmin, target.parent_admin_id) if target.parent_admin_id else actor
     previous = {
         "user_creation_mode_id": settings.user_creation_mode_id,
         "can_manage_plans": settings.can_manage_plans,
@@ -1114,7 +1123,7 @@ def update_user_creation_mode(
         admin_hierarchy.configure_child_user_creation_access(
             db,
             actor=actor,
-            parent=actor,
+            parent=parent,
             child_settings=settings,
             mode=values.mode,
             can_manage_plans=values.can_manage_plans,
@@ -1122,7 +1131,6 @@ def update_user_creation_mode(
     except admin_hierarchy.HierarchyError as exc:
         db.rollback()
         _raise_domain(exc)
-    db.commit()
     AuditLogService.log(
         db,
         actor,
@@ -1134,7 +1142,9 @@ def update_user_creation_mode(
         previous_value=previous,
         new_value={"mode": values.mode, "can_manage_plans": values.can_manage_plans},
         request=request,
+        commit=False,
     )
+    db.commit()
     return {"mode": values.mode, "can_manage_plans": values.can_manage_plans}
 
 
@@ -1497,7 +1507,7 @@ def account_summary(
 ):
     actor = _db_actor(db, admin)
     settings = db.get(MarzhelpAdminSettings, actor.id)
-    account_status = admin_hierarchy.account_status_code(db, actor.id)
+    account_status = admin_hierarchy.effective_account_status_code(db, actor.id)
     reason = (
         db.query(AdminSuspensionReason.code)
         .filter(AdminSuspensionReason.id == settings.suspended_reason_id)
@@ -1540,7 +1550,7 @@ def account_summary(
     return AccountSummary(
         username=actor.username,
         user_namespace_prefix=namespace_prefix,
-        role=admin_hierarchy.role_code(actor),
+        role=admin_hierarchy.OWNER if admin_hierarchy.is_owner(db, actor) else admin_hierarchy.ADMIN,
         account_status=account_status,
         suspended_reason=reason,
         suspended_at=settings.suspended_at if settings else None,
@@ -1996,9 +2006,9 @@ def create_user_from_plan(
             idempotency_key=values.idempotency_key,
             access_group_id=values.access_group_id,
         )
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(status_code=409, detail="User already exists")
+        raise HTTPException(status_code=409, detail=user_creation_conflict_detail(exc)) from exc
     except Exception as exc:
         _raise_domain(exc)
     if created:

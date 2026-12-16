@@ -57,13 +57,18 @@ def test_retired_duration_permission_cannot_be_reenabled_and_presets_are_retaine
 
 @pytest.mark.parametrize('expire', [None,0,-1,1])
 @pytest.mark.parametrize('owner', [False,True])
-def test_no_new_user_without_future_expiry_even_for_owner(database,monkeypatch,expire,owner):
+def test_only_owner_can_create_no_expiry_service(database,monkeypatch,expire,owner):
     db,_=database
     tag,_=_network(db,monkeypatch)
     admin,_=_admin(db,'required-expiry')
     admin.is_sudo=owner;db.commit()
     payload=_payload('noduration',tag).model_copy(update={'expire':expire})
     before=db.query(User).count()
+    if owner and expire in (None,0):
+        user=crud.create_user(db,payload.model_copy(update={'data_limit':0,'concurrent_user_limit':None}),admin=admin)
+        assert user.expire is None and user.data_limit is None and user.concurrent_user_limit is None
+        assert db.query(User).count()==before+1
+        return
     with pytest.raises(MarzhelpPolicyError) as error:
         crud.create_user(db,payload,admin=admin)
     assert error.value.code=='duration_required'
@@ -154,3 +159,35 @@ def test_crud_time_extension_preserves_usage_and_does_not_charge_again_at_cap(tr
     assert user.duration_multiplier_basis_points == 12000
     assert user.used_traffic == 12345 and user.data_limit == 50 * gib
     assert db.query(AdminMoneyTransaction).count() == count
+
+
+def test_owner_can_clear_expiry_of_own_user_only(database,monkeypatch):
+    db,_=database
+    tag,_=_network(db,monkeypatch)
+    owner,_=_admin(db,'duration-owner')
+    owner.is_sudo=True;db.commit()
+    child,_=_admin(db,'duration-child')
+    own=crud.create_user(db,_payload('owned',tag),admin=owner)
+    other=crud.create_user(db,_payload('delegated',tag),admin=child)
+    crud.update_user(db,own,UserModify(expire=0),actor=owner)
+    assert own.expire is None
+    with pytest.raises(MarzhelpPolicyError):
+        crud.update_user(db,other,UserModify(expire=0),actor=owner)
+    db.rollback()
+
+
+def test_transfer_cannot_hide_unlimited_expiry_behind_stale_hold_duration(database,monkeypatch):
+    db,_=database
+    tag,_=_network(db,monkeypatch)
+    owner,_=_admin(db,'transfer-owner')
+    owner.is_sudo=True
+    db.commit()
+    child,_=_admin(db,'transfer-child')
+    user=crud.create_user(db,_payload('transfer-unlimited',tag).model_copy(update={'expire':0}),admin=owner)
+    user.on_hold_expire_duration=86400
+    db.commit()
+    with pytest.raises(MarzhelpPolicyError) as err:
+        crud.set_owner(db,user,child)
+    assert err.value.code=='duration_required'
+    db.rollback()
+    assert user.admin_id==owner.id and user.expire is None

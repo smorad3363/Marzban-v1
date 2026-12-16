@@ -130,7 +130,7 @@ def _seed_and_run_concurrently(engine: sa.Engine) -> None:
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     seed = factory()
     owner = Admin(username="stage8-owner", hashed_password="x", is_sudo=True, role_id=1)
-    child = Admin(username="stage8-child", hashed_password="x", is_sudo=False, role_id=2)
+    child = Admin(username="stage8-child", hashed_password="x", is_sudo=False, role_id=3)
     seed.add_all([owner, child])
     seed.flush()
     child.parent_admin_id = owner.id

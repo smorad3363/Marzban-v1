@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime
+from uuid import uuid4
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -247,15 +248,16 @@ def transfer_money(
     if existing:
         return checked_replay(existing)
     from app.utils import financial_controls
+    admin_hierarchy.require_active_account(db, actor)
     if operation_type == "grant":
         financial_controls.require_spending(db, parent.id)
     parent_settings = settings.get(parent.id)
     direction = 1 if operation_type == "grant" else -1
     child_delta = direction * amount_toman
     parent_delta = -child_delta
-    if child_delta < 0 and not financial_controls.can_spend(child_settings, -child_delta):
+    if child_delta < 0 and int(child_settings.money_balance_toman or 0) < -child_delta:
         raise admin_hierarchy.HierarchyError("money_balance_insufficient", "Child money balance is insufficient")
-    if parent_settings is not None and parent_delta < 0 and not financial_controls.can_spend(parent_settings, -parent_delta):
+    if parent_settings is not None and parent_delta < 0 and int(parent_settings.money_balance_toman or 0) < -parent_delta:
         raise admin_hierarchy.HierarchyError("money_balance_insufficient", "Parent money balance is insufficient")
 
     rows = []
@@ -504,30 +506,31 @@ def settle_used_traffic(db: Session, usage_by_admin: dict[int, int], *, weighted
         parent = admins.get(admins[admin_id].parent_admin_id)
         if parent is not None and not admin_hierarchy.is_owner(db, parent):
             deltas[parent.id] += charge
-    # One mutable bucket per Admin/hour prevents the high-frequency usage job
-    # from growing the ledger by thousands of rows per Admin/day. Closed hours
-    # remain immutable, while wallet arithmetic stays exact on every sample.
+    # Coalesce only contiguous usage settlements. A grant, refund, or purchase
+    # between samples closes the old bucket so historical balances remain exact.
+    db.flush()
     operation_key = datetime.utcnow().strftime("usage:%Y%m%d%H")
-    existing_rows = {
-        row.admin_id: row
-        for row in db.query(AdminMoneyTransaction)
-        .filter(
-            AdminMoneyTransaction.operation_key == operation_key,
-            AdminMoneyTransaction.admin_id.in_(sorted(deltas)),
-        )
-        .with_for_update()
-        .populate_existing()
-        .all()
-    }
+    segment_key = f"{operation_key}:{uuid4().hex}"
+    latest_ids = db.query(func.max(AdminMoneyTransaction.id)).filter(
+        AdminMoneyTransaction.admin_id.in_(sorted(deltas))
+    ).group_by(AdminMoneyTransaction.admin_id).subquery()
+    existing_rows = {row.admin_id: row for row in db.query(AdminMoneyTransaction)
+        .filter(AdminMoneyTransaction.id.in_(latest_ids.select()))
+        .with_for_update().populate_existing().all()}
     for admin_id in sorted(deltas):
         row = locked[admin_id]
         before = int(row.money_balance_toman or 0)
         after = before + deltas[admin_id]
         row.money_balance_toman = after
         ledger = existing_rows.get(admin_id)
-        if ledger is None:
+        can_extend = (ledger is not None and ledger.operation_type == "usage_settlement"
+                      and (ledger.operation_key == operation_key or ledger.operation_key.startswith(operation_key + ":"))
+                      and ledger.counterparty_admin_id == admins[admin_id].parent_admin_id
+                      and int(ledger.balance_after) == before
+                      and int(ledger.balance_before) + int(ledger.delta_toman) == before)
+        if not can_extend:
             db.add(AdminMoneyTransaction(
-                operation_key=operation_key,
+                operation_key=segment_key,
                 operation_type="usage_settlement",
                 admin_id=admin_id,
                 actor_admin_id=admin_id,

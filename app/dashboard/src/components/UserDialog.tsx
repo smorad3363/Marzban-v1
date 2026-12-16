@@ -376,7 +376,8 @@ export const UserDialog: FC<UserDialogProps> = () => {
     () => fetch("/access-groups"),
     { enabled: isOpen && !isEditing, staleTime: 30000 }
   );
-  const formModeAllowed = ["FREE_FORM", "FORM_ONLY", "BOTH"].includes(accountQuery.data?.user_creation_mode || "") && accountQuery.data?.billing_mode !== "USER_CREDIT";
+  const isOwner = userData.role === "OWNER" || userData.is_sudo;
+  const formModeAllowed = isOwner || (["FREE_FORM", "FORM_ONLY", "BOTH"].includes(accountQuery.data?.user_creation_mode || "") && accountQuery.data?.billing_mode !== "USER_CREDIT");
   const customCreateAllowed = isEditing || formModeAllowed;
   const planOnlyEditLocked = Boolean(
     isEditing
@@ -384,7 +385,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
     && userData.role !== "OWNER"
     && (accountQuery.data?.user_creation_mode === "PLAN_ONLY" || accountQuery.data?.billing_mode === "USER_CREDIT")
   );
-  const restrictedCreate = !isEditing && formModeAllowed && (
+  const restrictedCreate = !isEditing && !isOwner && formModeAllowed && (
     accountQuery.data?.billing_mode === "USED_TRAFFIC" ||
     accountQuery.data?.billing_mode === "ALLOCATED_TRAFFIC"
   );
@@ -464,7 +465,8 @@ export const UserDialog: FC<UserDialogProps> = () => {
     && selectedRestrictedDuration > 0
   );
 
-  const creationDurationValid = isEditing || (restrictedCreate
+  const ownerUnlimited = isOwner && requestedOwner === userData.username && userStatus !== "on_hold";
+  const creationDurationValid = isEditing || (ownerUnlimited && !expiryValue) || (restrictedCreate
     ? Number.isInteger(selectedRestrictedDuration) && selectedRestrictedDuration > 0
     : userStatus === "on_hold" ? Number(holdDays) > 0 : Number(expiryValue) > Date.now() / 1000);
   const durationRequiredMessage = "حتماً یک مدت مشخص برای اکانت تنظیم کنید؛ زمان خالی یا نامحدود مجاز نیست.";
@@ -1125,7 +1127,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                                         : undefined
                                     }
                                     onChange={(date: Date) => {
-                                      if (!date) notifyRequiredDuration();
+                                      if (!date && !ownerUnlimited) notifyRequiredDuration();
                                       form.setValue(
                                         "on_hold_expire_duration",
                                         null
@@ -1163,6 +1165,8 @@ export const UserDialog: FC<UserDialogProps> = () => {
                                     <FormHelperText>
                                       {t(status, { time: time })}
                                     </FormHelperText>
+                                  ) : ownerUnlimited ? (
+                                    <FormHelperText>بدون تاریخ انقضا (نامحدود)</FormHelperText>
                                   ) : (
                                     ""
                                   )}

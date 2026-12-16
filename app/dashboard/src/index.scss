@@ -337,21 +337,30 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
 @media (max-width: 29.99em) { .user-card-grid { padding: 6px; gap: 10px; } .user-card { padding: 10px; gap: 8px; } }
 @media (prefers-reduced-motion: reduce) { .user-card-action:active { transform: none; } }
 
-/* Colorlib Login Page 03-inspired presentation. No auth or form changes. */
-@property --login-v03-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
+/* Minimal ocean login: solid readable surface, quiet moving background. */
+@keyframes login-fluid-drift-a {
+  0%, 100% { transform: translate3d(var(--login-pointer-x), var(--login-pointer-y), 0) scale(1); }
+  50% { transform: translate3d(calc(var(--login-pointer-x) + 5%), calc(var(--login-pointer-y) - 4%), 0) scale(1.08); }
 }
-@keyframes login-v03-rotate { to { --login-v03-angle: 360deg; } }
+@keyframes login-fluid-drift-b {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-5%, 6%, 0) scale(1.12); }
+}
 .console-login {
-  --login-bg: #f1f3fa;
-  --login-card: #ffffff;
-  --login-text: #191c2b;
-  --login-muted: #596178;
-  --login-line: #cdd2e3;
-  --login-input: #f8f9fd;
-  --login-focus: #6452cf;
+  --login-bg: #a4b7c4;
+  --login-card: #e3eaee;
+  --login-card-edge: #bac9d2;
+  --login-text: #183240;
+  --login-muted: #4a606e;
+  --login-line: #b6c6d0;
+  --login-input: #f0f4f6;
+  --login-focus: #236582;
+  --login-blue: #83b9d1;
+  --login-slate: #8c9da9;
+  --login-deep: #6c94a9;
+  --login-button: #276780;
+  --login-button-hover: #20576e;
+  --login-button-active: #194b61;
   --panel-accent: var(--login-focus);
   --panel-text-muted: var(--login-muted);
   --panel-text: var(--login-text);
@@ -366,40 +375,70 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
   justify-items: center;
   gap: 0 !important;
   padding: 24px 16px !important;
-  background-color: var(--login-bg);
-  background-image: radial-gradient(ellipse at 50% 40%, rgba(108,80,224,.13), transparent 60%), linear-gradient(rgba(137,149,190,.09) 1px, transparent 1px), linear-gradient(90deg, rgba(137,149,190,.09) 1px, transparent 1px);
-  background-size: auto, 32px 32px, 32px 32px;
+  background: var(--login-bg);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  min-height: 100dvh;
+  border-radius: 0;
+  --login-pointer-x: 0px;
+  --login-pointer-y: 0px;
 }
 .chakra-ui-dark .console-login {
-  --login-bg: #090b13;
-  --login-card: #10131e;
-  --login-text: #f0f2fa;
-  --login-muted: #a4adc1;
-  --login-line: #30364a;
-  --login-input: #0c0f19;
-  --login-focus: #a89bff;
+  --login-bg: #12222e;
+  --login-card: #192b38;
+  --login-card-edge: #344b5a;
+  --login-text: #eef4f7;
+  --login-muted: #b2c4ce;
+  --login-line: #3a5261;
+  --login-input: #142531;
+  --login-focus: #8ac6e2;
+  --login-blue: #326681;
+  --login-slate: #384b5a;
+  --login-deep: #214456;
+  --login-button: #286c8d;
+  --login-button-hover: #245e7b;
+  --login-button-active: #1d5069;
+}
+.console-login::before, .console-login::after {
+  content: "";
+  position: absolute;
+  inset: -18%;
+  z-index: -1;
+  pointer-events: none;
+  background-repeat: no-repeat;
+}
+.console-login::before {
+  background-image: radial-gradient(ellipse at 18% 24%, var(--login-blue), transparent 58%), radial-gradient(ellipse at 84% 78%, var(--login-deep), transparent 62%);
+  animation: login-fluid-drift-a 65s ease-in-out infinite;
+}
+.console-login::after {
+  background-image: radial-gradient(ellipse at 83% 18%, var(--login-slate), transparent 55%);
+  opacity: .70;
+  animation: login-fluid-drift-b 82s ease-in-out infinite;
 }
 .console-login > :first-child {
   box-sizing: border-box;
+  position: relative;
+  z-index: 0;
   width: 100%;
-  max-width: 448px;
+  max-width: 416px;
   min-height: 0 !important;
   padding: clamp(24px, 5vw, 36px) !important;
-  border: 2px solid transparent;
-  border-radius: 22px;
-  background: linear-gradient(var(--login-card), var(--login-card)) padding-box, conic-gradient(from var(--login-v03-angle, 0deg), #7865f4, #343651 32%, #48d8ed 58%, #343651 83%, #7865f4) border-box;
-  animation: login-v03-rotate 10s linear infinite;
-  box-shadow: 0 24px 80px rgba(0,0,0,.20), 0 0 44px rgba(113,92,228,.10);
+  border: 1px solid var(--login-card-edge);
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--login-card);
+  box-shadow: 0 16px 48px rgba(8, 24, 35, .22);
 }
-.console-login > :first-child > :nth-child(2) { flex: 0 1 auto !important; padding-block: 28px !important; }
+.console-login > :first-child > :nth-child(2) { flex: 0 1 auto !important; padding-block: 20px !important; }
 .console-login > :first-child > :nth-child(2) > div { max-width: 100% !important; }
 .console-login .console-login-story { display: none !important; }
-.console-login h1 { font-size: clamp(25px, 5vw, 30px) !important; }
-.console-login .console-brand-symbol { color:var(--login-focus); border-color:var(--login-line); background:var(--login-input); }
-.console-login .chakra-input { min-height: 48px; color:var(--login-text); background:var(--login-input); border-color:var(--login-line); }
-.console-login .chakra-input::placeholder { color:var(--login-muted); opacity:.85; }
-.console-login .chakra-input:focus-visible { border-color:var(--login-focus); }
-.console-login button[type="submit"] { background:#6754da; color:#fff; font-weight:700; }
-.console-login button[type="submit"]:hover { background:#5945c9; }
-.console-login button[type="submit"]:active { background:#4d3bb6; }
-@media (prefers-reduced-motion: reduce) { .console-login > :first-child { animation:none; } }
+.console-login .chakra-input { min-height: 48px; color: var(--login-text); background: var(--login-input); border-color: var(--login-line); }
+.console-login .chakra-input::placeholder { color: var(--login-muted); opacity: .9; }
+.console-login .chakra-input:focus-visible { border-color: var(--login-focus); }
+.console-login button[type="submit"] { background: var(--login-button); color: #fff; font-weight: 700; }
+.console-login button[type="submit"]:hover { background: var(--login-button-hover); }
+.console-login button[type="submit"]:active { background: var(--login-button-active); }
+@media (prefers-reduced-motion: reduce) { .console-login::before, .console-login::after { animation: none; transform: none; } }

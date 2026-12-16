@@ -93,3 +93,16 @@ def test_application_handlers_return_persian_envelopes_without_internal_details(
     assert failed_body["detail"]["request_id"] == "req-http"
     assert "password" not in failed.body.decode()
     assert "SELECT" not in failed.body.decode()
+
+
+def test_user_creation_conflicts_are_specific_without_leaking_sql():
+    from app.utils.api_errors import user_creation_conflict_detail
+    from sqlalchemy.exc import IntegrityError
+    def conflict(*args):
+        return IntegrityError("secret sql", {}, Exception(*args))
+    detail = user_creation_conflict_detail(conflict(1062, "Duplicate entry 'private' for key 'users.ix_users_username'"))
+    assert detail == {"code":"username_already_exists","field":"username"}
+    assert http_error_detail(409, detail, "trace")["message_fa"] == "این نام کاربری قبلاً استفاده شده است."
+    assert user_creation_conflict_detail(conflict(1062,"Duplicate entry 'ix_users_username' for key 'other_unique'")) == {"code":"DATABASE_CONFLICT"}
+    assert user_creation_conflict_detail(conflict(1452,"private foreign key")) == {"code":"DATABASE_CONFLICT"}
+    assert http_error_detail(409,"Plan name already exists in this owner scope","trace")["error_code"] == "plan_name_exists"

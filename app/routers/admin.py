@@ -81,6 +81,7 @@ def managed_admin_response(
     plan_category_ids: list[int] | None = None,
     plan_prices: list[dict] | None = None,
     parent_username: str | None = None,
+    owner_identity: bool | None = None,
 ) -> ManagedAdmin:
     policy = (
         MarzhelpAdminPolicy.model_validate(settings)
@@ -103,11 +104,12 @@ def managed_admin_response(
             .scalar()
             or "PLAN_ONLY"
         )
+    owner_identity = admin_hierarchy.is_owner(db, dbadmin) if owner_identity is None else owner_identity
     return ManagedAdmin(
         id=dbadmin.id,
         username=dbadmin.username,
-        is_sudo=dbadmin.is_sudo,
-        role=admin_hierarchy.role_code(dbadmin),
+        is_sudo=owner_identity,
+        role=admin_hierarchy.OWNER if owner_identity else admin_hierarchy.ADMIN,
         parent_admin_id=dbadmin.parent_admin_id,
         external_api_enabled=bool(dbadmin.external_api_enabled),
         telegram_id=dbadmin.telegram_id,
@@ -354,7 +356,7 @@ def remove_admin(
                 "message_fa": "این ادمین خارج از محدوده مدیریتی شماست.",
             },
         )
-    if dbadmin.id == actor.id or admin_hierarchy.role_code(dbadmin) == admin_hierarchy.OWNER:
+    if dbadmin.id == actor.id or admin_hierarchy.is_owner(db, dbadmin):
         raise HTTPException(
             status_code=403,
             detail={
@@ -418,7 +420,7 @@ def get_admin_capabilities(
     dbadmin = crud.get_admin(db, admin.username)
     hierarchy_on = admin_hierarchy.hierarchy_enabled(db)
     allowed_form_duration_days = owner_pricing.enabled_duration_days(db)
-    if admin.is_sudo or (dbadmin is not None and admin_hierarchy.is_owner(db, dbadmin)):
+    if (dbadmin is not None and admin_hierarchy.is_owner(db, dbadmin)) or (not hierarchy_on and admin.is_sudo):
         return AdminCapabilities(
             hierarchy_enabled=hierarchy_on,
             allowed_subscription_modes=list(SubscriptionMode),
@@ -440,7 +442,7 @@ def get_admin_capabilities(
     settings = db.get(MarzhelpAdminSettings, dbadmin.id)
     if settings is None:
         return AdminCapabilities(hierarchy_enabled=hierarchy_on)
-    account_active = admin_hierarchy.account_status_code(db, dbadmin.id) == admin_hierarchy.ACTIVE
+    account_active = admin_hierarchy.effective_account_status_code(db, dbadmin.id) == admin_hierarchy.ACTIVE
     used = marzhelp_policy.capacity_used(db, dbadmin.id)
     maximum = settings.device_capacity_limit
     return AdminCapabilities(
@@ -598,6 +600,8 @@ def get_managed_admins(
         if parent_ids
         else {}
     )
+    hierarchy_on = admin_hierarchy.hierarchy_enabled(db)
+    selected_owner = admin_hierarchy.owner_id(db) if hierarchy_on else None
     return ManagedAdminList(
         admins=[
             managed_admin_response(
@@ -610,6 +614,7 @@ def get_managed_admins(
                 category_ids_by_admin[item.id],
                 plan_prices_by_admin[item.id],
                 parent_names.get(item.parent_admin_id),
+                owner_identity=(item.id == selected_owner if hierarchy_on else bool(item.is_sudo)),
             )
             for item in dbadmins
         ],
@@ -945,6 +950,8 @@ def modify_managed_admin(
         )
 
     current_settings = db.get(MarzhelpAdminSettings, dbadmin.id)
+    previous_delegation = admin_hierarchy.delegation_snapshot(current_settings)
+    actual_parent = db.get(DBAdmin, dbadmin.parent_admin_id) if dbadmin.parent_admin_id else None
     if (
         actor is not None
         and actor.id == dbadmin.id
@@ -1065,6 +1072,14 @@ def modify_managed_admin(
                 admin=dbadmin,
                 new_price_per_gib_toman=policy.used_traffic_price_per_gib_toman,
             )
+    if actual_parent is not None and admin_hierarchy.hierarchy_enabled(db):
+        try:
+            admin_hierarchy.validate_delegated_policy(db, actual_parent, policy)
+            if actor is not None and actor.id != actual_parent.id:
+                admin_hierarchy.validate_delegated_policy(db, actor, policy)
+        except admin_hierarchy.HierarchyError as exc:
+            db.rollback()
+            raise HTTPException(status_code=403, detail={"code": exc.code, "message": str(exc)}) from exc
     settings = crud.upsert_marzhelp_admin_policy(db, dbadmin.id, policy, commit=False)
     if (
         actor is not None
@@ -1117,7 +1132,7 @@ def modify_managed_admin(
                 admin_hierarchy.configure_child_user_creation_access(
                     db,
                     actor=actor,
-                    parent=actor,
+                    parent=actual_parent or actor,
                     child_settings=settings,
                     mode=requested_mode,
                     can_manage_plans=requested_plan_management,
@@ -1196,7 +1211,7 @@ def modify_managed_admin(
         try:
             money_billing.replace_child_plan_prices(
                 db,
-                parent=actor,
+                parent=actual_parent or actor,
                 child=dbadmin,
                 prices=modified_admin.plan_prices,
             )
@@ -1208,7 +1223,7 @@ def modify_managed_admin(
             )
     from app.utils.admin_alerts import sync_settings
     sync_settings(db, [settings])
-    db.commit()
+    db.flush()
     db.refresh(dbadmin)
     db.refresh(settings)
     user_count = db.query(func.count(User.id)).filter(User.admin_id == dbadmin.id).scalar() or 0
@@ -1229,9 +1244,11 @@ def modify_managed_admin(
         target_name=dbadmin.username,
         previous_value=previous_value,
         new_value=admin_audit_state(dbadmin, response.policy),
-        details={"password_changed": modified_admin.password is not None},
+        details={"password_changed": modified_admin.password is not None, "delegation_before": previous_delegation, "delegation_after": admin_hierarchy.delegation_snapshot(settings)},
         request=request,
+        commit=False,
     )
+    db.commit()
     return response
 
 
