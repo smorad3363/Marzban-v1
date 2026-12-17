@@ -329,7 +329,7 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
 
 /* Cards size against the actual available workspace, not the viewport. */
 .user-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(320px, calc((100% - 24px) / 3))), 1fr)); gap: 12px; padding: 8px; align-items: stretch; }
-.user-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 12px; border: 1px solid var(--panel-border); border-radius: var(--radius-panel); background: var(--panel-surface); box-shadow: none; }
+.user-card { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 12px; border: 1px solid var(--panel-border); border-radius: var(--radius-panel); background: var(--panel-surface); box-shadow: none; }
 .user-card[data-selected] { border-color: var(--panel-accent-border); box-shadow: inset 0 0 0 1px var(--panel-accent-border); }
 .user-card-facts { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) max-content; gap: 8px; align-items: start; }
 .user-card-facts > div + div { border-inline-start: 1px solid var(--panel-divider); padding-inline-start: 8px; }
@@ -347,6 +347,23 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
   .user-card-actions .user-card-action[data-named] { padding-inline: 3px; min-width: 58px; }
   .user-card-actions .user-card-action:not([data-named]) { width: 24px; flex-basis: 24px; padding-inline: 0; }
   .user-card-actions .user-card-action:not([data-named]) > span { flex-shrink: 0; }
+}
+@media (min-width: 48em) and (pointer: fine), (min-width: 48em) and (pointer: none) {
+  @container (min-width: 322px) {
+    .console-users-workspace .user-card-actions:not([data-read-only]) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(56px, 1fr)) repeat(8, 24px);
+      gap: 2px;
+    }
+    .console-users-workspace .user-card-actions:not([data-read-only]) .user-card-action {
+      width: 100%; min-width: 0; padding-inline: 1px; margin: 0;
+    }
+  }
+}
+@media (max-width: 47.99em) {
+  .user-card-actions { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+  .user-card-actions[data-read-only] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .user-card-actions .user-card-action { width: 100%; min-width: 0; padding: 2px; flex-direction: column; gap: 1px; }
 }
 @media (min-width: 48em) and (pointer: coarse) {
   .user-card-actions .user-card-action { min-width: 44px; min-height: 44px; }
