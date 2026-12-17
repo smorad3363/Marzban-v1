@@ -116,6 +116,17 @@ def _target(db: Session, username: str) -> DBAdmin:
     return target
 
 
+def _provisioning_target(db: Session, actor: DBAdmin, owner_admin: str | None) -> DBAdmin:
+    if not owner_admin or owner_admin == actor.username:
+        return actor
+    if not admin_hierarchy.hierarchy_enabled(db) or not admin_hierarchy.is_owner(db, actor):
+        raise HTTPException(status_code=403, detail={"code": "owner_only", "message": "Only Owner can provision for another administrator"})
+    target = _target(db, owner_admin)
+    if db.get(MarzhelpAdminSettings, target.id) is None:
+        raise HTTPException(status_code=403, detail={"code": "policy_missing", "message": "Administrator policy is missing"})
+    return target
+
+
 def _raise_domain(exc: Exception):
     if isinstance(exc, admin_hierarchy.HierarchyError):
         code = 404 if exc.code.endswith("not_found") else 409 if "conflict" in exc.code or exc.code == "category_in_use" else 403
@@ -1674,8 +1685,9 @@ def get_user_plans(
 def get_available_user_plan_summaries(
     db: Session = Depends(get_db),
     admin: Admin = Depends(Admin.get_current),
+    owner_admin: str | None = None,
 ):
-    actor = _db_actor(db, admin)
+    actor = _provisioning_target(db, _db_actor(db, admin), owner_admin)
     plans = admin_plans.effective_plans_query(db, actor).order_by(AdminUserPlan.name, AdminUserPlan.id).all()
     return [
         PlanSummary(
@@ -1811,8 +1823,9 @@ def archive_plan_category(
 def get_access_groups(
     db: Session = Depends(get_db),
     admin: Admin = Depends(Admin.get_current),
+    owner_admin: str | None = None,
 ):
-    actor = _db_actor(db, admin)
+    actor = _provisioning_target(db, _db_actor(db, admin), owner_admin)
     return [access_groups.response(db, group) for group in access_groups.list_groups(db, actor)]
 
 
@@ -2019,12 +2032,21 @@ def create_user_from_plan(
     bg: BackgroundTasks,
     db: Session = Depends(get_db),
     admin: Admin = Depends(Admin.get_current),
+    owner_admin: str | None = None,
+    waive_purchase: bool = False,
 ):
     actor = _db_actor(db, admin)
+    target = _provisioning_target(db, actor, owner_admin)
+    delegated = target.id != actor.id
+    if waive_purchase and not delegated:
+        raise HTTPException(status_code=403, detail={"code": "owner_only", "message": "Select a destination administrator"})
     try:
         user, _, created = admin_plans.create_user_from_plan(
             db,
             actor=actor,
+            target=target if delegated else None,
+            waive_purchase=waive_purchase,
+            audit_request=request,
             plan_id=values.plan_id,
             username=values.username,
             status=values.status,
@@ -2036,8 +2058,9 @@ def create_user_from_plan(
         db.rollback()
         raise HTTPException(status_code=409, detail=user_creation_conflict_detail(exc)) from exc
     except Exception as exc:
+        db.rollback()
         _raise_domain(exc)
-    if created:
+    if created and not delegated:
         AuditLogService.log(
             db,
             actor,
@@ -2049,6 +2072,7 @@ def create_user_from_plan(
             details={"plan_id": values.plan_id, "idempotency_key": values.idempotency_key},
             request=request,
         )
+    if created:
         bg.add_task(xray.operations.add_user_by_id, user_id=user.id)
     return admin_plans.scoped_user_response(db, user, actor=actor)
 

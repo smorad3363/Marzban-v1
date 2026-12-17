@@ -140,7 +140,6 @@ const RadioCard: FC<
 > = ({
   disabled,
   title,
-  description,
   toggleAccordion,
   isSelected,
   allowedInboundTags,
@@ -274,7 +273,7 @@ const RadioCard: FC<
             color="var(--panel-accent)"
             position="absolute"
             insetEnd="3"
-            top="3"
+            top="50%" transform="translateY(-50%)"
             w="auto"
             p={0}
             onClick={toggleAccordion}
@@ -294,15 +293,7 @@ const RadioCard: FC<
           >
             {title}
           </Text>
-          <Text
-            fontWeight="medium"
-            color={shouldBeDisabled ? "var(--panel-text-muted)" : "var(--panel-text-body)"}
-            fontSize="xs"
-            lineHeight="1.8"
-            overflowWrap="anywhere"
-          >
-            {description}
-          </Text>
+
         </Box>
       </Box>
       <AccordionPanel
@@ -513,7 +504,7 @@ export const RadioGroup = forwardRef<any, RadioGroupProps>(
           ref={ref}
           gap={2}
           alignItems="flex-start"
-          columns={{ base: 1, sm: 2 }}
+          columns={expandedAccordions.length ? { base: 1, sm: 2 } : { base: 2, md: 4 }}
           spacing={2}
         >
           {list.map((value, index) => {

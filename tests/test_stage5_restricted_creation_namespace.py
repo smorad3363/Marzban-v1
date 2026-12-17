@@ -511,3 +511,111 @@ def test_seat_plan_renewal_charges_exact_cost_once_on_retry(db, monkeypatch):
     session.commit()
     session.refresh(settings)
     assert settings.capacity_used == 4
+
+
+def _delegated_fixture(session, monkeypatch, mode, plan_only=False):
+    from app.db.models import OwnerCommercialPolicy
+    tag, host = _network(session, monkeypatch)
+    owner, _ = _admin(session, "delegate-owner")
+    owner.is_sudo = True
+    child, settings = _admin(session, "delegate-child", billing_mode=mode)
+    session.commit()
+    admin_hierarchy.set_owner(session, owner.username)
+    settings = session.get(MarzhelpAdminSettings, child.id)
+    settings.billing_mode = mode
+    settings.user_creation_mode_id = 2 if plan_only else 1
+    settings.total_traffic = 100 * 1024**3 if mode in {"USED_TRAFFIC", "ALLOCATED_TRAFFIC"} else None
+    settings.used_traffic = 0
+    settings.max_users = 10
+    settings.user_limit = 5
+    settings.money_billing_enabled = True
+    settings.money_balance_toman = 10000
+    settings.financial_limits_enabled = False
+    settings.used_traffic_price_per_gib_toman = 1000
+    session.add(OwnerCommercialPolicy(id=1, price_per_gib_toman=1000))
+    session.commit()
+    group = access_groups.create(session, owner, AccessGroupInput(name="delegated group", inbounds=[tag], hosts={tag:[host.id]}))
+    return owner, child, settings, tag, group
+
+
+def _delegate_raw(session, owner, child, tag, group, waive=False, name="delegated"):
+    from datetime import datetime, timezone
+    payload = _payload(name, tag).model_copy(update={"data_limit":2*1024**3,"expire":int(datetime.now(timezone.utc).timestamp())+30*86400,"access_group_id":group.id})
+    return add_user(Request({"type":"http","method":"POST","path":"/api/user","headers":[]}), payload, BackgroundTasks(), session, APIAdmin(username=owner.username,is_sudo=True),owner_admin=child.username,waive_purchase=waive)
+
+
+@pytest.mark.parametrize("mode,waive,charge", [("ALLOCATED_TRAFFIC",False,2000),("ALLOCATED_TRAFFIC",True,0),("USED_TRAFFIC",False,0)])
+def test_owner_delegated_form_billing_is_atomic(db, monkeypatch, mode, waive, charge):
+    from app.db.models import AdminMoneyTransaction, AdminAuditLog
+    session,_=db
+    owner,child,settings,tag,group=_delegated_fixture(session,monkeypatch,mode)
+    result=_delegate_raw(session,owner,child,tag,group,waive)
+    user=session.query(User).filter_by(username=result.username).one()
+    assert user.admin_id==child.id and result.username==f"{child.user_namespace_prefix}_delegated"
+    assert settings.money_balance_toman==10000-charge
+    assert settings.user_count_used==1 and settings.user_limit==4
+    assert settings.provisioning_volume_used==2*1024**3
+    assert settings.used_traffic==(2*1024**3 if mode=="ALLOCATED_TRAFFIC" else 0)
+    assert session.query(MarzhelpAccountingTransaction).filter_by(admin_id=child.id,operation_type="create").count()==1
+    entries=session.query(AdminMoneyTransaction).filter_by(user_id=user.id).all()
+    assert len(entries)==bool(charge)
+    if entries:
+        assert entries[0].actor_admin_id==owner.id and entries[0].admin_id==child.id and entries[0].delta_toman==-charge
+    audit=session.query(AdminAuditLog).filter_by(action="user.create",target_id=str(user.id)).one()
+    assert audit.admin_id==owner.id and audit.details["waive_purchase"]==waive
+    if mode=="USED_TRAFFIC":
+        from app.utils import money_billing
+        money_billing.settle_used_traffic(session,{child.id:1024**3});session.commit()
+        assert settings.money_balance_toman==9000
+
+
+def test_owner_delegated_form_insufficient_money_rolls_back(db,monkeypatch):
+    session,_=db
+    owner,child,settings,tag,group=_delegated_fixture(session,monkeypatch,"ALLOCATED_TRAFFIC")
+    settings.money_balance_toman=100;session.commit()
+    with pytest.raises(HTTPException) as exc:
+        _delegate_raw(session,owner,child,tag,group)
+    assert exc.value.detail["code"]=="money_balance_insufficient"
+    assert session.query(User).count()==0
+    assert settings.money_balance_toman==100 and settings.used_traffic==0 and settings.user_limit==5 and settings.user_count_used==0
+    assert session.query(MarzhelpAccountingTransaction).count()==0
+
+
+@pytest.mark.parametrize("mode",["USER_CREDIT","SEAT_CREDIT"])
+def test_owner_delegated_custom_rejects_plan_only(db,monkeypatch,mode):
+    session,_=db
+    owner,child,settings,tag,group=_delegated_fixture(session,monkeypatch,mode,True)
+    with pytest.raises(HTTPException) as exc:
+        _delegate_raw(session,owner,child,tag,group)
+    assert exc.value.detail["code"]=="plan_only" and session.query(User).count()==0
+
+
+@pytest.mark.parametrize("mode,waive",[("USER_CREDIT",False),("USER_CREDIT",True),("SEAT_CREDIT",False)])
+def test_owner_delegated_plan_scope_payment_and_retry(db,monkeypatch,mode,waive):
+    from app.db.models import AdminMoneyTransaction
+    session,_=db
+    owner,child,settings,tag,group=_delegated_fixture(session,monkeypatch,mode,True)
+    plan=admin_plans.create_plan(session,owner,PlanCreate(name="delegated plan",allowed_admin_ids=[child.id],version=PlanVersionInput(data_limit=0 if mode=="USER_CREDIT" else 1024**3,duration_days=30,concurrent_user_limit=2,price_toman=3000)))
+    args=dict(actor=owner,target=child,waive_purchase=waive,plan_id=plan.id,username="fromplan",status="on_hold",note=None,idempotency_key="owner-delegated-plan-test",access_group_id=group.id)
+    user,assignment,created=admin_plans.create_user_from_plan(session,**args)
+    assert created and user.admin_id==child.id and assignment.actor_admin_id==owner.id
+    assert settings.user_count_used==1
+    assert settings.capacity_used==(2 if mode=="SEAT_CREDIT" else 0)
+    assert settings.money_balance_toman==(10000 if waive or mode=="SEAT_CREDIT" else 7000)
+    assert session.query(AdminMoneyTransaction).filter_by(user_id=user.id).count()==(0 if waive or mode=="SEAT_CREDIT" else 1)
+    again,_,created=admin_plans.create_user_from_plan(session,**args)
+    assert again.id==user.id and not created
+    with pytest.raises(admin_hierarchy.HierarchyError,match="Purchase mode"):
+        admin_plans.create_user_from_plan(session,**{**args,"waive_purchase":not waive})
+
+
+def test_non_owner_cannot_delegate_or_waive(db,monkeypatch):
+    session,_=db
+    owner,child,settings,tag,group=_delegated_fixture(session,monkeypatch,"ALLOCATED_TRAFFIC")
+    for destination in [owner.username,child.username]:
+        with pytest.raises(HTTPException) as exc:
+            add_user(Request({"type":"http","method":"POST","path":"/api/user","headers":[]}),_payload("unauthorized",tag),BackgroundTasks(),session,APIAdmin(username=child.username,is_sudo=True),owner_admin=destination,waive_purchase=True)
+        assert exc.value.status_code==403
+    assert session.query(User).count()==0
+    with pytest.raises(admin_hierarchy.HierarchyError,match="Only Owner"):
+        admin_plans.create_user_from_plan(session,actor=child,target=owner,waive_purchase=True,plan_id=1,username="unauthorized",status="active",note=None,idempotency_key="unauthorized-test",access_group_id=group.id)
