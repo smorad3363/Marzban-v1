@@ -111,6 +111,8 @@ assert.ok(overview.includes('<Chart type="area"') && overview.includes('data-tes
 assert.ok(overview.includes("useChartPalette") && overview.includes("traffic_range=${range}"), "charts must follow the theme without changing range requests");
 assert.ok(appShell.includes("{isOwner && ("), "infrastructure dialogs must remain Owner-only");
 assert.ok(nodesWorkspace.includes('fetch("/nodes/bandwidth")') && nodesWorkspace.includes("nodes-live-bandwidth"), "Node Management must retain its bounded bandwidth query");
+assert.ok(nodesWorkspace.includes("onClick={copyCertificate}") && nodesWorkspace.includes('download="ssl_client_cert.pem"') && !nodesWorkspace.includes("showCertificate"), "certificate copy/download must replace raw certificate display");
+assert.ok(nodesWorkspace.includes('aria-controls={`node-editor-${row.key}`}' ) && nodesWorkspace.includes("<NodeOperationalDetail row={row} />") && nodesWorkspace.includes('key={row.key} node={row.node}'), "node configuration and operational detail must be inline");
 assert.ok(dashboardStyles.includes("--panel-accent-soft") && dashboardStyles.includes(".chakra-ui-dark") && dashboardStyles.includes(".chakra-ui-light") && dashboardStyles.includes("prefers-reduced-motion"), "one design system must provide both themes and reduced motion");
 assert.ok(overview.includes('refetchInterval: 30000') && overview.includes('keepPreviousData: true'), "dashboard must preserve bounded polling");
 assert.ok(!dashboard.includes("<AdminCreditSummary") && !dashboard.includes("<Statistics"), "dashboard must not repeat legacy summaries");

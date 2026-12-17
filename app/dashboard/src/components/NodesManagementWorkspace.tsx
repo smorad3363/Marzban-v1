@@ -582,10 +582,11 @@ const NodeEditor: FC<{
 
         <form onSubmit={form.handleSubmit((value) => saveNode.mutate(value))}>
           <VStack align="stretch" spacing={3}>
-            <HStack align="end" spacing={2}>
+            <Grid templateColumns={{ base: "1fr", md: "repeat(2, minmax(0, 1fr))" }} gap={3} alignItems="end">
+              <HStack align="end" spacing={2}>
               <FormControl isInvalid={Boolean(form.formState.errors.name)}>
                 <FormLabel fontSize="sm">نام</FormLabel>
-                <Input size="sm" placeholder="Edge-Node-2" {...form.register("name")} />
+                <Input size="sm" dir="auto" placeholder="node-203-0-113-42" {...form.register("name")} />
               </FormControl>
               {!isNew && (
                 <Controller
@@ -610,6 +611,7 @@ const NodeEditor: FC<{
               <FormLabel fontSize="sm">آدرس</FormLabel>
               <Input size="sm" dir="ltr" textAlign="left" placeholder="51.20.12.13" {...form.register("address")} />
             </FormControl>
+            </Grid>
 
             <Grid templateColumns={{ base: "1fr", sm: "repeat(3, 1fr)" }} gap={2}>
               <FormControl>
@@ -1046,14 +1048,10 @@ export const NodesManagementWorkspace: FC = () => {
           </Button>
         </HStack>
 
-        <Grid mt={4} templateColumns={{ base: "repeat(2, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))", xl: "repeat(6, minmax(0, 1fr))" }} gap={2}>
-          <SummaryCard label="کل گره‌ها" value={new Intl.NumberFormat("fa-IR").format(counts.all)} hint="شامل Master" />
-          <SummaryCard label="گره‌های فعال" value={new Intl.NumberFormat("fa-IR").format(counts.connected)} accent="#22c55e" />
-          <SummaryCard label="در حال اتصال" value={new Intl.NumberFormat("fa-IR").format(counts.connecting)} accent="#eab308" />
-          <SummaryCard label="گره‌های غیرفعال" value={new Intl.NumberFormat("fa-IR").format(counts.disabled)} accent="#94a3b8" />
-          <SummaryCard label="گره‌های خطادار" value={new Intl.NumberFormat("fa-IR").format(counts.error)} accent="#ef4444" />
-          <SummaryCard label="پهنای‌باند لحظه‌ای" value={formatRate(bandwidth.data?.total_bps)} hint="مجموع دانلود و آپلود" accent="#38bdf8" />
-        </Grid>
+        <HStack mt={3} pt={3} borderTopWidth="1px" borderColor="var(--panel-border)" justify="space-between" flexWrap="wrap">
+          <Text fontSize="sm" color="var(--panel-text-muted)">پهنای‌باند لحظه‌ای (دانلود و آپلود)</Text>
+          <Text dir="ltr" fontSize="lg" fontWeight="500" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatRate(bandwidth.data?.total_bps)}</Text>
+        </HStack>
       </Box>
 
       <Stack dir="rtl" spacing={4}>

@@ -100,12 +100,12 @@ const relativeTime = (value: string) => {
 };
 
 const Panel: FC<{ children: React.ReactNode; minH?: string | number }> = ({ children, minH }) => <Surface minH={minH} p={{ base: 4, md: 5 }}>{children}</Surface>;
-const MetricCard: FC<{ label: string; value: string; hint: string; icon: ReactElement; tone?: "gold" | "green" | "blue" | "red" }> = ({ tone = "gold", ...props }) => <Metric {...props} compact tone={tone === "red" ? "var(--panel-danger)" : "var(--panel-text)"} />;
+const MetricCard: FC<{ label: string; value: string; hint?: string; icon: ReactElement; tone?: "gold" | "green" | "blue" | "red" }> = ({ tone = "gold", ...props }) => <Metric {...props} compact tone={tone === "red" ? "var(--panel-danger)" : "var(--panel-text)"} />;
 const SectionTitle = SectionHeader;
 
 const AttentionList: FC<{ items: DashboardAttentionUser[]; onOpen: (username: string) => void }> = ({ items, onOpen }) => (
   <Stack spacing={0}>
-    {items.length === 0 ? <EmptyState text="کاربری نیازمند توجه فوری نیست." /> : items.map((item) => (
+    {items.length === 0 ? <Text color="var(--panel-text-muted)" fontSize="sm" py={1}>کاربری نیازمند توجه فوری نیست.</Text> : items.map((item) => (
       <HStack
         key={item.username}
         py={2.5}
@@ -258,14 +258,14 @@ export const DashboardOverview: FC<{ embedded?: boolean }> = ({ embedded = false
 
 
       {!embedded && <SimpleGrid columns={{ base: 2, xl: 5 }} gap={2} py={2} borderBottom="1px solid" borderColor="var(--panel-border)">
-        <MetricCard label={isOwner ? "کل کاربران" : "کاربران من"} value={fa(data.total_users)} hint={isOwner ? "کل کاربران قابل مشاهده" : "در محدوده مجاز حساب شما"} icon={<UsersMetricIcon />} />
-        <MetricCard label="فعالیت اخیر" value={fa(data.online_users)} hint={`ترافیک ثبت‌شده در ${fa(data.online_window_seconds)} ثانیه اخیر`} icon={<OnlineMetricIcon />} tone="blue" />
-        <MetricCard label="فعال" value={fa(data.active_users)} hint="کاربران با وضعیت فعال" icon={<ActiveMetricIcon />} tone="green" />
-        <MetricCard label="نیازمند توجه" value={fa(data.attention_count)} hint="براساس وضعیت، حجم، انقضا و Device Limit" icon={<AttentionMetricIcon />} tone={data.attention_count ? "red" : "green"} />
+        <MetricCard label={isOwner ? "کل کاربران" : "کاربران من"} value={fa(data.total_users)} icon={<UsersMetricIcon />} />
+        <MetricCard label="فعالیت اخیر" value={fa(data.online_users)} hint={`${fa(data.online_window_seconds)} ثانیه اخیر`} icon={<OnlineMetricIcon />} tone="blue" />
+        <MetricCard label="فعال" value={fa(data.active_users)} icon={<ActiveMetricIcon />} tone="green" />
+        <MetricCard label="نیازمند توجه" value={fa(data.attention_count)} icon={<AttentionMetricIcon />} tone={data.attention_count ? "red" : "green"} />
         {isOwner ? (
-          <MetricCard label="مصرف امروز" value={formatTraffic(data.today_traffic)} hint="مصرف ثبت‌شده کاربران از ابتدای روز" icon={<TrafficMetricIcon />} tone="blue" />
+          <MetricCard label="مصرف امروز" value={formatTraffic(data.today_traffic)} icon={<TrafficMetricIcon />} tone="blue" />
         ) : (
-          <MetricCard label="اعتبار" value={accountData ? toman(accountData.money_balance_toman) : "—"} hint="مانده مالی قابل استفاده حساب" icon={<CreditMetricIcon />} tone="gold" />
+          <MetricCard label="اعتبار" value={accountData ? toman(accountData.money_balance_toman) : "—"} icon={<CreditMetricIcon />} tone="gold" />
         )}
       </SimpleGrid>}
 
@@ -289,12 +289,13 @@ export const DashboardOverview: FC<{ embedded?: boolean }> = ({ embedded = false
             {!data.traffic_history_available || data.traffic_history.length === 0 ? (
               <EmptyState text="در این بازه هنوز داده تاریخی ترافیک ثبت نشده است." />
             ) : (
-              <Chart type="area" height={300} options={trafficOptions} series={trafficSeries} />
+              <Chart type="area" height={260} options={trafficOptions} series={trafficSeries} />
             )}
           </Panel>
         </Box>
 
         <Box gridColumn={{ xl: "span 4" }}>
+          <Stack spacing={3}>
           <Panel>
             <SectionTitle title={isOwner ? "وضعیت کاربران" : "وضعیت کاربران من"} description="توزیع وضعیت‌های واقعی کاربران" />
             <Box maxW="100%" mb={3}><HStack data-testid="status-distribution" spacing={0} h="8px" overflow="hidden" borderRadius="4px" bg="var(--panel-nested)" aria-hidden="true">{statusItems.filter(item => item.value > 0).map(item => <Box key={item.label} flex={item.value} h="full" bg={item.color} />)}</HStack></Box>
@@ -302,13 +303,11 @@ export const DashboardOverview: FC<{ embedded?: boolean }> = ({ embedded = false
               {statusItems.map((item) => <HStack key={item.label} justify="space-between"><HStack><Box boxSize="7px" bg={item.color} borderRadius="full" /><Text fontSize="xs" color="var(--panel-text-muted)">{item.label}</Text></HStack><Text fontSize="xs" fontWeight="700">{fa(item.value)}</Text></HStack>)}
             </Stack>
           </Panel>
-        </Box>
-
-        <Box gridColumn={{ xl: "span 12" }}>
           <Panel>
             <SectionTitle title={isOwner ? "نیازمند توجه" : "نیازمند تمدید / توجه"} description="مهم‌ترین موارد در محدوده مجاز" action={<Button size="xs" variant="ghost" color="var(--panel-accent)" onClick={openUsers}>مشاهده همه</Button>} />
             <AttentionList items={data.attention_users} onOpen={openUser} />
           </Panel>
+          </Stack>
         </Box>
       </SimpleGrid>
 

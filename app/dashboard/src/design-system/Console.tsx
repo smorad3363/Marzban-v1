@@ -28,10 +28,10 @@ export const SectionHeader: FC<{ title: ReactNode; description?: ReactNode; acti
 );
 
 export const Metric: FC<{ label: ReactNode; value: ReactNode; hint?: ReactNode; icon?: ReactNode; tone?: string; compact?: boolean }> = ({ label, value, hint, icon, tone = "var(--panel-accent)", compact = false }) => compact ? (
-  <Box minW={0} px={3} py={2} borderInlineStart="1px solid" borderColor="var(--panel-border)" sx={{ "&:first-of-type": { borderInlineStart: 0 } }}>
+  <Box minW={0} px={{ base: 2, md: 3 }} py={{ base: 1.5, md: 2 }} borderInlineStart="1px solid" borderColor="var(--panel-border)" sx={{ "&:first-of-type": { borderInlineStart: 0 } }}>
     <Text fontSize="13px" color="var(--panel-text-muted)">{label}</Text>
     <Text fontSize={{ base: "xl", md: "2xl" }} fontWeight="500" sx={{ fontVariantNumeric: "tabular-nums" }} color={tone}>{value}</Text>
-    {hint && <Text fontSize="13px" color="var(--panel-text-muted)">{hint}</Text>}
+    {hint && <Text fontSize="xs" color="var(--panel-text-muted)">{hint}</Text>}
   </Box>
 ) : (
   <Surface p={{ base: 3, md: 4 }} className="console-metric" h="full">
