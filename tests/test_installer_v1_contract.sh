@@ -24,6 +24,9 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$test_root/yq"
 chmod 700 "$test_root/yq"
 PATH="$test_root:$PATH"
 COMPOSE_FILE="$test_root/docker-compose.yml"
+# The test must not read the CLI markers of an installed staging panel.
+CLI_VERSION_FILE="$test_root/.cli-version"
+RELEASE_REVISION_FILE="$test_root/.release-revision"
 touch "$COMPOSE_FILE"
 
 # is_marzban_up must only report a running application service as up.
@@ -75,6 +78,21 @@ grep -Fxq "Configured Docker image: ghcr.io/smorad3363/marzban-v1:${expected_rel
 grep -Fxq "Configured MySQL image: mysql:26.7.0" <<< "$version_output"
 grep -Fxq "Runtime MySQL version: 26.7.0" <<< "$version_output"
 grep -Fxq "INTEGRITY_OK" <<< "$version_output"
+
+# Explicit immutable staging installation is reported by the marker, while the
+# runtime version remains the semantic version exposed to existing clients.
+staging_release="sha-$(printf '%040d' 1)"
+printf '%s\n' "$staging_release" > "$CLI_VERSION_FILE"
+verify_version_integrity() {
+  test "$1" = "$staging_release" || return 1
+  printf '%s\n' "STAGING_INTEGRITY_OK"
+}
+staging_output="$(version_command)"
+grep -Fxq "CLI version: $staging_release" <<< "$staging_output"
+grep -Fxq "Runtime app version: ${expected_runtime}" <<< "$staging_output"
+grep -Fxq "STAGING_INTEGRITY_OK" <<< "$staging_output"
+rm -f -- "$CLI_VERSION_FILE"
+
 
 APP_NAME=marzban
 CALL_FILE="$test_root/owner-call"
