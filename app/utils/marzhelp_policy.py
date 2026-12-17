@@ -1456,10 +1456,33 @@ def validate_next_plan_activation(db: Session, dbuser: User) -> bool:
     return True
 
 
-def validate_reset(db: Session, dbuser: User) -> None:
+def validate_reset(db: Session, dbuser: User, *, actor: Admin | None = None) -> None:
+    from app.utils import admin_hierarchy
+    if actor is not None:
+        if not admin_hierarchy.can_access_user(db, actor, dbuser):
+            raise MarzhelpPolicyError("user_scope_forbidden", "User is outside actor scope")
+        if admin_hierarchy.is_owner(db, actor):
+            return
     settings = _settings(db, dbuser.admin_id, lock=True)
     if settings is not None and settings.prevent_user_reset:
         raise MarzhelpPolicyError("reset_forbidden", "MarzHelp: resetting user traffic is disabled")
+    if actor is None or not admin_hierarchy.hierarchy_enabled(db):
+        return
+    # A parent cannot use its own grant to bypass a descendant's restriction;
+    # neither can a child retain reset rights after an ancestor revokes them.
+    ancestor_ids = db.query(AdminHierarchy.ancestor_id).filter(
+        AdminHierarchy.descendant_id == dbuser.admin_id
+    )
+    owner_id = admin_hierarchy.owner_id(db)
+    if db.query(MarzhelpAdminSettings.admin_id).filter(
+        MarzhelpAdminSettings.admin_id.in_(ancestor_ids),
+        MarzhelpAdminSettings.admin_id != owner_id,
+        MarzhelpAdminSettings.prevent_user_reset.is_(True),
+    ).first() is not None:
+        raise MarzhelpPolicyError("reset_forbidden", "An administrator or ancestor prohibits manual traffic reset")
+    actor_policy = _settings(db, actor.id, lock=True)
+    if actor_policy is None or actor_policy.prevent_user_reset:
+        raise MarzhelpPolicyError("reset_forbidden", "Actor does not have manual traffic reset permission")
 
 
 def validate_revoke(db: Session, dbuser: User) -> None:
