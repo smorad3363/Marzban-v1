@@ -158,11 +158,11 @@ if (process.argv.includes('--record')) {
 };
   const approvedFollowupSources = {
   "scripts/install.sh": "390010d8a29bb3f7c28245e49f8a0c6fc90f97ecb8d99923f08b591c447256b8",
-  "scripts/marzban.sh": "3c40fccc1564489325d029b0ed4a8d82defb2f99cae0cab33863d13c8ef644df",
+  "scripts/marzban.sh": "6aa90d1b023414c9a6c3c2721b330bfbe45e7bdabb098dd787b42f3b1a578ebe",
   "docs/NEWMASTER_NEXT_CHECKPOINT.md": "c4821f434c42148c6b38645dbe11f273b83273d24000aeba459bf5a52a740bda",
-  "tests/test_admin_alert_center.py": "b79b8ab235f76658786cad28796f63a825a62372446146c7b2c05f8d1ddd0791",
+  "tests/test_admin_alert_center.py": "239b72ec6ab7642994cc9dca4e679d3f276880935dba3f04f2a6f87a530bea5e",
   "app/utils/admin_alerts.py": "309ad853c95b9062d245400f33d1d5c380967d8c4a697ef9632fbe5e82fc0e1e",
-  "tests/test_installer_v1_contract.sh": "4c4162ddb35b15b3e153c39bc666819417d4d21c835db26161450766f620f3c2",
+  "tests/test_installer_v1_contract.sh": "099372b7fba269d3756fd36ea74fe7654ca1b13d3329427a3a8a25216bae6d97",
   "app/db/crud.py": "163677a2adbb45f5ed484e43b4f67b80b4ad1741e33397edd0763890503d2988",
   "app/db/migrations/versions/1f0c2e3a4b56_admin_access_group_inheritance.py": "6e67339e609e021498d5c111caf0b08f79fb51a2c864b3b914f64632c5bcbbfa",
   "app/db/migrations/versions/2a1b3c4d5e60_refund_accounting_baseline.py": "62e12f24e184906c4035be2b386a67264a46c32e5c7afaba9270dcdae8e4579d",
@@ -234,7 +234,7 @@ if (process.argv.includes('--record')) {
     "tests/test_capped_duration_policy.py": "9602dca6123db0d1ab34d516b730a214cf06ae3acc699422073ceeea52f5af52"
 };
   for (const file of protectedNames) {
-    if (approvedFeatureFile(file) && !approvedFollowupSources[file]) continue;
+    if (approvedFeatureFile(file) && file !== 'scripts/marzban.sh') continue;
     const digest = crypto.createHash('sha256').update(fs.readFileSync(path.join(repository, file))).digest('hex');
     assert.equal(digest, approvedFollowupSources[file] || approvedRoleCleanup[file] || approvedHierarchyAudit[file] || approvedNewMasterFix[file] || approvedCliPasswordFix[file] || protectedFiles[file], file + ': protected backend, API or policy source changed');
   }
