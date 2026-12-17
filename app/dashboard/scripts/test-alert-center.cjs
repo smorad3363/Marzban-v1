@@ -174,7 +174,10 @@ const trigger = renderer => renderer.root.findAllByType('button').find(n => n.pr
   assert.ok(text(empty.renderer.toJSON()).includes('هشدار فعالی وجود ندارد'));
   await empty.close();
   actor = { username: 'delegated_test', role: 'ADMIN', is_sudo: false }; active = { ...active, inherited_restriction: true };
+  active = { ...active, own_restriction: { state: 'suspended', reason:'MANUAL' } };
   const delegated = await mount();
+  assert.ok(text(delegated.renderer.toJSON()).includes('حساب شما به‌صورت دستی تعلیق شده است.'));
+  assert.ok(text(delegated.renderer.toJSON()).includes('پیگیری از ادمین'));
   assert.ok(trigger(delegated.renderer).props['aria-label'].includes('حساب شما محدود شده'));
   await act(async () => { trigger(delegated.renderer).props.onClick(); await flush(); });
   assert.ok(text(delegated.renderer.toJSON()).includes('هشدارهای خودتان و زیرمجموعه‌هایتان'));

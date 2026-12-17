@@ -45,6 +45,7 @@ import { FilterUsageType, useDashboard } from "contexts/DashboardContext";
 import dayjs from "dayjs";
 import useGetUser from "hooks/useGetUser";
 import { localizedApiError } from "utils/apiError";
+import { CreationErrorDetails } from "./RestrictionFollowup";
 import { FC, useEffect, useState } from "react";
 import ReactApexChart from "react-apexcharts";
 import ReactDatePicker from "react-datepicker";
@@ -337,7 +338,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
   const isEditing = !!editingUser;
   const isOpen = isCreatingNewUser || isEditing;
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>("");
+  const [error, setError] = useState<unknown>(null);
   const toast = useToast();
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
@@ -644,7 +645,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
             );
           });
         }
-        setError(localizedApiError(err));
+        setError(err);
       })
       .finally(() => {
         setLoading(false);
@@ -1208,13 +1209,13 @@ export const UserDialog: FC<UserDialogProps> = () => {
                         </FormErrorMessage>
                       </FormControl>
                     </Flex>
-                    {error && (
+                    {Boolean(error) && (
                       <Alert
                         status="error"
                         display={{ base: "none", md: "flex" }}
                       >
                         <AlertIcon />
-                        {error}
+                        <Stack spacing={1}><Text fontWeight="600">{isEditing ? "ویرایش کاربر انجام نشد" : "ساخت کاربر انجام نشد"}</Text><CreationErrorDetails error={error}/></Stack>
                       </Alert>
                     )}
                   </VStack>
@@ -1295,14 +1296,14 @@ export const UserDialog: FC<UserDialogProps> = () => {
                   </GridItem>
                 )}
               </Grid>
-              {error && (
+              {Boolean(error) && (
                 <Alert
                   mt="3"
                   status="error"
                   display={{ base: "flex", md: "none" }}
                 >
                   <AlertIcon />
-                  {error}
+                  <Stack spacing={1}><Text fontWeight="600">{isEditing ? "ویرایش کاربر انجام نشد" : "ساخت کاربر انجام نشد"}</Text><CreationErrorDetails error={error}/></Stack>
                 </Alert>
               )}
             </ModalBody>

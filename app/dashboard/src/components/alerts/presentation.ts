@@ -20,7 +20,7 @@ export function restrictionMessage(reason: string, state: string) {
 
 export function incidentSummary(item: Incident) {
   const d = item.details;
-  if (item.resource === "account") return restrictionMessage(d.reason, item.state);
+  if (item.resource === "account") return restrictionMessage(d.reason, item.state).replace("حساب شما", "حساب ادمین");
   if (item.resource === "restriction_followup") return "درخواست بررسی علت تعلیق ثبت شده است.";
   if (item.resource === "financial" && item.state === "low") return `اعتبار حساب رو به اتمام است؛ مانده ${fa(d.balance_toman)} تومان.`;
   if (item.resource === "financial" && item.state === "empty") return "اعتبار حساب به پایان رسیده است.";

@@ -146,7 +146,7 @@ if (process.argv.includes('--record')) {
   );
   const workspaceReleaseFiles = new Set(['docs/RELEASE_NOTES_v1.1.27.md', 'docs/RELEASE_NOTES_v1.1.26.md', 'docs/RELEASE_NOTES_v1.1.25.md', 'tests/test_compatible_patch_rollback.py']);
   const approvedRoleCleanup = {
-    "app/models/admin.py": "bb118d7d9ca805259dbf283e2d75c74219f7fb65b87790b9ae74114efabbf640",
+    "app/models/admin.py": "9089772d596a709d65203350af4de938a4dab1809b34f05db01207f05cddc46e",
     "app/utils/admin_hierarchy.py": "bfda3c149e535e1924ae575e11b13f221bc8ccc8bf426999265b57d9e74486a2",
     "tests/test_admin_hierarchy_service.py": "2d3f59d863e84a8dd63d27c1bd0defa507856383045566060a53570892064ab4",
     "tests/test_stage5_restricted_creation_namespace.py": "c829c4db031e0a36f4c5e05bdfe7fce727584d225341a2ffc05411df3110b976",
@@ -156,6 +156,9 @@ if (process.argv.includes('--record')) {
     "tests/test_mysql_stage8_bulk_jobs.py": "4b33a2ce4c5f2fcdb0ff18fee8309e6f61a8b40fbd5a54fbc4442ed1732a2500"
 };
   const approvedFollowupSources = {
+  "docs/NEWMASTER_NEXT_CHECKPOINT.md": "5699b02bae40243b2bdb0baf7890c53b064b334a7436050e08ec6924902d0d81",
+  "tests/test_admin_alert_center.py": "b79b8ab235f76658786cad28796f63a825a62372446146c7b2c05f8d1ddd0791",
+  "app/utils/admin_alerts.py": "309ad853c95b9062d245400f33d1d5c380967d8c4a697ef9632fbe5e82fc0e1e",
   "tests/test_installer_v1_contract.sh": "4c4162ddb35b15b3e153c39bc666819417d4d21c835db26161450766f620f3c2",
   "app/db/crud.py": "163677a2adbb45f5ed484e43b4f67b80b4ad1741e33397edd0763890503d2988",
   "app/db/migrations/versions/1f0c2e3a4b56_admin_access_group_inheritance.py": "6e67339e609e021498d5c111caf0b08f79fb51a2c864b3b914f64632c5bcbbfa",
@@ -168,12 +171,12 @@ if (process.argv.includes('--record')) {
   "app/models/admin_hierarchy.py": "2d47d2d3e357dcccb0be30b0af28013aca135053716ae135d17dff6b4941a56e",
   "app/models/user.py": "dd2d85829ebf34a0dae3fba822994e695492da01dad0b8a13b90fe2940885653",
   "app/routers/admin.py": "aaa8b56f7bafd3ec983430596fafbf288a51a3654e429e0881fa15c7f3e22b7f",
-  "app/routers/admin_hierarchy.py": "00942fac86c0abdca3ba1e1c5416e990d086ce973048539c55c33aa3002f069f",
+  "app/routers/admin_hierarchy.py": "b8e4d3d768be6f8b5da68c97cd0bd82e1ff10d6ee86084972119400345ddf91e",
   "app/routers/user.py": "10d01a778500c2bc9702c301fde2e3289ad129ddc5f087c66e3b825dbc3fa613",
   "app/utils/access_groups.py": "398e6a21f8f5ad6fc4387d5462893e54e231847fdf20e5ef6f60967817849f1f",
   "app/utils/admin_hierarchy.py": "5414567ef41cf9517477169c7b280a6ce5f0461c27c0e2709f41d5c94fff3cc4",
   "app/utils/admin_plans.py": "79ea36bc363138cedb7347138b339be3a41c7d4e25e8ae00557627d91ee0c307",
-  "app/utils/api_errors.py": "3e07fea1cba288e4b6dbd9b6e2235ae1bfc4cfce987f8207045e8273c4890981",
+  "app/utils/api_errors.py": "67ed4f642887f673faa7479422d1eceb9e91a99a171ebed12764e65381418441",
   "app/utils/billing_service.py": "034aca4a9fed8a611b92dba53a09e8f3397ed331f8cc11c3ee4f08b35777de6c",
   "app/utils/marzhelp_policy.py": "980006636a122c98427eaaa68578c2ab865a6172eb67e156847248c47aa5baab",
   "app/utils/user_deletion_finance.py": "848fc9de7291e8d6955bb101ce48b9059c3e1c54b5138e9ce79a85503ed2a110",

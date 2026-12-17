@@ -47,7 +47,7 @@ Module._load = function(name, parent, ...rest) {
    if (name === 'service/http') return { fetch:api };
    if (name === 'hooks/useGetUser') return { default:() => ({ userData:actor,getUserIsSuccess:true }) };
    if (name === 'contexts/DashboardContext') { const useDashboard=()=>({ filters:{},onFilterChange(){} });useDashboard.getState=()=>({refetchUsers(){}});return {useDashboard}; }
-   if (name === 'utils/apiError') return { localizedApiError:error => error.message };
+   if (name === 'utils/apiError') return { localizedApiError:error => error.message, apiErrorInfo:error => ({code:error.code || 'REQUEST_FAILED',requestId:null}) };
    if (name === 'utils/formatByte') return { formatBytes:value => `${value} B` };
    if (name === 'utils/react-query') return { get queryClient() { return client; } };
    if (name === './AdminFormDrawer') return { AdminFormDrawer:() => React.createElement('editing-admin') };
@@ -76,6 +76,7 @@ async function click(r,label){const b=r.root.findAllByType('button').find(n=>tex
  failure=true;
  await act(async()=>{r.root.findByType('form').props.onSubmit({preventDefault(){}});await flush();});
  assert.equal(closes,0,'failure must retain the creation form');
+ assert.match(text(r.toJSON()),/ساخت کاربر انجام نشد/);
  const first=requests.at(-1);assert.equal(first.url,'/users/from-plan');assert.equal(first.options.body.access_group_id,4);
  failure=false;
  await act(async()=>{r.root.findByType('form').props.onSubmit({preventDefault(){}});await flush();});
@@ -94,7 +95,7 @@ async function click(r,label){const b=r.root.findAllByType('button').find(n=>tex
  await act(async()=>r.unmount());client.clear();
  actor.is_sudo=false;actor.role='ADMIN';
  r=await mount(WorkspaceSummary,{});
- assert.match(text(r.toJSON()),/مانده اعتبار/);assert.match(text(r.toJSON()),/۲٬۳۳۳ تومان/);assert.match(text(r.toJSON()),/فریز/);
+ assert.match(text(r.toJSON()),/مانده اعتبار/);assert.match(text(r.toJSON()),/۲٬۳۳۳ تومان/);assert.doesNotMatch(text(r.toJSON()),/فریز|تعلیق/,'Restriction banner belongs only to the shared shell');
  await act(async()=>r.unmount());client.clear();actor.is_sudo=true;actor.role='OWNER';
  console.log('Workspace UX: generated username, explicit network, failed creation/retry, idempotency, trial grant/reclaim limits, 2333-Toman alert credit and inline edit passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
