@@ -51,7 +51,7 @@ Module._load = function (name, parent, ...rest) {
     if (name === 'design-system/Console') return Object.fromEntries(['PageHeader', 'Surface', 'SectionHeader', 'EmptyState'].map(n => [n, ({ children, title, description, text, actions }) => React.createElement('div', {}, title || text, description, actions, children)]));
     if (name === 'components/AccessGroupManager') return { AccessGroupManager: () => React.createElement('group-workspace') };
     if (name === 'react-router-dom') return { useSearchParams: () => React.useState(new URLSearchParams()) };
-    if (name === 'utils/apiError') return loadSource(path.join(root, 'utils/apiError.ts'));
+    if (name === 'utils/apiError') return { localizedApiError: error => error?.message || 'Failure', apiErrorInfo: error => ({ code: 'REQUEST_FAILED', message: error?.message || 'Failure', field: null, requestId: null, status: 0 }) };
     if (name === 'utils/formatByte') return { formatBytes: value => `${value / GIB} GB` };
     if (name.startsWith('components/plans/') || name === 'utils/accessGroupScope') return loadSource(path.join(root, name + (name.endsWith('CatalogPager') ? '.tsx' : '.ts')));
   }
