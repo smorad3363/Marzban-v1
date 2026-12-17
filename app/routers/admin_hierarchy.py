@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request
 from sqlalchemy import exists, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import noload
@@ -2189,16 +2189,31 @@ def decide_user_deletion(request_id: int, values: DeletionDecision, request: Req
 
 @router.post('/account/restriction-followup')
 def restriction_followup(request_id: str | None = Query(None, max_length=128),
+                         message: str | None = Body(None, embed=True, max_length=500),
                          db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
     from app.utils import admin_alerts
     try:
-        result = admin_alerts.request_restriction_followup(db, _db_actor(db, admin), request_id)
+        result = admin_alerts.request_restriction_followup(db, _db_actor(db, admin), request_id, message)
         db.commit()
         return result
     except admin_hierarchy.HierarchyError as exc:
         db.rollback()
         raise HTTPException(status_code=429 if exc.code == 'followup_cooldown' else 409,
                             detail={'code': exc.code, 'message': str(exc)}) from exc
+
+
+@router.post('/admin-management/alert-center/{incident_id}/reply')
+def restriction_followup_reply(incident_id: int, message: str = Body(..., embed=True, max_length=500),
+                               db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    from app.utils import admin_alerts
+    try:
+        result = admin_alerts.reply_restriction_followup(db, _db_actor(db, admin), incident_id, message)
+        db.commit()
+        return result
+    except admin_hierarchy.HierarchyError as exc:
+        db.rollback()
+        status = 403 if exc.code == 'followup_forbidden' else 429 if exc.code == 'followup_cooldown' else 409
+        raise HTTPException(status_code=status, detail={'code': exc.code, 'message': str(exc)}) from exc
 
 
 @router.get('/admin-management/alert-center')

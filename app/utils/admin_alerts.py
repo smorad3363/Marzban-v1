@@ -2,7 +2,8 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import func, or_
+from sqlalchemy import and_, func, or_
+from sqlalchemy.orm import aliased
 from app.db.models import Admin, AdminAccountAlert, AdminAlertIncident, AdminAlertReceipt, AdminAlertScanState, AdminHierarchy, AdminSuspensionEvent, MarzhelpAdminSettings
 from app.utils import admin_hierarchy
 
@@ -54,37 +55,139 @@ def restriction_for(db, actor_id, *, owner=None):
     return result
 
 
-def request_restriction_followup(db, actor, request_id=None):
-    """One outstanding fixed-message request per restricted account; no arbitrary recipients."""
+# The existing incident remains the thread's durable storage. Only one
+# matching restriction card is exposed; old requests need no schema migration.
+def _restriction_incident(row):
+    return (row.resource == 'account' or
+            (row.resource == 'financial' and row.state in ('frozen', 'disabled')) or
+            (row.resource == 'expiry' and row.state == 'expired'))
+
+
+def _matching_primary(thread, rows):
+    choices = [r for r in rows if r.admin_id == thread.admin_id and
+               r.resolved_at == thread.resolved_at and _restriction_incident(r)]
+    return min(choices, key=lambda r: ('account', 'financial', 'expiry').index(r.resource), default=None)
+
+
+def _visible_incidents(query):
+    primary = aliased(AdminAlertIncident)
+    matching = query.session.query(primary.id).filter(
+        primary.admin_id == AdminAlertIncident.admin_id,
+        or_(and_(primary.resolved_at.is_(None), AdminAlertIncident.resolved_at.is_(None)),
+            primary.resolved_at == AdminAlertIncident.resolved_at),
+        or_(primary.resource == 'account',
+            and_(primary.resource == 'financial', primary.state.in_(['frozen', 'disabled'])),
+            and_(primary.resource == 'expiry', primary.state == 'expired'))).correlate(AdminAlertIncident).exists()
+    return query.filter(or_(AdminAlertIncident.resource != 'restriction_followup', ~matching))
+
+
+def _messages(thread):
+    details = thread.details or {}
+    if 'messages' in details:
+        return list(details['messages'])
+    # Preserve the existing fixed request as the first entry.
+    return [{'id': 'legacy-' + str(thread.id), 'sender': 'admin',
+             'text': 'درخواست بررسی علت تعلیق حساب', 'at': thread.opened_at.isoformat(),
+             'request_id': details.get('request_id')}]
+
+
+def _receipt(db, viewer_id, row):
+    receipt = db.get(AdminAlertReceipt, (viewer_id, row.id))
+    if receipt is None:
+        receipt = AdminAlertReceipt(viewer_admin_id=viewer_id, incident_id=row.id, revision=row.revision)
+        db.add(receipt)
+    receipt.revision, receipt.seen_at = row.revision, datetime.utcnow()
+
+
+def _message_text(message, *, reply=False):
+    if message is not None and not isinstance(message, str):
+        raise admin_hierarchy.HierarchyError('followup_invalid_message', 'Invalid message')
+    value = (message or '').strip()
+    if len(value) > 500 or (reply and not value) or any(ord(c) < 32 and c not in '\n\t' for c in value):
+        raise admin_hierarchy.HierarchyError('followup_invalid_message', 'Invalid message')
+    return value or 'لطفاً علت تعلیق حساب من را بررسی کنید.'
+
+
+def _write_followup(db, actor, target, request_id=None, message=None, *, reply=False):
+    # Same policy-first lock order as the incident collector.
     policy = db.query(MarzhelpAdminSettings).filter(
-        MarzhelpAdminSettings.admin_id == actor.id).with_for_update().populate_existing().one_or_none()
-    if not policy or not actor.parent_admin_id or not db.get(Admin, actor.parent_admin_id):
+        MarzhelpAdminSettings.admin_id == target.id).with_for_update().populate_existing().one_or_none()
+    if not policy or not target.parent_admin_id or not db.get(Admin, target.parent_admin_id):
         raise admin_hierarchy.HierarchyError('followup_unavailable', 'No administrator is available')
-    restriction = restriction_for(db, actor.id)
+    if reply and actor.id != target.parent_admin_id and not admin_hierarchy.is_owner(db, actor):
+        raise admin_hierarchy.HierarchyError('followup_forbidden', 'Permission denied')
+    restriction = restriction_for(db, target.id)
     if not restriction:
         raise admin_hierarchy.HierarchyError('followup_unavailable', 'Account has no current restriction')
-    row = db.query(AdminAlertIncident).filter_by(admin_id=actor.id, resource='restriction_followup').with_for_update().one_or_none()
-    if row and row.resolved_at is None:
+    # Materialize the current restriction before selecting its single visible card.
+    sync_settings(db, [policy])
+    rows = db.query(AdminAlertIncident).filter_by(admin_id=target.id).order_by(
+        AdminAlertIncident.id).with_for_update().populate_existing().all()
+    thread = next((r for r in rows if r.resource == 'restriction_followup'), None)
+    if reply and (thread is None or thread.resolved_at is not None):
+        raise admin_hierarchy.HierarchyError('followup_unavailable', 'No active follow-up')
+    active = thread is not None and thread.resolved_at is None
+    messages = _messages(thread) if active else []
+    # Backward compatibility: old clients without a body are idempotent.
+    if active and not reply and message is None:
         return {'sent': True, 'already_sent': True}
+    value = _message_text(message, reply=reply)
     now = datetime.utcnow()
-    if row and (now - row.updated_at).total_seconds() < 900:
-        raise admin_hierarchy.HierarchyError('followup_cooldown', 'Follow-up cooldown')
-    details = {'reason': restriction['reason'], 'recipient_admin_id': actor.parent_admin_id}
+    sender = 'manager' if reply else 'admin'
+    last = next((m for m in reversed(messages) if m.get('sender') == sender), None)
+    if last:
+        elapsed = (now - datetime.fromisoformat(last['at'])).total_seconds()
+        if elapsed < 300:
+            if last.get('text') == value:
+                return {'sent': True, 'already_sent': True}
+            raise admin_hierarchy.HierarchyError('followup_cooldown', 'Follow-up cooldown')
+    if len(messages) >= 1000:
+        raise admin_hierarchy.HierarchyError('followup_unavailable', 'Thread capacity reached')
+    entry = {'id': uuid4().hex, 'sender': sender, 'text': value, 'at': now.isoformat()}
+    if reply:
+        entry['username'] = actor.username
     if request_id and len(request_id) <= 128 and all(c.isascii() and (c.isalnum() or c in '-_.:') for c in request_id):
-        details['request_id'] = request_id
-    if row is None:
-        row = AdminAlertIncident(admin_id=actor.id, resource='restriction_followup', state='requested',
-                                 severity='warning', details=details, revision=1, opened_at=now, updated_at=now)
-        db.add(row)
+        entry['request_id'] = request_id
+    messages.append(entry)
+    details = {'reason': restriction['reason'], 'recipient_admin_id': target.parent_admin_id, 'messages': messages}
+    if thread is None:
+        thread = AdminAlertIncident(admin_id=target.id, resource='restriction_followup', state='requested',
+                                    severity='warning', details=details, revision=1, opened_at=now, updated_at=now)
+        db.add(thread)
     else:
-        row.state, row.severity, row.details = 'requested', 'warning', details
-        row.revision += 1
-        row.opened_at = row.updated_at = now
-        row.resolved_at = None
-    db.add(AdminAccountAlert(admin_id=actor.id, event_key='followup:'+uuid4().hex,
-                             kind='restriction_followup', details=details))
+        if not active:
+            thread.opened_at = now
+        thread.state, thread.severity, thread.details = 'requested', 'warning', details
+        thread.revision += 1
+        thread.updated_at, thread.resolved_at = now, None
+    db.flush()
+    primary = _matching_primary(thread, rows)
+    if primary is not None:
+        primary.revision += 1
+        primary.updated_at = now
+        _receipt(db, actor.id, primary)
+    _receipt(db, actor.id, thread)
+    # Append-only event history also preserves messages from earlier restriction episodes.
+    db.add(AdminAccountAlert(admin_id=target.id, event_key='followup:'+uuid4().hex,
+                             kind='restriction_followup', details={'message': entry}))
     db.flush()
     return {'sent': True, 'already_sent': False}
+
+
+def request_restriction_followup(db, actor, request_id=None, message=None):
+    return _write_followup(db, actor, actor, request_id, message)
+
+
+def reply_restriction_followup(db, actor, incident_id, message):
+    row = admin_hierarchy.scope_admin_column(db.query(AdminAlertIncident), db, actor,
+        AdminAlertIncident.admin_id).filter_by(id=incident_id).one_or_none()
+    if row is None or row.admin_id == actor.id or row.resolved_at is not None or (
+            not _restriction_incident(row) and row.resource != 'restriction_followup'):
+        raise admin_hierarchy.HierarchyError('followup_forbidden', 'Permission denied')
+    target = db.get(Admin, row.admin_id)
+    if target is None:
+        raise admin_hierarchy.HierarchyError('followup_forbidden', 'Permission denied')
+    return _write_followup(db, actor, target, message=message, reply=True)
 
 
 def conditions(s, *, today=None):
@@ -208,6 +311,7 @@ def collect(db):
 
 def center(db, actor, *, status='active', severity=None, username=None, before=None, limit=50):
     base = admin_hierarchy.scope_admin_column(db.query(AdminAlertIncident), db, actor, AdminAlertIncident.admin_id)
+    base = _visible_incidents(base)
     active = base.filter(AdminAlertIncident.resolved_at.is_(None))
     counts = dict(active.with_entities(AdminAlertIncident.severity, func.count(AdminAlertIncident.id))
                   .group_by(AdminAlertIncident.severity).all())
@@ -220,12 +324,33 @@ def center(db, actor, *, status='active', severity=None, username=None, before=N
     records = query.with_entities(AdminAlertIncident, Admin.username).order_by(AdminAlertIncident.id.desc()).limit(limit+1).all()
     more = len(records) > limit
     records = records[:limit]
+    related = db.query(AdminAlertIncident).filter(
+        AdminAlertIncident.admin_id.in_({r.admin_id for r,_ in records}),
+        AdminAlertIncident.resource.in_(['account','financial','expiry','restriction_followup'])).all() if records else []
+    threads = {r.admin_id: r for r in related if r.resource == 'restriction_followup'}
+    primary_by_thread = {r.id: _matching_primary(r, related) for r in threads.values()}
     receipts = dict(db.query(AdminAlertReceipt.incident_id, AdminAlertReceipt.revision).filter(
         AdminAlertReceipt.viewer_admin_id == actor.id,
-        AdminAlertReceipt.incident_id.in_([r.id for r,_ in records])).all()) if records else {}
-    items = [dict(id=r.id, admin_id=r.admin_id, admin_username=name, resource=r.resource, state=r.state,
-        severity=r.severity, details=r.details, revision=r.revision, opened_at=r.opened_at,
-        updated_at=r.updated_at, resolved_at=r.resolved_at, seen=receipts.get(r.id)==r.revision) for r,name in records]
+        AdminAlertReceipt.incident_id.in_({r.id for r,_ in records} | {r.id for r in threads.values()})).all()) if records else {}
+    parent_ids = dict(db.query(Admin.id, Admin.parent_admin_id).filter(
+        Admin.id.in_({r.admin_id for r,_ in records})).all()) if records else {}
+    owner = admin_hierarchy.is_owner(db, actor)
+    items = []
+    for r,name in records:
+        details = dict(r.details or {})
+        thread = threads.get(r.admin_id)
+        attached = thread is not None and (r.id == thread.id or
+                    primary_by_thread[thread.id] is not None and primary_by_thread[thread.id].id == r.id)
+        is_seen = receipts.get(r.id) == r.revision
+        if attached:
+            details['followup_messages'] = _messages(thread)
+            details['followup_can_reply'] = (thread.resolved_at is None and r.admin_id != actor.id
+                                              and (owner or parent_ids.get(r.admin_id) == actor.id))
+            details['followup_can_send'] = thread.resolved_at is None and r.admin_id == actor.id
+            is_seen = is_seen and receipts.get(thread.id) == thread.revision
+        items.append(dict(id=r.id, admin_id=r.admin_id, admin_username=name, resource=r.resource, state=r.state,
+            severity=r.severity, details=details, revision=r.revision, opened_at=r.opened_at,
+            updated_at=r.updated_at, resolved_at=r.resolved_at, seen=is_seen))
     inherited = False
     if not admin_hierarchy.is_owner(db, actor):
         inherited = db.query(MarzhelpAdminSettings.admin_id).join(AdminHierarchy,
@@ -243,13 +368,22 @@ def center(db, actor, *, status='active', severity=None, username=None, before=N
 
 
 def seen(db, actor, incident_id, revision):
-    row = admin_hierarchy.scope_admin_column(db.query(AdminAlertIncident), db, actor, AdminAlertIncident.admin_id).filter(
-        AdminAlertIncident.id==incident_id).with_for_update().populate_existing().one_or_none()
-    if row is None: raise admin_hierarchy.HierarchyError('incident_not_found','Incident not found')
-    if revision != row.revision: raise admin_hierarchy.HierarchyError('incident_changed','Refresh the changed incident')
-    receipt = db.get(AdminAlertReceipt,(actor.id,row.id))
-    if receipt is None:
-        receipt = AdminAlertReceipt(viewer_admin_id=actor.id,incident_id=row.id,revision=revision)
-        db.add(receipt)
-    receipt.revision, receipt.seen_at = revision, datetime.utcnow()
+    scoped = admin_hierarchy.scope_admin_column(db.query(AdminAlertIncident), db, actor, AdminAlertIncident.admin_id)
+    target = scoped.filter(AdminAlertIncident.id == incident_id).one_or_none()
+    if target is None:
+        raise admin_hierarchy.HierarchyError('incident_not_found','Incident not found')
+    db.query(MarzhelpAdminSettings).filter_by(admin_id=target.admin_id).with_for_update().one_or_none()
+    rows = db.query(AdminAlertIncident).filter_by(admin_id=target.admin_id).order_by(
+        AdminAlertIncident.id).with_for_update().populate_existing().all()
+    row = next((r for r in rows if r.id == incident_id), None)
+    if row is None:
+        raise admin_hierarchy.HierarchyError('incident_not_found','Incident not found')
+    if revision != row.revision:
+        raise admin_hierarchy.HierarchyError('incident_changed','Refresh the changed incident')
+    _receipt(db, actor.id, row)
+    thread = next((r for r in rows if r.resource == 'restriction_followup'), None)
+    if thread is not None:
+        primary = _matching_primary(thread, rows)
+        if primary is not None and primary.id == row.id:
+            _receipt(db, actor.id, thread)
     db.flush()

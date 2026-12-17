@@ -203,7 +203,9 @@ def test_manual_reason_debt_trial_and_followup(tree):
     db.commit()
     assert admin_alerts.request_restriction_followup(db,child,'trace-123')['already_sent'] is True
     db.commit()
-    assert any(i['resource']=='restriction_followup' for i in admin_alerts.center(db,owner)['items'])
+    items = admin_alerts.center(db,owner)['items']
+    assert not any(i['resource']=='restriction_followup' for i in items)
+    assert next(i for i in items if i['resource']=='account')['details']['followup_messages'][0]['request_id']=='trace-123'
     s.account_status_id=1;s.suspended_reason_id=None;s.money_balance_toman=1000
     admin_alerts.collect(db);db.commit()
     assert not any(i['resource']=='restriction_followup' for i in admin_alerts.center(db,child)['items'])
@@ -235,3 +237,40 @@ def test_restricted_identity_can_only_use_scoped_followup_and_seen(tree, monkeyp
     s.account_status_id=1;s.suspended_reason_id=None;db.commit()
     with pytest.raises(Exception,match='Account has no current restriction'):
         admin_alerts.request_restriction_followup(db,child)
+
+
+def test_followup_single_card_receipts_reply_and_archive(tree):
+    db,owner,child,user,s=tree
+    s.account_status_id=2;s.suspended_reason_id=1
+    admin_alerts.collect(db);db.commit()
+    item=next(i for i in admin_alerts.center(db,owner)['items'] if i['resource']=='account')
+    admin_alerts.seen(db,owner,item['id'],item['revision']);db.commit()
+    before=admin_alerts.center(db,owner)['counts'].copy()
+    assert admin_alerts.request_restriction_followup(db,child,message='لطفا بررسی کنید')['sent']
+    db.commit()
+    result=admin_alerts.center(db,owner)
+    current=next(i for i in result['items'] if i['id']==item['id'])
+    assert result['counts']==before and not current['seen']
+    assert current['revision']==item['revision']+1
+    assert current['details']['followup_messages'][0]['text']=='لطفا بررسی کنید'
+    assert current['details']['followup_can_reply']
+    assert not any(i['resource']=='restriction_followup' for i in result['items'])
+    assert admin_alerts.request_restriction_followup(db,child,message='لطفا بررسی کنید')['already_sent']
+    with pytest.raises(Exception,match='Follow-up cooldown'):
+        admin_alerts.request_restriction_followup(db,child,message='دوباره')
+    with pytest.raises(Exception,match='Permission denied'):
+        admin_alerts.reply_restriction_followup(db,child,item['id'],'no')
+    assert admin_alerts.reply_restriction_followup(db,owner,item['id'],'در حال بررسی')['sent']
+    db.commit()
+    own=next(i for i in admin_alerts.center(db,child)['items'] if i['id']==item['id'])
+    assert not own['seen'] and len(own['details']['followup_messages'])==2
+    assert own['details']['followup_can_send'] and not own['details']['followup_can_reply']
+    admin_alerts.seen(db,child,own['id'],own['revision']);db.commit()
+    assert next(i for i in admin_alerts.center(db,child)['items'] if i['id']==item['id'])['seen']
+    admin_alerts.collect(db);db.commit()
+    assert next(i for i in admin_alerts.center(db,child)['items'] if i['id']==item['id'])['seen']
+    s.account_status_id=1;s.suspended_reason_id=None
+    admin_alerts.collect(db);db.commit()
+    archived=admin_alerts.center(db,owner,status='resolved')['items']
+    assert not any(i['resource']=='restriction_followup' for i in archived)
+    assert len(next(i for i in archived if i['id']==item['id'])['details']['followup_messages'])==2

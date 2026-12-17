@@ -22,7 +22,9 @@ STATUS_CODES = {
 
 ERROR_CODE_MESSAGES = {
     "followup_unavailable": "در حال حاضر امکان ارسال درخواست پیگیری نیست.",
-    "followup_cooldown": "درخواست قبلی ثبت شده است؛ لطفاً بعداً دوباره تلاش کنید.",
+    "followup_cooldown": "برای ارسال پیام بعدی ۵ دقیقه فاصله لازم است.",
+    "followup_forbidden": "اجازه پاسخ به این درخواست را ندارید.",
+    "followup_invalid_message": "متن پیام باید معتبر و حداکثر ۵۰۰ کاراکتر باشد.",
     "child_policy_exceeds_parent": "مجوز شبکه، دستگاه، مدت یا محدودیت‌های نماینده نمی‌تواند از ادمین بیشتر باشد.",
     "admin_creation_delegation_forbidden": "ادمین مجوز واگذاری ساخت زیرمجموعه را ندارد.",
     "admin_creation_quota_exhausted": "سهمیه ساخت ادمین کافی نیست.",
