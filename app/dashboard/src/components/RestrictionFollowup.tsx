@@ -11,7 +11,7 @@ export function RestrictionFollowup({ requestId }: { requestId?: string | null }
       client.invalidateQueries("alert-center");
       toast({title: data.already_sent ? "درخواست قبلی ثبت شده است." : "درخواست پیگیری برای ادمین ثبت شد.",status:"success"});
     },
-    onError: error => toast({title:"درخواست ارسال نشد",description:localizedApiError(error),status:"error"}),
+    onError: error => { toast({title:"درخواست ارسال نشد",description:localizedApiError(error),status:"error"}); },
   });
   return <Button type="button" size="sm" variant="outline" isLoading={send.isLoading} isDisabled={send.isSuccess} onClick={()=>send.mutate()}>{send.isSuccess ? "درخواست ثبت شد" : "پیگیری از ادمین"}</Button>;
 }
