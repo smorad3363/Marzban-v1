@@ -306,6 +306,7 @@ class MarzhelpAdminPolicy(BaseModel):
     view_full_client_ip: bool = True
     max_user_duration_days: Optional[int] = Field(default=None, ge=1)
     calculate_volume: Literal["used_traffic", "created_traffic"] = "used_traffic"
+    access_group_ids: Optional[list[int]] = None
     prevent_user_creation: bool = False
     prevent_user_deletion: bool = False
     prevent_user_reset: bool = False
@@ -318,6 +319,15 @@ class MarzhelpAdminPolicy(BaseModel):
         if self.financial_disable_percent <= self.financial_freeze_percent:
             raise ValueError("Disable percentage must exceed freeze percentage")
         return self
+
+    @field_validator("access_group_ids")
+    @classmethod
+    def normalize_access_group_ids(cls, value):
+        if value is None:
+            return None
+        if any(group_id <= 0 for group_id in value):
+            raise ValueError("Access Group IDs must be positive")
+        return sorted(set(value))
 
     @field_validator("allowed_inbounds")
     @classmethod

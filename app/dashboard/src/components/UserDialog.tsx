@@ -410,12 +410,22 @@ export const UserDialog: FC<UserDialogProps> = () => {
   );
   const visibleAccessGroups = (accessGroupsQuery.data || []).filter((group) => {
     if (!userData.is_sudo || !selectedOwner) return true;
+    if (selectedOwner.role === "OWNER") return true;
+    const branch: ManagedAdmin[] = [];
+    const seen = new Set<number>();
+    let cursor: ManagedAdmin | undefined = selectedOwner;
+    while (cursor && cursor.role !== "OWNER") {
+      if (seen.has(cursor.id)) return false;
+      seen.add(cursor.id);
+      branch.unshift(cursor);
+      cursor = adminsQuery.data?.find(item => item.id === cursor?.parent_admin_id);
+    }
     const groupPermissionAllowed =
-      !group.admin_access_restricted || group.allowed_admin_ids.includes(selectedOwner.id);
-    const inboundScopeAllowed =
-      selectedOwner.policy.all_inbounds ||
-      group.inbounds.every((tag) => selectedOwner.policy.allowed_inbounds.includes(tag));
-    return groupPermissionAllowed && inboundScopeAllowed;
+      !group.admin_access_restricted || group.allowed_admin_ids.includes(branch[0]?.id);
+    return groupPermissionAllowed && branch.every(item =>
+      (item.policy.access_group_ids == null || item.policy.access_group_ids.includes(group.id)) &&
+      (item.policy.all_inbounds || group.inbounds.every(tag => item.policy.allowed_inbounds.includes(tag)))
+    );
   });
   const effectiveCapabilities: AdminCapabilities = selectedOwner
     ? {

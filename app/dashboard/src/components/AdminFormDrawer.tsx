@@ -12,7 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "react-query";
 import { fetch } from "service/http";
 import {
   AccountSummary, AdminCapabilities, AdminPolicy, ManagedAdmin, ManagedAdminList, ManagedAdminPayload,
-  PlanCategory, SubscriptionMode,
+  AccessGroup, PlanCategory, SubscriptionMode,
 } from "types/Admin";
 import { localizedApiError } from "utils/apiError";
 type BillingMode = AdminPolicy["billing_mode"];
@@ -108,6 +108,9 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
   const accountQuery = useQuery<AccountSummary, Error>(
     "account-summary", () => fetch("/account/summary"),
     { enabled: isOpen, staleTime: 15000 }
+  );
+  const groupsQuery = useQuery<AccessGroup[], Error>(
+    "access-groups", () => fetch("/access-groups"), { enabled: isOpen, staleTime: 15000 }
   );
   const categoriesQuery = useQuery<PlanCategory[], Error>(
     "plan-categories", () => fetch("/plan-categories"),
@@ -400,6 +403,21 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
                     ))}
                   </SimpleGrid>
                   {mode === "USER_CREDIT" && <Text mt={1} color="var(--panel-text-muted)" fontSize="xs">حساب «سقف اکانت» طبق قرارداد Backend همیشه فقط با پلن کار می‌کند.</Text>}
+                </Box>
+
+                <Box mt={4} pt={4} borderTopWidth="1px" borderColor="var(--panel-border)">
+                  <Text fontSize="sm" fontWeight="700">گروه‌های دسترسی</Text>
+                  <Checkbox mt={2} isChecked={form.policy.access_group_ids == null} onChange={(e) => setPolicy("access_group_ids", e.target.checked ? null : [])}>
+                    دریافت خودکار گروه‌های مجاز بالادست
+                  </Checkbox>
+                  {form.policy.access_group_ids != null && (
+                    <SimpleGrid mt={2} columns={{ base: 1, md: 2 }} gap={2}>
+                      {(groupsQuery.data || []).map(group => (
+                        <Checkbox key={group.id} isChecked={form.policy.access_group_ids?.includes(group.id)} onChange={(e) => setPolicy("access_group_ids", e.target.checked ? [...new Set([...(form.policy.access_group_ids || []), group.id])] : (form.policy.access_group_ids || []).filter(id => id !== group.id))}>{group.name}</Checkbox>
+                      ))}
+                    </SimpleGrid>
+                  )}
+                  {groupsQuery.isError && <Text color="red.400" fontSize="xs">دریافت گروه‌های دسترسی ناموفق بود.</Text>}
                 </Box>
 
                 <Box mt={4} pt={4} borderTopWidth="1px" borderColor="var(--panel-border)">

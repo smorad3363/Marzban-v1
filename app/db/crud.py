@@ -1378,6 +1378,9 @@ def upsert_marzhelp_admin_policy(
         prevent_user_creation=False,
         prevent_revoke_subscription=False,
     )
+    # Legacy clients omit the additive field; never clear a stored restriction.
+    if "access_group_ids" not in policy.model_fields_set:
+        values.pop("access_group_ids", None)
     for field, value in values.items():
         setattr(settings, field, value)
     if switching_to_allocated:

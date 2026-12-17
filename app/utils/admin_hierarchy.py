@@ -212,6 +212,12 @@ def validate_delegated_policy(db: Session, parent: Admin, requested) -> None:
     if policy is None:
         raise HierarchyError("parent_policy_missing", "Parent policy is missing")
     violations = []
+    requested_groups = getattr(requested, "access_group_ids", None)
+    if requested_groups is not None:
+        from app.utils import access_groups
+        available_groups = {group.id for group in access_groups.list_groups(db, parent)}
+        if not set(requested_groups).issubset(available_groups):
+            violations.append("access_group_ids")
     for all_field, list_field in (("all_inbounds", "allowed_inbounds"), ("all_user_limits", "allowed_user_limits")):
         if not getattr(policy, all_field) and (
             getattr(requested, all_field) or

@@ -17,6 +17,7 @@ from app.db.models import (
     AccessGroupInbound,
     AccessGroupNode,
     Admin,
+    AdminHierarchy,
     MarzhelpAdminSettings,
     Node,
     ProxyHost,
@@ -64,14 +65,33 @@ def _require_group_access(db: Session, group: AccessGroup, admin_id: int) -> Non
         raise admin_hierarchy.HierarchyError("policy_missing", "Administrator is unavailable")
     if admin_hierarchy.is_owner(db, actor):
         return
-    persisted = _permission_admin_ids(db, group.id)
-    # Backward compatibility: legacy groups with zero persisted permission rows
-    # remain public. Once Owner saves policy, the Owner sentinel makes even an
-    # explicit empty allowlist durable and therefore deny-all for Admins.
-    if persisted and admin_id not in persisted:
-        raise admin_hierarchy.HierarchyError(
-            "access_group_forbidden", "Administrator is not allowed to use this Access Group"
-        )
+    persisted = set(_permission_admin_ids(db, group.id))
+    if not admin_hierarchy.hierarchy_enabled(db):
+        if not persisted or admin_id in persisted:
+            return
+        raise admin_hierarchy.HierarchyError("access_group_forbidden", "Administrator is not allowed to use this Access Group")
+
+    # The Owner sentinel is not a grant. A first-level Admin's grant flows
+    # down its branch, intersecting every ancestor's network and group ceiling.
+    # A descendant's explicit grant cannot resurrect a revoked ancestor grant.
+    owner_id = admin_hierarchy.owner_id(db)
+    chain = [row[0] for row in db.query(AdminHierarchy.ancestor_id).filter(
+        AdminHierarchy.descendant_id == admin_id
+    ).order_by(AdminHierarchy.depth.desc()).all()]
+    if not chain or chain[0] != owner_id or chain[-1] != admin_id or len(chain) < 2:
+        raise admin_hierarchy.HierarchyError("access_group_forbidden", "Administrator is outside the active Access Group hierarchy")
+    branch = chain[1:]
+    if persisted and branch[0] not in persisted:
+        raise admin_hierarchy.HierarchyError("access_group_forbidden", "Access Group is not granted to the parent branch")
+    inbounds, _, _ = _scope(db, group.id)
+    for member_id in branch:
+        settings = db.get(MarzhelpAdminSettings, member_id)
+        if settings is None:
+            raise admin_hierarchy.HierarchyError("policy_missing", "Ancestor network policy is missing")
+        allowed_groups = settings.access_group_ids
+        if allowed_groups is not None and group.id not in allowed_groups:
+            raise admin_hierarchy.HierarchyError("access_group_forbidden", "Access Group is restricted by an ancestor")
+        _require_admin_network_scope(db, inbounds, member_id)
 
 
 def _validate_allowed_admin_ids(db: Session, values: AccessGroupInput) -> set[int]:

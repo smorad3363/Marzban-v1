@@ -898,6 +898,8 @@ class MarzhelpAdminSettings(Base):
     )
     admin_traffic_warning_percent = Column(Integer, nullable=False, default=80)
     sudo_traffic_warning_percent = Column(Integer, nullable=False, default=80)
+    # NULL inherits the parent's groups; [] explicitly denies all groups.
+    access_group_ids = Column(JSON(none_as_null=True), nullable=True)
     all_inbounds = Column(Boolean, nullable=False, default=True)
     all_user_limits = Column(Boolean, nullable=False, default=True)
     max_user_duration_days = Column(Integer, nullable=True)
