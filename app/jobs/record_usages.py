@@ -216,14 +216,13 @@ def record_user_usages():
         _record_user_usages()
 
 
-def flush_usage_and_restart_cores():
-    """Best-effort final sample before terminating already established streams."""
+def flush_usage_without_restart():
+    """Collect available cumulative counters; older streams may still run."""
     with _user_collection_lock:
         try:
             _record_user_usages(restart_suspended=False)
         except Exception:
-            logger.exception("Final usage collection failed before core reload")
-        xray.operations.restart_all_cores()
+            logger.exception("Refund usage collection failed; periodic collection will retry")
 
 
 def _record_user_usages(restart_suspended=True):

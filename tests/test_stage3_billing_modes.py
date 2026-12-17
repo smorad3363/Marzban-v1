@@ -540,6 +540,7 @@ def test_volume_refund_threshold_and_deletion(db, used, expected):
     assert row.snapshot_used_traffic == used
     if expected == "APPROVED":
         assert db.get(User, uid) is None
+        assert row._runtime_removal_emails == (f"{uid}.stage3-user",)
         assert row.approved_refund_amount == 40 * GIB - used
         assert db.get(MarzhelpAdminSettings, child.id).used_traffic == 10 * GIB + used
         archive = marzhelp_policy.capture_late_deleted_usage(db, uid, 100)
@@ -550,3 +551,30 @@ def test_volume_refund_threshold_and_deletion(db, used, expected):
     else:
         assert db.get(User, uid) is not None
         assert db.get(MarzhelpAdminSettings, child.id).used_traffic == 50 * GIB
+
+
+def test_refund_credential_removal_preserves_cores_and_local_core_disabled(monkeypatch):
+    from types import SimpleNamespace
+    from app.xray import operations
+    from app.jobs import record_usages
+    import app.xray as xray
+
+    user = SimpleNamespace(id=71, username="target", device_slots=[
+        SimpleNamespace(slot_index=1), SimpleNamespace(slot_index=2),
+        SimpleNamespace(slot_index=3)])
+    emails = operations.user_removal_emails(user)
+    assert emails == ("71.target", "71.target.slot2", "71.target.slot3")
+    calls = []
+    node_api = object()
+    monkeypatch.setattr(operations, "XRAY_LOCAL_CORE_ENABLED", False)
+    monkeypatch.setattr(xray, "nodes", {1: SimpleNamespace(connected=True, started=True, api=node_api),
+                                       2: SimpleNamespace(connected=False, started=True, api=object())})
+    monkeypatch.setattr(xray.config, "inbounds_by_tag", {"one": {}, "two": {}})
+    monkeypatch.setattr(operations, "_remove_user_from_inbound", lambda api, tag, email: calls.append((api,tag,email)))
+    monkeypatch.setattr(operations, "restart_all_cores", lambda *a: pytest.fail("refund restarted a core"))
+    operations.remove_user_credentials(emails)
+    assert set(calls) == {(node_api, tag, email) for tag in ("one","two") for email in emails}
+    samples = []
+    monkeypatch.setattr(record_usages, "_record_user_usages", lambda **kw: samples.append(kw))
+    record_usages.flush_usage_without_restart()
+    assert samples == [{"restart_suspended": False}]

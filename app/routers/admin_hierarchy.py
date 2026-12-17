@@ -215,8 +215,9 @@ def request_allocated_traffic_refund(
         db.rollback()
         _raise_domain(exc)
     if created and row.status == "APPROVED":
-        from app.jobs.record_usages import flush_usage_and_restart_cores
-        bg.add_task(flush_usage_and_restart_cores)
+        from app.jobs.record_usages import flush_usage_without_restart
+        bg.add_task(xray.operations.remove_user_credentials, row._runtime_removal_emails)
+        bg.add_task(flush_usage_without_restart)
     AuditLogService.log(
         db,
         actor,
@@ -283,8 +284,9 @@ def _refund_decision_endpoint(
         db.rollback()
         _raise_domain(exc)
     if created and decision == "APPROVED":
-        from app.jobs.record_usages import flush_usage_and_restart_cores
-        bg.add_task(flush_usage_and_restart_cores)
+        from app.jobs.record_usages import flush_usage_without_restart
+        bg.add_task(xray.operations.remove_user_credentials, row._runtime_removal_emails)
+        bg.add_task(flush_usage_without_restart)
     AuditLogService.log(
         db,
         actor,
@@ -2171,6 +2173,7 @@ def decide_user_deletion(request_id: int, values: DeletionDecision, request: Req
     actor = _db_actor(db, admin)
     try:
         row, deleted = user_deletion_finance.decide(db, actor, request_id, values.approve, values.refund_toman, values.note)
+        removal_emails = xray.operations.user_removal_emails(deleted) if deleted is not None else ()
         financial_controls.reconcile(db)
         AuditLogService.log(db, actor, "user.deletion_decision", "user_deletion_request", f"Deletion request {row.id}: {row.status}", target_id=row.id, details={"refund_toman": row.refund_toman, "decision_note": row.decision_note}, request=request, commit=False)
         db.commit()
@@ -2178,9 +2181,9 @@ def decide_user_deletion(request_id: int, values: DeletionDecision, request: Req
         db.rollback()
         _raise_domain(exc)
     if deleted is not None:
-        bg.add_task(xray.operations.remove_user, dbuser=deleted)
-        from app.jobs.record_usages import flush_usage_and_restart_cores
-        bg.add_task(flush_usage_and_restart_cores)
+        bg.add_task(xray.operations.remove_user_credentials, removal_emails)
+        from app.jobs.record_usages import flush_usage_without_restart
+        bg.add_task(flush_usage_without_restart)
     return row
 
 

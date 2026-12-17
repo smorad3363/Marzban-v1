@@ -198,8 +198,12 @@ def _approve_volume(db, actor, row, user, operation_key, explanation):
     before = int(settings.used_traffic or 0)
     if amount > before:
         raise admin_hierarchy.HierarchyError("refund_exceeds_allocated_spend", "Refund exceeds current allocated spend")
-    # Capture lifetime usage and a zero-money deletion, then delete and credit
-    # in the SAME transaction. A successful volume refund cannot keep a live service.
+    # Capture identifiers under the user lock before cascade deletion. The API
+    # uses these after commit to revoke credentials without closing old streams.
+    from app.xray.operations import user_removal_emails
+    row._runtime_removal_emails = user_removal_emails(user)
+    # Credit and deletion remain atomic; any subsequently reported bytes are
+    # recovered from the refunded allocation by capture_late_deleted_usage.
     marzhelp_policy.capture_delete(db, user, allocated_refund=amount)
     settings.used_traffic = before - amount
     ledger = AdminCreditTransfer(
