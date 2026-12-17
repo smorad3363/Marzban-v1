@@ -192,7 +192,7 @@ if (process.argv.includes('--record')) {
   "AGENTS.md": "df328e1f0da995b4ca71e5c74c437ca61dc8d727e648e9f3ef820ef51752e3a6",
   "scripts/install.sh": "fd2124fdbaf58ed165e5a89c3043e8b0e2124ac4f7979bdd513ed0ca3a55bf24",
   "scripts/marzban.sh": "6aa90d1b023414c9a6c3c2721b330bfbe45e7bdabb098dd787b42f3b1a578ebe",
-  "docs/NEWMASTER_NEXT_CHECKPOINT.md": "fd5fb5e7a6f0911c4a6d1a6a3b91c57e5689d8efaac93cf5a76a6097e590a39b",
+  "docs/NEWMASTER_NEXT_CHECKPOINT.md": "5ea61ed3a79a2929d6e9a7e67f0c4683f98e0500942ffabc7bb8db937f2c95e0",
   "app/utils/node_provisioning_policy.py": "fd9e0a2fd8a1d9d62e4e21a57bfb68aa3b2315811169d03bf5ffcd8cbe96e0d2",
   "tests/test_node_provisioning_policy.py": "e06ee0cb54d474d535dce81e82332a4f92b563ebabc17772b9a209c02c02656d",
   "tests/test_unified_node_entry.py": "283aa9c5ea161741dca05a80d62eb5dc65da3e2b8c80fab948ce6f5272088f86",
@@ -236,7 +236,9 @@ if (process.argv.includes('--record')) {
   "tests/test_mysql_admin_hierarchy_migration.py": "7aea37c9982a91d385e3870a6bd156f8c15f5a46b2f4ae6483c8da68666b03e6",
   "tests/test_mysql_financial_refunds.py": "8f68a7d51fdf551fbfec74733976076d134688907d5f2d6e155e3420521f9d78",
   "tests/test_stage6_trials.py": "ef819c08d1abedc6c66439770832651baf1e8365d6dabd4c61c114a63158beb1",
-  "tests/test_v102_resource_bandwidth.py": "603e04580c0b234b8b922b9f3c22e692cdb4ed5422a954ebcbc2dba0f2c3fe3f"
+  "tests/test_v102_resource_bandwidth.py": "603e04580c0b234b8b922b9f3c22e692cdb4ed5422a954ebcbc2dba0f2c3fe3f",
+  "app/subscription/share.py": "5a98d19e8bf536253b6b259e0190e88cf2e6f80e2202692253dbfa4464512649",
+  "tests/test_access_group_live_sync.py": "592f6ab36b92e9d35d702caeeda7033f11944159ef46afccc1e4a309b1c16693"
 };
   const approvedFeatureFile = file => file === 'docs/NEWMASTER_CHECKPOINT.md' || ss2022Allowlist.has(file) || nodeMemoryAllowlist.has(file) || workspaceReleaseFiles.has(file);
   assert.deepEqual(Object.keys(protectedFiles).filter(file => !protectedNames.includes(file)), [],

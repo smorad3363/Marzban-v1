@@ -1,3 +1,8 @@
+import base64
+import json
+from urllib.parse import urlsplit
+import pytest
+import yaml
 from collections import defaultdict
 from types import SimpleNamespace
 import asyncio
@@ -74,3 +79,96 @@ def test_explicit_network_edits_update_every_binding_slots_runtime_and_subscript
     assert addresses(users[0])=={'new.example'}
     xray.operations.update_user(users[0])
     assert {(tag,count) for api,tag,count in runtime if api is node_api}=={(tag,0),(newtag,2)}
+
+
+
+@pytest.mark.parametrize("value,expected", [
+    (443,443), ("443",443), ("8085,8086,8087",8085),
+    (" 10000 - 10010 , 443 ",10000), ("65535-65535",65535),
+    ("443,443,444",443), ("1-65535",1), (None,None), (True,None),
+    (0,None), (65536,None), ("443,broken",None), ("9000-8000",None),
+    ("443,",None), ("0-10",None), ("",None),
+])
+def test_subscription_port_resolution(value,expected):
+    assert share.resolve_subscription_port(value)==expected
+
+
+@pytest.mark.parametrize("protocol", list(ProxyTypes))
+@pytest.mark.parametrize("port_spec,host_port,expected", [
+    ("8085,8086,8087",None,8085),
+    ("10000-10010,443",None,10000),
+    ("10000-10010,443",35454,35454),
+    (443,None,443),
+])
+def test_all_subscription_formats_receive_valid_port(db, monkeypatch, protocol, port_spec, host_port, expected):
+    session, _ = db
+    tag, host, unused = _configure_network(session, monkeypatch)
+    inbound = {**xray.config.inbounds_by_tag[tag], "protocol":protocol.value, "port":port_spec}
+    monkeypatch.setattr(xray.config, "inbounds_by_tag", {tag:inbound})
+    monkeypatch.setattr(xray.config, "get_inbound", lambda tag: {"settings":{"method":"chacha20-ietf-poly1305"}})
+    chosen = _runtime_host(host.id,"selected","one.example")
+    chosen["port"] = host_port
+    unselected = _runtime_host(unused.id,"unselected","unused.example")
+    monkeypatch.setattr(share.xray,"hosts",{tag:[chosen,unselected]})
+    proxies={protocol:ProxySettings.from_dict(protocol,{})}
+    def render(conf):
+        return share.process_inbounds_and_tags({protocol:[tag]},proxies,defaultdict(lambda:""),conf,host_scope={tag:{host.id}})
+    links=render(share.V2rayShareLink())
+    links=[link for link in links if "unused.example" not in link and (link.startswith(protocol.value+"://") or protocol==ProxyTypes.Shadowsocks and link.startswith("ss://"))]
+    assert len(links)==1
+    if protocol==ProxyTypes.VMess:
+        assert int(json.loads(base64.b64decode(links[0].split("://",1)[1]))["port"])==expected
+    else:
+        assert urlsplit(links[0]).port==expected
+    for cls in (share.ClashConfiguration,share.ClashMetaConfiguration):
+        entries=yaml.safe_load(render(cls()))["proxies"]
+        selected=[node for node in entries if node.get("server")=="one.example"]
+        if protocol==ProxyTypes.VLESS and cls==share.ClashConfiguration and not selected:
+            continue # classic Clash does not support VLESS
+        assert len(selected)==1 and selected[0]["port"]==expected
+        assert all(node.get("server")!="unused.example" for node in entries)
+    configs=json.loads(render(share.V2rayJsonConfig()))
+    entries=[o for c in configs for o in c["outbounds"] if o.get("tag")=="proxy"]
+    assert len(entries)==1
+    settings=entries[0]["settings"]
+    servers=settings.get("vnext") or settings.get("servers")
+    assert len(servers)==1 and servers[0]["port"]==expected
+    entries=json.loads(render(share.SingBoxConfiguration()))["outbounds"]
+    selected=[o for o in entries if o.get("server")=="one.example"]
+    assert len(selected)==1 and selected[0]["server_port"]==expected
+    if protocol==ProxyTypes.Shadowsocks:
+        outline=json.loads(render(share.OutlineConfiguration()))
+        assert outline["server_port"]==expected
+    assert inbound["port"]==port_spec and chosen["port"]==host_port
+
+
+def test_invalid_port_host_never_leaks_into_subscription(db,monkeypatch):
+    session,_=db
+    tag,host,unused=_configure_network(session,monkeypatch)
+    chosen=_runtime_host(host.id,"invalid","one.example")
+    chosen["port"]="443,broken"
+    other=_runtime_host(unused.id,"valid","two.example")
+    monkeypatch.setattr(share.xray,"hosts",{tag:[chosen,other]})
+    proxy=ProxyTypes.VLESS
+    links=share.process_inbounds_and_tags({proxy:[tag]},{proxy:ProxySettings.from_dict(proxy,{})},defaultdict(lambda:""),share.V2rayShareLink(),host_scope={tag:{host.id,unused.id}})
+    assert not any("one.example" in link for link in links)
+    assert any("two.example" in link and urlsplit(link).port==443 for link in links)
+
+
+def test_ss2022_multiport_preserves_keys_and_numeric_port(db,monkeypatch):
+    from app.utils.shadowsocks2022 import METHOD,generate_key
+    session,_=db
+    tag,host,_=_configure_network(session,monkeypatch)
+    server,user=generate_key(),generate_key()
+    inbound={**xray.config.inbounds_by_tag[tag],"protocol":"shadowsocks","port":"8085,8086,8087"}
+    monkeypatch.setattr(xray.config,"inbounds_by_tag",{tag:inbound})
+    monkeypatch.setattr(xray.config,"get_inbound",lambda tag:{"settings":{"method":METHOD,"password":server}})
+    selected=_runtime_host(host.id,"selected","one.example")
+    selected["port"]=None
+    monkeypatch.setattr(share.xray,"hosts",{tag:[selected]})
+    protocol=ProxyTypes.Shadowsocks
+    links=share.process_inbounds_and_tags({protocol:[tag]},{protocol:ProxySettings.from_dict(protocol,{"method":METHOD,"password":user})},defaultdict(lambda:""),share.V2rayShareLink(),host_scope={tag:{host.id}})
+    link=next(value for value in links if value.startswith("ss://"))
+    assert urlsplit(link).port==8085
+    raw=link.split("://",1)[1].split("@",1)[0]
+    assert base64.urlsafe_b64decode(raw+"="*(-len(raw)%4)).decode()==METHOD+":"+server+":"+user

@@ -1,5 +1,6 @@
 import base64
 import random
+import re
 import secrets
 from collections import defaultdict
 from datetime import datetime as dt
@@ -244,6 +245,31 @@ def setup_format_variables(extra_data: dict) -> dict:
     return format_variables
 
 
+def resolve_subscription_port(value: int | str | None) -> int | None:
+    """Select the first configured port (or range start), consistently for all formats.
+
+    Preserve one subscription entry per authorized host. An explicit Host override
+    is resolved by the caller before this function. Do not expand ranges into
+    unbounded subscription lists, or emit a malformed/unknown port.
+    """
+    if type(value) is int:
+        return value if 1 <= value <= 65535 else None
+    if not isinstance(value, str):
+        return None
+    first = None
+    for part in value.split(","):
+        match = re.fullmatch(r"[ \t]*([0-9]{1,5})(?:[ \t]*-[ \t]*([0-9]{1,5}))?[ \t]*", part)
+        if match is None:
+            return None
+        start = int(match.group(1))
+        end = int(match.group(2)) if match.group(2) is not None else start
+        if not 1 <= start <= end <= 65535:
+            return None
+        if first is None:
+            first = start
+    return first
+
+
 def process_inbounds_and_tags(
         inbounds: dict,
         proxies: dict,
@@ -286,6 +312,10 @@ def process_inbounds_and_tags(
             for host in xray.hosts.get(tag, []):
                 if host_scope is not None and host.get("_id") not in host_scope[tag]:
                     continue
+                host_port = host.get("port")
+                port = resolve_subscription_port(host_port if host_port is not None else inbound.get("port"))
+                if port is None:
+                    continue
                 sni = ""
                 sni_list = host["sni"] or inbound["sni"]
                 if sni_list:
@@ -317,7 +347,7 @@ def process_inbounds_and_tags(
 
                 host_inbound.update(
                     {
-                        "port": host["port"] or inbound["port"],
+                        "port": port,
                         "sni": sni,
                         "host": req_host,
                         "tls": inbound["tls"] if host["tls"] is None else host["tls"],
@@ -333,7 +363,7 @@ def process_inbounds_and_tags(
                     }
                 )
 
-                outbound_settings = settings.model_dump()
+                outbound_settings = settings.model_dump(mode="json")
                 if protocol.value == "shadowsocks":
                     source_settings = (xray.config.get_inbound(tag) or {}).get("settings", {})
                     outbound_settings = subscription_settings(
