@@ -885,10 +885,11 @@ def reset_all_users_data_usage(db: Session, admin: Optional[Admin] = None):
         marzhelp_policy.validate_reset(db, dbuser)
 
     for dbuser in users:
+        # Reset the current allowance, not the lifetime accounting history.
+        db.add(UserUsageResetLogs(user_id=dbuser.id, used_traffic_at_reset=dbuser.used_traffic))
         dbuser.used_traffic = 0
         if dbuser.status not in [UserStatus.on_hold, UserStatus.expired, UserStatus.disabled]:
             dbuser.status = UserStatus.active
-        dbuser.usage_logs.clear()
         dbuser.node_usages.clear()
         if dbuser.next_plan:
             db.delete(dbuser.next_plan)
@@ -1202,7 +1203,7 @@ def create_admin(db: Session, admin: AdminCreate, commit: bool = True) -> Admin:
     db.add(dbadmin)
     db.flush()
     marzhelp_policy.ensure_admin_namespace_prefix(db, dbadmin)
-    settings = MarzhelpAdminSettings(admin_id=dbadmin.id)
+    settings = MarzhelpAdminSettings(admin_id=dbadmin.id, prevent_user_reset=True)
     settings.subscription_mode_permissions = [
         MarzhelpAdminSubscriptionModePermission(
             admin_id=dbadmin.id,
