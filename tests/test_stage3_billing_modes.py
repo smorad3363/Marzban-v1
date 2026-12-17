@@ -475,7 +475,7 @@ def test_mysql_concurrent_refund_approval_credits_once(monkeypatch):
     seed.flush()
     seed.add_all(
         [
-            MarzhelpAdminSettings(admin_id=owner.id, billing_mode="LEGACY_COMPAT"),
+            MarzhelpAdminSettings(admin_id=owner.id, billing_mode="ALLOCATED_TRAFFIC"),
             MarzhelpAdminSettings(
                 admin_id=child.id,
                 billing_mode="ALLOCATED_TRAFFIC",

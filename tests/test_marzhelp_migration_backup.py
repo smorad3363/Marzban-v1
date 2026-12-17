@@ -150,8 +150,10 @@ def test_installer_targets_release_image_and_pinned_mysql_image():
     assert 'requested_version="latest"' in installer
     assert 'ensure_marzban_image "$marzban_version"' in installer
     assert 'build_marzban_image_from_source()' in installer
-    assert 'update_marzban "$requested_version"' in installer
-    assert 'previous_image=$(yq -r' in installer
+    assert 'ensure_marzban_image "$requested_version" || return 1' in installer
+    assert 'update_marzban_script "$requested_version"' in installer
+    assert 'target_image=$(marzban_docker_image "$requested_version")' in installer
+    assert "automatic image rollback is unsafe after migrations" in installer
     assert "for attempt in $(seq 1 150)" in installer
     assert "/code/scripts/healthcheck.py --mode internal --timeout 3" in installer
     assert 'docker logs --tail 200 "$container_id"' in installer

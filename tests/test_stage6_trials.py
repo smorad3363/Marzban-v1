@@ -444,6 +444,11 @@ def test_mysql_stage6_migration_and_last_trial_quota_concurrency(monkeypatch):
             ),
             {"admin_id": legacy_admin_id},
         ).lastrowid
+    command.upgrade(alembic, "2a1b3c4d5e60")
+    with pytest.raises(RuntimeError, match="Resolve legacy non-Owner billing"):
+        command.upgrade(alembic, "head")
+    with engine.begin() as connection:
+        connection.execute(sa.text("UPDATE marzhelp_admin_settings SET billing_mode='ALLOCATED_TRAFFIC' WHERE admin_id=:id"), {"id": legacy_admin_id})
     command.upgrade(alembic, "head")
 
     inspector = sa.inspect(engine)
@@ -492,7 +497,7 @@ def test_mysql_stage6_migration_and_last_trial_quota_concurrency(monkeypatch):
             AdminHierarchy(ancestor_id=owner.id, descendant_id=child.id, depth=1),
             MarzhelpAdminSettings(
                 admin_id=owner.id,
-                billing_mode="USED_TRAFFIC",
+                billing_mode=None,
                 total_traffic=None,
                 trial_quota=0,
                 can_manage_plans=True,

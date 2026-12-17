@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import time
 
 from sqlalchemy import and_, exists, func, or_, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app import xray
@@ -679,10 +680,17 @@ def _assignment_replay(
     username: str,
     operation_type: str,
     idempotency_key: str,
+    current_read: bool = False,
 ) -> tuple[User, UserPlanAssignment] | None:
-    assignment = db.query(UserPlanAssignment).filter(
+    query = db.query(UserPlanAssignment).filter(
         UserPlanAssignment.idempotency_key == idempotency_key
-    ).one_or_none()
+    )
+    if current_read:
+        # MySQL REPEATABLE READ keeps an older snapshot for ordinary SELECTs,
+        # even after another transaction commits and the user lock is acquired.
+        # Read the committed assignment before evaluating wallet/renewal limits.
+        query = query.with_for_update().populate_existing()
+    assignment = query.one_or_none()
     if assignment is None:
         return None
     user = db.get(User, assignment.user_id)
@@ -827,6 +835,33 @@ def renew_user_from_plan(
     idempotency_key: str,
     access_group_id: int | None = None,
 ) -> tuple[User, UserPlanAssignment, bool]:
+    """Retry a rolled-back MySQL deadlock with the original operation identity."""
+    actor_id, user_id = actor.id, user.id
+    for attempt in range(3):
+        try:
+            return _renew_user_from_plan_once(
+                db, actor=db.get(Admin, actor_id), user=db.get(User, user_id),
+                plan_id=plan_id, idempotency_key=idempotency_key,
+                access_group_id=access_group_id,
+            )
+        except OperationalError as exc:
+            db.rollback()
+            mysql_code = getattr(getattr(exc, "orig", None), "args", [None])[0]
+            if mysql_code != 1213 or attempt == 2:
+                raise
+            time.sleep(0.02 * (attempt + 1))
+    raise AssertionError("unreachable")
+
+
+def _renew_user_from_plan_once(
+    db: Session,
+    *,
+    actor: Admin,
+    user: User,
+    plan_id: int,
+    idempotency_key: str,
+    access_group_id: int | None = None,
+) -> tuple[User, UserPlanAssignment, bool]:
     replay = _assignment_replay(
         db,
         actor=actor,
@@ -851,6 +886,7 @@ def renew_user_from_plan(
         username=user.username,
         operation_type="renew",
         idempotency_key=idempotency_key,
+        current_read=True,
     )
     if replay:
         return replay[0], replay[1], False
@@ -891,6 +927,7 @@ def renew_user_from_plan(
         db.query(MarzhelpAdminSettings)
         .filter(MarzhelpAdminSettings.admin_id == user.admin_id)
         .with_for_update()
+        .populate_existing()
         .one()
     )
     mode = admin_billing.billing_mode(settings)

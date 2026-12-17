@@ -22,6 +22,13 @@ test_root="$(mktemp -d)"
 trap 'rm -rf -- "$test_root"' EXIT
 printf '#!/usr/bin/env bash\nexit 0\n' > "$test_root/yq"
 chmod 700 "$test_root/yq"
+# This test exercises control flow, not dependency installation. Missing
+# package-manager utilities must never cause a real host package install.
+printf '#!/usr/bin/env bash\nexit 0\n' > "$test_root/jq"
+chmod 700 "$test_root/jq"
+install_package() { echo "Unexpected package installation: $*" >&2; return 1; }
+install_yq() { echo "Unexpected yq installation" >&2; return 1; }
+
 PATH="$test_root:$PATH"
 COMPOSE_FILE="$test_root/docker-compose.yml"
 # The test must not read the CLI markers of an installed staging panel.
