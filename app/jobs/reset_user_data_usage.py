@@ -32,7 +32,7 @@ def reset_user_data_usage():
             if not (now - last_reset_time).days >= num_days_to_reset:
                 continue
 
-            crud.reset_user_data_usage(db, user)
+            crud.reset_user_data_usage(db, user, scheduled=True)
             # make user active if limited on usage reset
             if user.status == UserStatus.limited:
                 xray.operations.add_user(user)
