@@ -22,7 +22,10 @@ jobs:
         working-directory: app/dashboard
         run: |
           npm ci
-          node scripts/test-stage1-ui-contracts.cjs
+          node scripts/test-ui-errors.cjs
+          node scripts/test-alert-center.cjs
+          node scripts/test-workspace-ux.cjs
+          node scripts/test-plans-access-ux.cjs
           VITE_BASE_API=/api/ npm run build
       - name: Commit only built dashboard assets
         run: |
