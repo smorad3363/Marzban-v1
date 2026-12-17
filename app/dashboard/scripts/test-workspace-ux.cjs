@@ -24,12 +24,12 @@ const api = (url, options) => {
 };
 const text = node => typeof node === 'string' ? node : Array.isArray(node) ? node.map(text).join('') : (node?.children || []).map(text).join('');
 const chakra = { useToast: () => toast => { toasts.push(toast); } };
-for (const name of ['Alert','AlertIcon','Box','Button','FormControl','FormHelperText','FormLabel','HStack','Input','Modal','ModalBody','ModalCloseButton','ModalContent','ModalFooter','ModalHeader','ModalOverlay','Select','Stack','Text','Popover','PopoverBody','PopoverCloseButton','PopoverContent','PopoverHeader','PopoverTrigger','SimpleGrid','Skeleton','Tooltip']) {
+for (const name of ['Alert','AlertIcon','Box','Button','FormControl','FormHelperText','FormLabel','HStack','Input','Modal','ModalBody','ModalCloseButton','ModalContent','ModalFooter','ModalHeader','ModalOverlay','Select','Stack','Text','Textarea','Popover','PopoverBody','PopoverCloseButton','PopoverContent','PopoverHeader','PopoverTrigger','SimpleGrid','Skeleton','Tooltip']) {
  chakra[name] = React.forwardRef(({ children, ...props }, ref) => {
    if (name === 'Popover') return React.createElement('div', null, React.cloneElement(children[0], { onOpen:props.onOpen }), props.isOpen ? children[1] : null);
    if (name === 'PopoverTrigger') return React.cloneElement(children, { onClick:props.onOpen });
    if (name === 'Modal' && !props.isOpen) return null;
-   const tag = name === 'Input' ? 'input' : name === 'Select' ? 'select' : name.includes('Button') || name === 'Button' ? 'button' : props.as === 'form' ? 'form' : 'div';
+   const tag = name === 'Textarea' ? 'textarea' : name === 'Input' ? 'input' : name === 'Select' ? 'select' : name.includes('Button') || name === 'Button' ? 'button' : props.as === 'form' ? 'form' : 'div';
    return React.createElement(tag, { ...props, ref, disabled: props.isDisabled || props.isLoading }, children);
  });
 }
@@ -60,6 +60,7 @@ const { CreateUserFromPlan } = load(path.join(root,'components/CreateUserFromPla
 const { AdminTrialQuota } = load(path.join(root,'components/AdminTrialQuota.tsx'));
 const { WorkspaceSummary } = load(path.join(root,'components/WorkspaceSummary.tsx'));
 const { AlertAccountActions } = load(path.join(root,'components/AlertAccountActions.tsx'));
+const { RestrictionFollowup, FollowupThread } = load(path.join(root,'components/RestrictionFollowup.tsx'));
 Module._load = original;
 global.window = { confirm:() => true };
 setLogger({ log(){},warn(){},error(){} });
@@ -98,5 +99,17 @@ async function click(r,label){const b=r.root.findAllByType('button').find(n=>tex
  r=await mount(WorkspaceSummary,{});
  assert.match(text(r.toJSON()),/مانده اعتبار/);assert.match(text(r.toJSON()),/۲٬۳۳۳ تومان/);assert.doesNotMatch(text(r.toJSON()),/فریز|تعلیق/,'Restriction banner belongs only to the shared shell');
  await act(async()=>r.unmount());client.clear();actor.is_sudo=true;actor.role='OWNER';
+ r=await mount(RestrictionFollowup,{requestId:'trace-test'});
+ await click(r,'پیگیری از ادمین');
+ await act(async()=>r.root.findByType('textarea').props.onChange({target:{value:'علت را بررسی کنید'}}));
+ failure=true;await click(r,'ارسال درخواست');assert.equal(r.root.findByType('textarea').props.value,'علت را بررسی کنید');
+ failure=false;await click(r,'ارسال درخواست');assert.equal(requests.at(-1).url,'/account/restriction-followup?request_id=trace-test');assert.equal(requests.at(-1).options.body.message,'علت را بررسی کنید');
+ assert.equal(r.root.findAllByType('textarea').length,0);await act(async()=>r.unmount());client.clear();
+ r=await mount(FollowupThread,{item:{id:42,admin_username:'child',seen:false,details:{followup_can_reply:true,followup_messages:[{id:'one',sender:'admin',text:'بررسی کنید',at:'2026-12-17'}]}}});
+ assert.match(text(r.toJSON()),/بررسی کنید/);await click(r,'پاسخ به ادمین');
+ assert.ok(r.root.findAllByType('button').find(n=>text(n)==='ارسال پاسخ').props.disabled);
+ await act(async()=>r.root.findByType('textarea').props.onChange({target:{value:'پیگیری شد'}}));await click(r,'ارسال پاسخ');
+ assert.equal(requests.at(-1).url,'/admin-management/alert-center/42/reply');assert.equal(requests.at(-1).options.body.message,'پیگیری شد');
+ await act(async()=>r.unmount());client.clear();
  console.log('Workspace UX: generated username, explicit network, failed creation/retry, idempotency, trial grant/reclaim limits, 2333-Toman alert credit and inline edit passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

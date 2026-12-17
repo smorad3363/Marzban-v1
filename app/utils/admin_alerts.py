@@ -321,22 +321,21 @@ def center(db, actor, *, status='active', severity=None, username=None, before=N
     if severity: query = query.filter(AdminAlertIncident.severity == severity)
     if username: query = query.filter(Admin.username.contains(username, autoescape=True))
     if before is not None: query = query.filter(AdminAlertIncident.id < before)
-    records = query.with_entities(AdminAlertIncident, Admin.username).order_by(AdminAlertIncident.id.desc()).limit(limit+1).all()
+    records = query.with_entities(AdminAlertIncident, Admin.username, Admin.parent_admin_id).order_by(AdminAlertIncident.id.desc()).limit(limit+1).all()
     more = len(records) > limit
     records = records[:limit]
     related = db.query(AdminAlertIncident).filter(
-        AdminAlertIncident.admin_id.in_({r.admin_id for r,_ in records}),
+        AdminAlertIncident.admin_id.in_({r.admin_id for r,_,_ in records}),
         AdminAlertIncident.resource.in_(['account','financial','expiry','restriction_followup'])).all() if records else []
     threads = {r.admin_id: r for r in related if r.resource == 'restriction_followup'}
     primary_by_thread = {r.id: _matching_primary(r, related) for r in threads.values()}
     receipts = dict(db.query(AdminAlertReceipt.incident_id, AdminAlertReceipt.revision).filter(
         AdminAlertReceipt.viewer_admin_id == actor.id,
-        AdminAlertReceipt.incident_id.in_({r.id for r,_ in records} | {r.id for r in threads.values()})).all()) if records else {}
-    parent_ids = dict(db.query(Admin.id, Admin.parent_admin_id).filter(
-        Admin.id.in_({r.admin_id for r,_ in records})).all()) if records else {}
-    owner = admin_hierarchy.is_owner(db, actor)
+        AdminAlertReceipt.incident_id.in_({r.id for r,_,_ in records} | {r.id for r in threads.values()})).all()) if records else {}
+    owner_id = admin_hierarchy.owner_id(db)
+    owner = actor.id == owner_id
     items = []
-    for r,name in records:
+    for r,name,parent_id in records:
         details = dict(r.details or {})
         thread = threads.get(r.admin_id)
         attached = thread is not None and (r.id == thread.id or
@@ -345,26 +344,26 @@ def center(db, actor, *, status='active', severity=None, username=None, before=N
         if attached:
             details['followup_messages'] = _messages(thread)
             details['followup_can_reply'] = (thread.resolved_at is None and r.admin_id != actor.id
-                                              and (owner or parent_ids.get(r.admin_id) == actor.id))
+                                              and (owner or parent_id == actor.id))
             details['followup_can_send'] = thread.resolved_at is None and r.admin_id == actor.id
             is_seen = is_seen and receipts.get(thread.id) == thread.revision
         items.append(dict(id=r.id, admin_id=r.admin_id, admin_username=name, resource=r.resource, state=r.state,
             severity=r.severity, details=details, revision=r.revision, opened_at=r.opened_at,
             updated_at=r.updated_at, resolved_at=r.resolved_at, seen=is_seen))
     inherited = False
-    if not admin_hierarchy.is_owner(db, actor):
+    if not owner:
         inherited = db.query(MarzhelpAdminSettings.admin_id).join(AdminHierarchy,
             AdminHierarchy.ancestor_id == MarzhelpAdminSettings.admin_id).filter(
                 AdminHierarchy.descendant_id == actor.id,
                 AdminHierarchy.ancestor_id != actor.id,
-                AdminHierarchy.ancestor_id != admin_hierarchy.owner_id(db),
+                AdminHierarchy.ancestor_id != owner_id,
                 or_(MarzhelpAdminSettings.account_status_id.in_([2,3]),
                     MarzhelpAdminSettings.financial_state.in_(['frozen','disabled']),
                     MarzhelpAdminSettings.expiry_date < datetime.now(timezone.utc).date())).first() is not None
     marker = db.get(AdminAlertScanState,1)
     return dict(items=items, inherited_restriction=inherited, counts={'critical':counts.get('critical',0),'warning':counts.get('warning',0)},
                 next_before=records[-1][0].id if more else None, checked_at=marker.checked_at if marker else None,
-                own_restriction=restriction_for(db, actor.id))
+                own_restriction=restriction_for(db, actor.id, owner=owner_id))
 
 
 def seen(db, actor, incident_id, revision):

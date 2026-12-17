@@ -25,7 +25,7 @@ function MessageForm({ requestId, replyTo, onClose }: { requestId?: string | nul
       <Textarea mt={2} dir="rtl" fontSize="15px" lineHeight="1.8" minH="96px" maxLength={500}
         value={message} onChange={event=>setMessage(event.target.value)} placeholder={reply ? "پاسخ خود را بنویسید" : "علت درخواست پیگیری را بنویسید"} />
     </Text>
-    <Text fontSize="13px" color="var(--panel-text-muted)" fontVariantNumeric="tabular-nums">{fa(message.length)} از ۵۰۰ کاراکتر</Text>
+    <Text fontSize="13px" color="var(--panel-text-muted)" sx={{fontVariantNumeric:"tabular-nums"}}>{fa(message.length)} از ۵۰۰ کاراکتر</Text>
     <HStack spacing={2} flexWrap="wrap">
       <Button type="button" minH="44px" colorScheme="primary" isLoading={send.isLoading} isDisabled={reply && !message.trim()} onClick={()=>send.mutate()}>{reply ? "ارسال پاسخ" : "ارسال درخواست"}</Button>
       <Button type="button" minH="44px" variant="ghost" isDisabled={send.isLoading} onClick={onClose}>انصراف</Button>
@@ -52,7 +52,7 @@ export function FollowupThread({ item }: {item: Incident}) {
       {messages.map((m: {id:string; sender:string; username?:string; text:string; at:string; request_id?:string})=>
         <Box key={m.id} borderInlineStartWidth="2px" borderColor={m.sender==="manager" ? "var(--panel-accent)" : "var(--panel-border)"} ps={3} minW={0}>
           <HStack justify="space-between" gap={2} align="start" flexWrap="wrap"><Text fontSize="13px" fontWeight="500">{m.sender==="manager" ? <>ادمین {m.username && <bdi>{m.username}</bdi>}</> : <bdi>{item.admin_username}</bdi>}</Text><Text fontSize="13px" color="var(--panel-text-muted)">{alertTime(m.at)}</Text></HStack>
-          <Text fontSize="15px" lineHeight="1.8" whiteSpace="pre-wrap" overflowWrap="anywhere" dir="auto" textAlign="start">{m.text}</Text>
+          <Text fontSize="15px" lineHeight="1.8" whiteSpace="pre-wrap" overflowWrap="anywhere" textAlign="start"><bdi>{m.text}</bdi></Text>
           {m.request_id && <Text fontSize="13px" color="var(--panel-text-muted)" overflowWrap="anywhere">کد پیگیری: <bdi dir="ltr">{m.request_id}</bdi></Text>}
         </Box>)}
     </Stack>
