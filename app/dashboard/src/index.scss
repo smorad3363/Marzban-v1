@@ -14,6 +14,8 @@
   --space-control: 8px;
   --space-group: 12px;
   --space-section: 16px;
+  --control-height-sm: 34px;
+  --control-height-md: 38px;
   --panel-input: #ffffff;
   --panel-border: #cdd9de;
   --panel-border-strong: #85858c;
@@ -156,7 +158,8 @@ button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
 }
 @media (pointer: coarse) {
   .chakra-input, .chakra-select, .chakra-textarea { font-size: 16px !important; }
-  .chakra-button, .chakra-menu__menuitem { min-height: 44px; }
+  :root, .chakra-ui-light, .chakra-ui-dark { --control-height-sm: 44px; --control-height-md: 44px; }
+  .chakra-button, .chakra-menu__menuitem, .chakra-input, .chakra-select { min-height: 44px; }
   .chakra-checkbox__control, .chakra-radio__control { min-width: 22px; min-height: 22px; }
   .chakra-checkbox, .chakra-radio { min-height: 44px; }
 }
@@ -318,7 +321,7 @@ button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
 .console-page-header { margin-bottom: 4px; }
 .operations-sidebar nav .chakra-button { min-height: 42px; }
 .workspace-summary { border: 1px solid var(--panel-border); border-radius: 12px; overflow: hidden; background: var(--panel-surface); }
-.workspace-stat { padding: 12px 16px; min-width: 0; border-inline-end: 1px solid var(--panel-border); }
+.workspace-stat { padding: 8px 12px; min-width: 0; border-inline-end: 1px solid var(--panel-border); }
 button.workspace-stat { cursor: pointer; transition: background-color 120ms ease; }
 .workspace-stat:focus-visible { outline: 2px solid var(--panel-accent); outline-offset: -3px; }
 @media (hover: hover) and (pointer: fine) { button.workspace-stat:hover { background: var(--panel-row-hover); } }
@@ -350,8 +353,8 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
 @media (prefers-reduced-motion: reduce) { .user-card-action:active { transform: none; } }
 
 /* Workspace hierarchy. Unslop by Damir Sokolovsky (@heydamir), CC BY 4.0. */
-.operations-shell .console-page-header { margin-block-end: 20px; padding-block: 4px 8px; }
-.operations-shell .console-workspace-bar { min-height: 56px; margin-block-end: 20px; }
+.operations-shell .console-page-header { margin-block-end: 12px; padding-block: 2px 4px; }
+.operations-shell .console-workspace-bar { min-height: 48px; margin-block-end: 12px; }
 .operations-shell .console-page-header h1 { font-weight: 600; }
 .console-section-heading { font-size: 17px; font-weight: 600; line-height: 1.65; }
 .operations-shell .console-surface, .console-settings-section { border-radius: var(--radius-panel); }
@@ -363,7 +366,7 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
 .console-form-section .chakra-form__label { margin-block-end: 6px; font-weight: 500; }
 .console-form-section .chakra-form-control { min-width: 0; }
 .console-setting-group.chakra-card { border: 0; border-radius: var(--radius-control); box-shadow: none; }
-.console-toolbar { background: var(--panel-toolbar); padding: var(--space-group); border-block-end: 1px solid var(--panel-divider); }
+.console-toolbar { background: var(--panel-toolbar); padding: 8px 12px; border-block-end: 1px solid var(--panel-divider); }
 .console-create-region { background: var(--panel-editor); border: 1px solid var(--panel-divider); border-radius: var(--radius-panel); overflow: hidden; }
 .console-create-heading { padding: 12px 16px; border-block-end: 1px solid var(--panel-divider); }
 .console-node-editor { background: var(--panel-editor); }
@@ -423,7 +426,7 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
 .console-admin-actions .chakra-button { border-radius: var(--radius-control); }
 .console-admin-credit { justify-content: flex-end; }
 .console-bulk-toolbar { border-block-start: 1px solid var(--panel-divider); }
-.console-login { --radius-panel: 18px; --radius-control: 10px; }
+.console-login { --radius-panel: 18px; --radius-control: 10px; --control-height-sm: 40px; --control-height-md: 44px; }
 /* Content-sized controls: short numbers do not consume an entire column. */
 .console-fields { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; }
 .console-fields > * { min-width: 0; }
