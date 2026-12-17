@@ -16,6 +16,7 @@ import { loginErrorMessage } from "utils/loginError";
 import { useBranding } from "hooks/useBranding";
 import { z } from "zod";
 import "./nebula-login.css";
+import { useDeviceTilt, TILT_EVENT } from "./nebula/useDeviceTilt";
 
 const schema = z.object({
   username: z.string().min(1, "login.fieldRequired"),
@@ -23,9 +24,20 @@ const schema = z.object({
 });
 
 
-// A self-contained, decorative galaxy. No remote images, scripts or WebGL dependency.
+// Local WebGL galaxy with a Canvas2D fallback; no remote assets.
 const Galaxy: FC = () => {
   const ref = useRef<HTMLCanvasElement>(null);
+  const webglRef = useRef<HTMLCanvasElement>(null);
+  const [webglReady, setWebglReady] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    let dispose: (() => void) | undefined;
+    import("./nebula/scene").then(({ startGalaxy }) => {
+      if (cancelled || !webglRef.current) return;
+      dispose = startGalaxy(webglRef.current, ready => { if (!cancelled) setWebglReady(ready); });
+    }).catch(() => { if (!cancelled) setWebglReady(false); });
+    return () => { cancelled = true; dispose?.(); };
+  }, []);
   useEffect(() => {
     const canvas = ref.current;
     const context = canvas?.getContext("2d");
@@ -35,7 +47,7 @@ const Galaxy: FC = () => {
       frame = 0;
       const { width, height } = canvas.getBoundingClientRect();
       if (!width || !height) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const dpr = Math.min(window.devicePixelRatio || 1, width < 768 ? 2 : 1.5);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       context.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -81,7 +93,7 @@ const Galaxy: FC = () => {
         context.fillRect(x, y, size, size);
       }
       const colors = ["#ae9bff", "#e7bbff", "#769ce9", "#f7b6dc", "#fff0db"];
-      const count = width < 600 ? 3200 : 6800;
+      const count = width < 600 ? 6000 : 6800;
       for (let i = 0; i < count; i++) {
         const t = Math.pow(random(), 1.35);
         const angle = i % 3 * Math.PI * 2 / 3 + t * 5.3
@@ -104,11 +116,61 @@ const Galaxy: FC = () => {
     resize();
     return () => { observer.disconnect(); if (frame) cancelAnimationFrame(frame); };
   }, []);
-  return <canvas ref={ref} className="nebula-galaxy" aria-hidden="true" />;
+  return <>
+    <canvas ref={ref} className="nebula-galaxy" aria-hidden="true" />
+    <canvas ref={webglRef} className={webglReady ? "nebula-webgl is-ready" : "nebula-webgl"} aria-hidden="true" />
+  </>;
 };
 
 export const Login: FC = () => {
   useBranding();
+  const ringRef = useRef<HTMLDivElement>(null);
+  const { permission, enable } = useDeviceTilt();
+  useEffect(() => {
+    const ring = ringRef.current;
+    if (!ring) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const fine = window.matchMedia("(hover: hover) and (pointer: fine)");
+    let frame = 0;
+    let x = 0, y = 0;
+    const paint = () => {
+      frame = 0;
+      ring.style.setProperty("--form-tilt-x", `${(-y * 5).toFixed(2)}deg`);
+      ring.style.setProperty("--form-tilt-y", `${(x * 5).toFixed(2)}deg`);
+      ring.style.setProperty("--form-shift-x", `${(x * 5).toFixed(2)}px`);
+      ring.style.setProperty("--form-shift-y", `${(y * 5).toFixed(2)}px`);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(paint); };
+    const reset = () => { x = y = 0; schedule(); };
+    const move = (event: PointerEvent) => {
+      if (reduced.matches || !fine.matches || event.pointerType !== "mouse") return;
+      const r = ring.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      x = Math.max(-1, Math.min(1, (event.clientX - r.left) / r.width * 2 - 1));
+      y = Math.max(-1, Math.min(1, (event.clientY - r.top) / r.height * 2 - 1));
+      schedule();
+    };
+    const deviceTilt = (event: Event) => {
+      if (reduced.matches || fine.matches) return;
+      const detail = (event as CustomEvent<{x:number;y:number}>).detail;
+      x = detail.x; y = detail.y; schedule();
+    };
+    window.addEventListener(TILT_EVENT, deviceTilt);
+    ring.addEventListener("pointermove", move, {passive: true});
+    ring.addEventListener("pointerleave", reset);
+    window.addEventListener("blur", reset);
+    reduced.addEventListener("change", reset);
+    fine.addEventListener("change", reset);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener(TILT_EVENT, deviceTilt);
+      ring.removeEventListener("pointermove", move);
+      ring.removeEventListener("pointerleave", reset);
+      window.removeEventListener("blur", reset);
+      reduced.removeEventListener("change", reset);
+      fine.removeEventListener("change", reset);
+    };
+  }, []);
   const { colorMode, toggleColorMode } = useColorMode();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -147,11 +209,15 @@ export const Login: FC = () => {
     <Flex className="nebula-login" align="center" justify="center">
       <Galaxy />
       <Box className="nebula-theme">
+        {(permission === "required" || permission === "denied") && <IconButton
+          className="nebula-motion-permission" variant="outline" size="sm"
+          aria-label="فعال کردن حرکت با حسگر گوشی" title="فعال کردن حرکت با حسگر گوشی"
+          onClick={enable} icon={<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2" transform="rotate(-20 12 12)"/><path d="M3 9a9 9 0 0 1 4-6M21 15a9 9 0 0 1-4 6"/></svg>} /> }
         <IconButton variant="outline" size="sm" aria-label={colorMode === "dark" ? "تم روشن" : "تم تیره"} onClick={toggleColorMode} icon={colorMode === "dark" ? <SunIcon width="18" /> : <MoonIcon width="18" />} />
       </Box>
-      <Box className="nebula-ring">
+      <Box ref={ringRef} className="nebula-ring">
         <Box className="nebula-orbits" aria-hidden="true">
-          <span /><span /><span />
+          <span /><span /><span /><span /><span />
         </Box>
         <Box className="nebula-form">
           <Text as="h1" className="nebula-title">{t("login")}</Text>
