@@ -421,7 +421,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
       cursor = adminsQuery.data?.find(item => item.id === cursor?.parent_admin_id);
     }
     const groupPermissionAllowed =
-      !group.admin_access_restricted || group.allowed_admin_ids.includes(branch[0]?.id);
+      !group.admin_access_restricted || branch.some(item => group.allowed_admin_ids.includes(item.id));
     return groupPermissionAllowed && branch.every(item =>
       (item.policy.access_group_ids == null || item.policy.access_group_ids.includes(group.id)) &&
       (item.policy.all_inbounds || group.inbounds.every(tag => item.policy.allowed_inbounds.includes(tag)))
