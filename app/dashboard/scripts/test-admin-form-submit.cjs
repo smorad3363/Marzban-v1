@@ -31,7 +31,8 @@ const fetch = (url, options) => {
   if (options?.method) return new Promise((resolve, reject) => requests.push({ url, options, resolve, reject }));
   if (url === "/admin/capabilities") return Promise.resolve(capabilities);
   if (url === "/account/summary") return Promise.resolve(account);
-  if (url === "/plan-categories" || url === "/access-groups") return Promise.resolve([]);
+  if (url === "/plan-categories") return Promise.resolve([]);
+  if (url === "/access-groups") return Promise.resolve([{id: 42, name: "Network fixture", inbounds: ["vless-fixture"]}]);
   throw new Error(`Unexpected request: ${url}`);
 };
 const originalLoad = Module._load;
@@ -104,11 +105,13 @@ setLogger({ log() {}, warn() {}, error() {} });
       field.props.onChange({ target: { value: "2333" } });
     }
   });
+  await act(async () => { await flush(); const group = renderer.root.findAllByType("div").find(node => node.props.isChecked === false && text(node).includes("Network fixture")); assert.ok(group, "Group picker available during create"); group.props.onChange({target:{checked:true}}); });
   assert.equal(text(submitButton()), "Create Admin");
   await act(async () => { submit(); submit(); await flush(); });
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url, "/admin-management");
   assert.equal(requests[0].options.body.username, "diagnostic_admin");
+  assert.deepEqual(requests[0].options.body.policy.access_group_ids, [42]);
   assert.equal(requests[0].options.body.initial_money_credit_toman, 2333);
   assert.equal(requests[0].options.body.policy.used_traffic_price_per_gib_toman, 2333);
   assert.match(text(submitButton()), /در حال ساخت/);

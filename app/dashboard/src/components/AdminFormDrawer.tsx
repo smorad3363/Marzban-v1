@@ -44,7 +44,7 @@ const accessPolicyOptions = [
 ] as const;
 
 const emptyPolicy = (): AdminPolicy => ({
-  billing_mode: "USED_TRAFFIC", total_traffic: null, expiry_date: null,
+  billing_mode: "USED_TRAFFIC", total_traffic: null, expiry_date: null, access_group_ids: [],
   financial_limits_enabled: true, financial_freeze_percent: 10, financial_disable_percent: 40,
   money_billing_enabled: true, money_balance_toman: 0, used_traffic_price_per_gib_toman: null,
   user_limit: null, max_users: null, device_capacity_limit: null,
@@ -155,6 +155,8 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
         }) : current);
       }
       queryClient.invalidateQueries("admin-management");
+      queryClient.invalidateQueries("access-groups");
+      queryClient.invalidateQueries("access-group-admin-options");
       queryClient.invalidateQueries("admin-hierarchy-tree");
       queryClient.invalidateQueries("admin-capabilities");
       queryClient.invalidateQueries("account-summary");
@@ -264,6 +266,11 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
     if (!form.policy.all_inbounds && !form.policy.allowed_inbounds.length) return showWarning(t("admins.selectInboundRequired"));
     if (!form.policy.all_user_limits && !form.policy.allowed_user_limits.length) return showWarning(t("admins.selectUserLimitRequired"));
     if (!form.policy.allowed_subscription_modes.length) return showWarning(t("admins.selectSubscriptionModeRequired"));
+    if (form.policy.access_group_ids?.length && (groupsQuery.isLoading || groupsQuery.isError)) return showWarning("دریافت گروه‌های دسترسی کامل نشده است");
+    if (form.policy.access_group_ids?.some(id => {
+      const group = groupsQuery.data?.find(item => item.id === id);
+      return group && !form.policy.all_inbounds && !group.inbounds.every(tag => form.policy.allowed_inbounds.includes(tag));
+    })) return showWarning("گروه دسترسی انتخاب‌شده خارج از محدوده اینباندهای ادمین است");
     return true;
   };
 
@@ -398,18 +405,23 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
                 </Box>
 
                 <Box mt={4} pt={4} borderTopWidth="1px" borderColor="var(--panel-border)">
-                  <Text fontSize="sm" fontWeight="700">گروه‌های دسترسی</Text>
+                  <HStack justify="space-between" align="center" flexWrap="wrap">
+                    <Text fontSize="sm" fontWeight="700">گروه‌های دسترسی</Text>
+                    {form.policy.access_group_ids != null && <Text fontSize="xs" color="var(--panel-text-muted)">{form.policy.access_group_ids.length.toLocaleString("fa-IR")} انتخاب شده</Text>}
+                  </HStack>
                   <Checkbox mt={2} isChecked={form.policy.access_group_ids == null} onChange={(e) => setPolicy("access_group_ids", e.target.checked ? null : [])}>
-                    دریافت خودکار گروه‌های مجاز بالادست
+                    ارث‌بری گروه‌های مجاز بالادست
                   </Checkbox>
-                  {form.policy.access_group_ids != null && (
+                  {groupsQuery.isLoading ? <Skeleton mt={2} h="32px" /> : groupsQuery.isError ? <HStack mt={2}><Text color="red.400" fontSize="xs">دریافت گروه‌ها ناموفق بود.</Text><Button size="xs" variant="outline" type="button" onClick={() => groupsQuery.refetch()}>تلاش مجدد</Button></HStack> : form.policy.access_group_ids != null && (
                     <SimpleGrid mt={2} columns={{ base: 1, md: 2 }} gap={2}>
-                      {(groupsQuery.data || []).map(group => (
-                        <Checkbox key={group.id} isChecked={form.policy.access_group_ids?.includes(group.id)} onChange={(e) => setPolicy("access_group_ids", e.target.checked ? [...new Set([...(form.policy.access_group_ids || []), group.id])] : (form.policy.access_group_ids || []).filter(id => id !== group.id))}>{group.name}</Checkbox>
-                      ))}
+                      {(groupsQuery.data || []).map(group => {
+                        const allowed = form.policy.all_inbounds || group.inbounds.every(tag => form.policy.allowed_inbounds.includes(tag));
+                        const checked = Boolean(form.policy.access_group_ids?.includes(group.id));
+                        return <Checkbox key={group.id} isDisabled={!allowed && !checked} isChecked={checked} onChange={(e) => setPolicy("access_group_ids", e.target.checked ? [...new Set([...(form.policy.access_group_ids || []), group.id])] : (form.policy.access_group_ids || []).filter(id => id !== group.id))}>{group.name}{!allowed && <Text as="span" color="var(--panel-text-muted)" fontSize="xs"> · خارج از محدوده شبکه</Text>}</Checkbox>;
+                      })}
+                      {!groupsQuery.data?.length && <Text fontSize="xs" color="var(--panel-text-muted)">گروه دسترسی موجود نیست.</Text>}
                     </SimpleGrid>
                   )}
-                  {groupsQuery.isError && <Text color="red.400" fontSize="xs">دریافت گروه‌های دسترسی ناموفق بود.</Text>}
                 </Box>
 
                 <Box mt={4} pt={4} borderTopWidth="1px" borderColor="var(--panel-border)">

@@ -358,3 +358,47 @@ def test_descendant_inherits_group_and_ancestor_can_narrow_or_revoke(db):
     access_groups._replace_admin_access(session, group, _values(group, [child.id]))
     session.commit()
     access_groups._require_group_access(session, group, child.id)
+
+
+def test_selected_group_grant_in_admin_transaction(db):
+    session, owner, target, group = db
+    from app.db.models import ProxyInbound, ProxyHost, AccessGroupHost
+    from app import xray
+    from unittest.mock import patch
+    inbound = ProxyInbound(tag=INBOUND)
+    session.add(inbound)
+    session.flush()
+    host = ProxyHost(remark="fixture", address="example.invalid", inbound=inbound)
+    session.add(host)
+    session.flush()
+    session.add(AccessGroupHost(access_group_id=group.id, inbound_tag=INBOUND, host_id=host.id))
+    _grant(session, group, owner.id)
+    settings = session.get(MarzhelpAdminSettings, target.id)
+    settings.access_group_ids = [group.id]
+    session.commit()
+    with patch.object(xray.config, "inbounds_by_tag", {INBOUND: {}}):
+        access_groups.grant_selected_groups(session, owner, target, [group.id])
+        assert session.get(AccessGroupAdminAccess, (group.id, target.id)) is not None
+        assert group.id in [item.id for item in access_groups.list_groups(session, target)]
+        session.rollback()
+        assert session.get(AccessGroupAdminAccess, (group.id, target.id)) is None
+        with pytest.raises(admin_hierarchy.HierarchyError):
+            access_groups.grant_selected_groups(session, target, target, [group.id])
+
+
+def test_group_editor_grant_opens_explicit_admin_allowlist(db):
+    session, owner, target, group = db
+    settings = session.get(MarzhelpAdminSettings, target.id)
+    settings.access_group_ids = []
+    session.commit()
+    access_groups._replace_admin_access(session, group, _values(group, [target.id]))
+    session.flush()
+    assert settings.access_group_ids == [group.id]
+    access_groups._require_group_access(session, group, target.id)
+
+
+def test_missing_group_selection_rejected(db):
+    session, owner, target, _ = db
+    with pytest.raises(admin_hierarchy.HierarchyError) as raised:
+        access_groups.grant_selected_groups(session, owner, target, [999999])
+    assert raised.value.code == "access_group_unavailable"

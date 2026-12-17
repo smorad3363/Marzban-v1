@@ -5,7 +5,6 @@ import { useSearchParams } from "react-router-dom";
 import {
   Alert,
   Flex, Menu, MenuButton, MenuList, MenuItem, Portal, Table, Tbody, Td, Th, Thead, Tr,
-  Tabs, TabList, Tab, TabPanels, TabPanel,
   AlertDialog,
   AlertDialogBody,
   AlertDialogContent,
@@ -58,6 +57,7 @@ import { localizedApiError } from "utils/apiError";
 import { CreationErrorDetails } from "components/RestrictionFollowup";
 
 const GIB = 1024 ** 3;
+const planVolume = (bytes: number) => bytes > 0 ? formatBytes(bytes) : "نامحدود";
 
 type PlanDraft = {
   name: string;
@@ -100,7 +100,7 @@ export const Plans: FC = () => {
   const modal = useDisclosure();
   const categoryModal = useDisclosure();
   const quickCreate = useDisclosure();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [page, setPage] = useState(0);
@@ -228,15 +228,12 @@ export const Plans: FC = () => {
   );
 
   const isOwner = account.data?.role === "OWNER";
-  const tabIndex = isOwner && searchParams.get("view") === "access-groups" ? 1 : 0;
+  useEffect(() => {
+    if (isOwner && searchParams.get("view") === "access-groups") document.getElementById("access-groups")?.scrollIntoView({ block: "start" });
+  }, [isOwner, searchParams]);
   const filteredPlans = useMemo(() => filterPlans(plans.data || [], search, categoryFilter), [plans.data, search, categoryFilter]);
   const currentPage = catalogPage(filteredPlans, page);
-  const changeTab = (index: number) => setSearchParams((current) => {
-    const next = new URLSearchParams(current);
-    if (index === 1 && isOwner) next.set("view", "access-groups");
-    else next.delete("view");
-    return next;
-  }, { preventScrollReset: true });
+  const scrollToGroups = () => document.getElementById("access-groups")?.scrollIntoView({ behavior: "smooth", block: "start" });
   const openUserCreate = (plan: UserPlan) => { createUser.reset(); setCreationPlan(plan); quickCreate.onOpen(); };
   useEffect(() => { if (createUser.isSuccess) quickCreate.onClose(); }, [createUser.isSuccess, quickCreate.onClose]);
   useEffect(() => { setPage(0); }, [search, categoryFilter]);
@@ -257,9 +254,9 @@ export const Plans: FC = () => {
   };
 
   const renderActions = (plan: UserPlan) => <HStack spacing={1} justify="flex-end" flexWrap="wrap">
-    {accountActive && <Button size="sm" minH="44px" variant="outline" colorScheme="primary" onClick={() => openUserCreate(plan)}>ساخت کاربر</Button>}
+    {accountActive && <Button size="sm" minH="36px" variant="outline" colorScheme="primary" onClick={() => openUserCreate(plan)}>ساخت کاربر</Button>}
     <Menu isLazy placement="bottom-end">
-      <MenuButton as={Button} size="sm" minH="44px" minW="44px" p={2} variant="ghost" aria-label={`عملیات پلن ${plan.name}`}><Icon as={EllipsisHorizontalIcon} boxSize={5} /></MenuButton>
+      <MenuButton as={Button} size="sm" minH="36px" minW="36px" p={2} variant="ghost" aria-label={`عملیات پلن ${plan.name}`}><Icon as={EllipsisHorizontalIcon} boxSize={5} /></MenuButton>
       <Portal><MenuList><MenuItem onClick={() => setDetailsPlan(plan)}>جزئیات پلن</MenuItem>
         {canManage && <MenuItem onClick={() => openEdit(plan)}>ویرایش پلن</MenuItem>}
         {canManage && <MenuItem color="var(--panel-danger)" onClick={() => { setArchiveTarget(plan); archiveDialog.onOpen(); }}>بایگانی</MenuItem>}
@@ -270,11 +267,11 @@ export const Plans: FC = () => {
     <ModalOverlay /><ModalContent mx={3} my={3} maxH="calc(100dvh - 24px)">
       <ModalHeader ps={14}>ساخت کاربر از پلن</ModalHeader><ModalCloseButton isDisabled={createUser.isLoading} />
       <ModalBody><Stack spacing={4}>
-        <Box p={3} bg="var(--panel-nested)" borderRadius="12px"><Text fontWeight="700">{plan.name}</Text><Text mt={1} fontSize="sm" color="var(--panel-text-muted)">{formatBytes(plan.version.data_limit)} · {plan.version.duration_days.toLocaleString("fa-IR")} روز · {(plan.is_trial ? 0 : plan.effective_price_toman).toLocaleString("fa-IR")} تومان</Text></Box>
+        <Box p={3} bg="var(--panel-nested)" borderRadius="12px"><Text fontWeight="700">{plan.name}</Text><Text mt={1} fontSize="sm" color="var(--panel-text-muted)">{planVolume(plan.version.data_limit)} · {plan.version.duration_days.toLocaleString("fa-IR")} روز · {(plan.is_trial ? 0 : plan.effective_price_toman).toLocaleString("fa-IR")} تومان</Text></Box>
         {createUser.isError && <Alert status="error" role="alert"><AlertIcon /><Stack spacing={1}><Text fontWeight="600">ساخت کاربر انجام نشد</Text><CreationErrorDetails error={createUser.error}/></Stack></Alert>}
         <FormControl isRequired><FormLabel fontSize="sm">گروه دسترسی</FormLabel><Select minH="44px" value={accessGroupIds[plan.id] || ""} isDisabled={accessGroups.isLoading || accessGroups.isError} onChange={(event) => setAccessGroupIds((current) => ({ ...current, [plan.id]: event.target.value }))}><option value="">انتخاب دسترسی شبکه</option>{(accessGroups.data || []).map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}</Select><FormHelperText>پلن مشخصات اشتراک را تعیین می‌کند؛ گروه، مسیر اتصال را.</FormHelperText></FormControl>
         {accessGroups.isError && <Alert status="error"><AlertIcon />گروه‌های دسترسی دریافت نشدند.<Button variant="ghost" size="sm" onClick={() => accessGroups.refetch()}>تلاش دوباره</Button></Alert>}
-        {!accessGroups.isLoading && !accessGroups.isError && !accessGroups.data?.length && <Alert status="warning"><AlertIcon /><Box>گروه دسترسی قابل استفاده‌ای وجود ندارد.{isOwner && <Button mt={2} variant="outline" size="sm" onClick={() => { quickCreate.onClose(); changeTab(1); }}>مدیریت گروه‌های دسترسی</Button>}</Box></Alert>}
+        {!accessGroups.isLoading && !accessGroups.isError && !accessGroups.data?.length && <Alert status="warning"><AlertIcon /><Box>گروه دسترسی قابل استفاده‌ای وجود ندارد.{isOwner && <Button mt={2} variant="outline" size="sm" onClick={() => { quickCreate.onClose(); scrollToGroups(); }}>مدیریت گروه‌های دسترسی</Button>}</Box></Alert>}
         <FormControl isRequired><FormLabel fontSize="sm">نام کاربری جدید</FormLabel><Input minH="44px" dir="ltr" value={usernames[plan.id] || ""} placeholder="username" onChange={(event) => setUsernames((current) => ({ ...current, [plan.id]: event.target.value }))} /></FormControl>
       </Stack></ModalBody>
       <ModalFooter gap={2} flexShrink={0}><Button variant="ghost" isDisabled={createUser.isLoading} onClick={quickCreate.onClose}>انصراف</Button><Button colorScheme="primary" isDisabled={!usernames[plan.id]?.trim() || !accessGroupIds[plan.id]} isLoading={createUser.isLoading} loadingText="در حال ساخت" onClick={() => createUser.mutate({ plan, username: usernames[plan.id].trim(), accessGroupId: Number(accessGroupIds[plan.id]) })}>ساخت کاربر</Button></ModalFooter>
@@ -283,14 +280,8 @@ export const Plans: FC = () => {
 
   return (
     <AppShell>
-      <PageHeader title="پلن‌ها و گروه‌های دسترسی" description="پلن برای شرایط اشتراک؛ گروه برای شبکه و مجوز استفاده." />
-      <Tabs index={tabIndex} onChange={changeTab} isLazy lazyBehavior="keepMounted" isManual variant="line" colorScheme="primary">
-        <TabList gap={2} borderColor="var(--panel-border)" mb={5}>
-          <Tab minH="48px" flex={{ base: 1, md: "initial" }} px={{ base: 2, md: 4 }} fontSize={{ base: "sm", md: "md" }} fontWeight="600">پلن‌ها <Badge ms={2} display={{ base: "none", sm: "inline-flex" }}>{(plans.data || []).length.toLocaleString("fa-IR")}</Badge></Tab>
-          {account.data?.role === "OWNER" && <Tab minH="48px" flex={{ base: 1, md: "initial" }} px={{ base: 2, md: 4 }} fontSize={{ base: "sm", md: "md" }} fontWeight="600">گروه‌های دسترسی <Badge ms={2} display={{ base: "none", sm: "inline-flex" }}>{(accessGroups.data || []).length.toLocaleString("fa-IR")}</Badge></Tab>}
-        </TabList>
-        <TabPanels>
-          <TabPanel p={0}>
+      <PageHeader title="پلن‌ها و گروه‌های دسترسی" />
+      <Stack spacing={{ base: 6, md: 8 }} minW={0}>
             <Stack spacing={4}>
               <Flex justify="space-between" align="center" gap={3} flexWrap="wrap">
                 <Box><Text as="h2" fontSize="lg" fontWeight="700">فهرست پلن‌ها</Text></Box>
@@ -310,20 +301,20 @@ export const Plans: FC = () => {
                 </Stack>
                 {plans.isLoading ? <Stack spacing={3}>{[1, 2, 3, 4].map(value => <Skeleton key={value} h="76px" borderRadius="12px" />)}</Stack> : !plans.isError && <>
                   {!!currentPage.items.length && <>
-                    <Box display={{ base: "none", xl: "block" }} overflowX="auto">
+                    <Box display={{ base: "none", md: "block" }} overflowX="auto">
                       <Table size="sm" sx={{ th: { whiteSpace: "nowrap", fontSize: "12px" }, td: { py: 3, fontSize: "sm" } }}>
                         <Thead><Tr><Th textAlign="start">پلن</Th><Th textAlign="start">حجم</Th><Th textAlign="start">مدت</Th><Th textAlign="start">دستگاه</Th><Th textAlign="start">قیمت</Th><Th textAlign="end">عملیات</Th></Tr></Thead>
                         <Tbody>{currentPage.items.map(plan => <Tr key={plan.id} _hover={{ bg: "var(--panel-row-hover)" }}>
                           <Td maxW="240px"><Text fontWeight="600" noOfLines={2} title={plan.name}>{plan.name}</Text><HStack mt={1} spacing={2} flexWrap="wrap"><Text fontSize="xs" color="var(--panel-text-muted)">{plan.category_name || "بدون دسته"}</Text>{plan.is_trial && <Badge colorScheme="blue">تست رایگان</Badge>}</HStack></Td>
-                          <Td><Text dir="auto" whiteSpace="nowrap">{formatBytes(plan.version.data_limit)}</Text></Td><Td>{plan.version.duration_days.toLocaleString("fa-IR")} روز</Td><Td>{plan.version.concurrent_user_limit === null ? "نامحدود" : plan.version.concurrent_user_limit.toLocaleString("fa-IR")}</Td>
+                          <Td><Text dir="auto" whiteSpace="nowrap">{planVolume(plan.version.data_limit)}</Text></Td><Td>{plan.version.duration_days.toLocaleString("fa-IR")} روز</Td><Td>{plan.version.concurrent_user_limit === null ? "نامحدود" : plan.version.concurrent_user_limit.toLocaleString("fa-IR")}</Td>
                           <Td><Text fontWeight="600" whiteSpace="nowrap">{(plan.is_trial ? 0 : plan.effective_price_toman).toLocaleString("fa-IR")} <Text as="span" fontSize="xs" color="var(--panel-text-muted)">تومان</Text></Text></Td><Td>{renderActions(plan)}</Td>
                         </Tr>)}</Tbody>
                       </Table>
                     </Box>
-                    <SimpleGrid columns={{ base: 1, md: 2 }} gap={3} display={{ base: "grid", xl: "none" }} aria-label="کارت‌های پلن">
+                    <SimpleGrid columns={{ base: 1, md: 2 }} gap={3} display={{ base: "grid", md: "none" }} aria-label="کارت‌های پلن">
                       {currentPage.items.map(plan => <Box key={plan.id} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="14px" p={4} minW={0}>
                         <Flex gap={2} align="start" justify="space-between"><Box minW={0}><Text as="h3" fontWeight="700" noOfLines={2} title={plan.name}>{plan.name}</Text><Text fontSize="xs" color="var(--panel-text-muted)" mt={1}>{plan.category_name || "بدون دسته"}</Text></Box>{plan.is_trial && <Badge colorScheme="blue" flexShrink={0}>تست رایگان</Badge>}</Flex>
-                        <SimpleGrid columns={3} gap={2} my={4} fontSize="sm"><Box><Text fontSize="xs" color="var(--panel-text-muted)">حجم</Text><Text dir="auto" mt={1}>{formatBytes(plan.version.data_limit)}</Text></Box><Box><Text fontSize="xs" color="var(--panel-text-muted)">مدت</Text><Text mt={1}>{plan.version.duration_days.toLocaleString("fa-IR")} روز</Text></Box><Box><Text fontSize="xs" color="var(--panel-text-muted)">دستگاه</Text><Text mt={1}>{plan.version.concurrent_user_limit === null ? "نامحدود" : plan.version.concurrent_user_limit.toLocaleString("fa-IR")}</Text></Box></SimpleGrid>
+                        <SimpleGrid columns={3} gap={2} my={4} fontSize="sm"><Box><Text fontSize="xs" color="var(--panel-text-muted)">حجم</Text><Text dir="auto" mt={1}>{planVolume(plan.version.data_limit)}</Text></Box><Box><Text fontSize="xs" color="var(--panel-text-muted)">مدت</Text><Text mt={1}>{plan.version.duration_days.toLocaleString("fa-IR")} روز</Text></Box><Box><Text fontSize="xs" color="var(--panel-text-muted)">دستگاه</Text><Text mt={1}>{plan.version.concurrent_user_limit === null ? "نامحدود" : plan.version.concurrent_user_limit.toLocaleString("fa-IR")}</Text></Box></SimpleGrid>
                         <Text fontWeight="700" mb={3}>{(plan.is_trial ? 0 : plan.effective_price_toman).toLocaleString("fa-IR")} <Text as="span" fontWeight="400" fontSize="xs" color="var(--panel-text-muted)">تومان</Text></Text>{renderActions(plan)}
                       </Box>)}
                     </SimpleGrid>
@@ -333,10 +324,8 @@ export const Plans: FC = () => {
                 </>}
               </Surface>
             </Stack>
-          </TabPanel>
-          {account.data?.role === "OWNER" && <TabPanel p={0} id="access-groups"><AccessGroupManager /></TabPanel>}
-        </TabPanels>
-      </Tabs>
+          {isOwner && <Box id="access-groups" scrollMarginTop="80px" minW={0}><AccessGroupManager /></Box>}
+      </Stack>
 
       <Modal isOpen={categoryModal.isOpen} onClose={categoryModal.onClose} size="xl" scrollBehavior="inside" closeOnOverlayClick={!createCategory.isLoading && !updateCategory.isLoading && !archiveCategory.isLoading}>
         <ModalOverlay /><ModalContent mx={3} my={3} maxH="calc(100dvh - 24px)"><ModalHeader ps={14}>دسته‌بندی پلن‌ها</ModalHeader><ModalCloseButton />
@@ -360,7 +349,7 @@ export const Plans: FC = () => {
       </Modal>
       <Modal isOpen={quickCreate.isOpen} onClose={quickCreate.onClose} size="md" scrollBehavior="inside" closeOnOverlayClick={!createUser.isLoading} closeOnEsc={!createUser.isLoading}>{creationPlan && renderQuickCreate(creationPlan)}</Modal>
       <Modal isOpen={Boolean(detailsPlan)} onClose={() => setDetailsPlan(null)} size="md" scrollBehavior="inside"><ModalOverlay /><ModalContent mx={3} my={3} maxH="calc(100dvh - 24px)"><ModalHeader ps={14}>جزئیات پلن</ModalHeader><ModalCloseButton /><ModalBody>{detailsPlan && <Stack spacing={4}><Text fontSize="lg" fontWeight="700">{detailsPlan.name}</Text><Text fontSize="sm" whiteSpace="pre-wrap">{detailsPlan.description || "توضیحی ثبت نشده است."}</Text><SimpleGrid columns={2} gap={4}>{[
-        ["دسته‌بندی", detailsPlan.category_name || "بدون دسته"], ["نسخه", `v${detailsPlan.version_number.toLocaleString("fa-IR")}`], ["حجم", formatBytes(detailsPlan.version.data_limit)], ["مدت", `${detailsPlan.version.duration_days.toLocaleString("fa-IR")} روز`], ["دستگاه", detailsPlan.version.concurrent_user_limit === null ? "نامحدود" : detailsPlan.version.concurrent_user_limit.toLocaleString("fa-IR")], ["ریست حجم", resetLabels[detailsPlan.version.reset_strategy]], ["قیمت", `${(detailsPlan.is_trial ? 0 : detailsPlan.effective_price_toman).toLocaleString("fa-IR")} تومان`], ["نوع پلن", detailsPlan.is_trial ? "تست رایگان" : "اشتراک"],
+        ["دسته‌بندی", detailsPlan.category_name || "بدون دسته"], ["نسخه", `v${detailsPlan.version_number.toLocaleString("fa-IR")}`], ["حجم", planVolume(detailsPlan.version.data_limit)], ["مدت", `${detailsPlan.version.duration_days.toLocaleString("fa-IR")} روز`], ["دستگاه", detailsPlan.version.concurrent_user_limit === null ? "نامحدود" : detailsPlan.version.concurrent_user_limit.toLocaleString("fa-IR")], ["ریست حجم", resetLabels[detailsPlan.version.reset_strategy]], ["قیمت", `${(detailsPlan.is_trial ? 0 : detailsPlan.effective_price_toman).toLocaleString("fa-IR")} تومان`], ["نوع پلن", detailsPlan.is_trial ? "تست رایگان" : "اشتراک"],
       ].map(([label, value]) => <Box key={String(label)} minW={0}><Text fontSize="xs" color="var(--panel-text-muted)">{label}</Text><Text fontSize="sm" mt={1} overflowWrap="anywhere">{value}</Text></Box>)}</SimpleGrid></Stack>}</ModalBody><ModalFooter><Button variant="outline" onClick={() => setDetailsPlan(null)}>بستن</Button></ModalFooter></ModalContent></Modal>
 
       <Modal isOpen={modal.isOpen} onClose={modal.onClose} size="2xl" scrollBehavior="inside" closeOnOverlayClick={!save.isLoading} closeOnEsc={!save.isLoading}>

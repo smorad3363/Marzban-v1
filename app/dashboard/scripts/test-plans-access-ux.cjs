@@ -111,6 +111,7 @@ async function mount(Component, account) {
   g.unmount(); groups.client.clear(); requests.length = 0;
 
   const plans = await mount(Plans, { role: 'OWNER', account_status: 'ACTIVE', can_manage_plans: true }); const p = plans.renderer;
+  assert.equal(p.root.findAllByType("group-workspace").length, 1, "Owner sees both lists without switching tabs");
   assert.equal(p.root.findAllByType('input').some(n => n.props.placeholder === 'username'), false, 'Quick user fields must not be repeated on the plan list');
   await act(async () => { click(p, 'ساخت کاربر'); await flush(); });
   await act(async () => { p.root.findAllByType('input').find(n => n.props.placeholder === 'username').props.onChange({ target: { value: 'customer_one' } }); p.root.findAllByType('select').find(n => n.children.some(child => typeof child !== 'string' && child.type === 'option' && text(child) === 'انتخاب دسترسی شبکه')).props.onChange({ target: { value: '1' } }); });

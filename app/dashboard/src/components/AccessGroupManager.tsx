@@ -1,7 +1,7 @@
 import {
   Alert, AlertIcon, Badge, Box, Button, Checkbox, FormControl, Flex,
   Modal, ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader, ModalOverlay,
-  FormHelperText, FormLabel, HStack, Input, SimpleGrid, Skeleton, Stack,
+  FormHelperText, FormLabel, HStack, Input, SimpleGrid, Skeleton, Stack, Table, Thead, Tbody, Tr, Th, Td,
   Text, Textarea, useToast,
 } from "@chakra-ui/react";
 import { FormEvent, useEffect, useRef, useState } from "react";
@@ -201,14 +201,28 @@ export const AccessGroupManager = () => {
 
   return <Stack spacing={4}>
     <Flex justify="space-between" align="center" gap={3} flexWrap="wrap">
-      <Box minW={0}><Text as="h2" fontSize="lg" fontWeight="700">گروه‌های دسترسی</Text><Text mt={1} color="var(--panel-text-muted)" fontSize="xs">هر گروه، مسیرهای اتصال و ادمین‌های مجاز به استفاده از آن را مشخص می‌کند.</Text></Box>
+      <Box minW={0}><Text as="h2" fontSize="lg" fontWeight="700">گروه‌های دسترسی</Text></Box>
       <Button colorScheme="primary" onClick={openCreate}>گروه دسترسی جدید</Button>
     </Flex>
     {loadError}
     <Surface p={{ base: 3, md: 4 }}>
       <Input type="search" aria-label="جستجوی گروه دسترسی" placeholder="جستجوی نام گروه یا اینباند…" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} mb={4} />
       {groups.isLoading ? <Stack spacing={3}><Skeleton h="76px" /><Skeleton h="76px" /><Skeleton h="76px" /></Stack> : !groups.isError && <>
-        <Stack spacing={3}>
+        {!!currentPage.items.length && <Box display={{ base: "none", md: "block" }} overflowX="auto">
+          <Table size="sm" aria-label="جدول گروه‌های دسترسی" sx={{ th: { whiteSpace: "nowrap", fontSize: "12px" }, td: { py: 3, fontSize: "sm" } }}>
+            <Thead><Tr><Th textAlign="start">گروه</Th><Th textAlign="start">دسترسی ادمین‌ها</Th><Th textAlign="start">اینباند</Th><Th textAlign="start">هاست</Th><Th textAlign="start">نود</Th><Th textAlign="start">کاربر فعال</Th><Th textAlign="end">عملیات</Th></Tr></Thead>
+            <Tbody>{currentPage.items.map(group => <Tr key={group.id} _hover={{ bg: "var(--panel-row-hover)" }}>
+              <Td maxW="240px"><Text fontWeight="600" noOfLines={2} title={group.name}>{group.name}</Text>{group.description && <Text color="var(--panel-text-muted)" fontSize="xs" noOfLines={1} title={group.description}>{group.description}</Text>}</Td>
+              <Td whiteSpace="nowrap">{accessGroupPermissionLabel(group)}</Td>
+              <Td>{group.inbounds.length.toLocaleString("fa-IR")}</Td>
+              <Td>{Object.values(group.hosts).reduce((sum, ids) => sum + ids.length, 0).toLocaleString("fa-IR")}</Td>
+              <Td whiteSpace="nowrap">{group.node_ids.length ? group.node_ids.length.toLocaleString("fa-IR") : "همه"}</Td>
+              <Td>{group.active_user_count.toLocaleString("fa-IR")}</Td>
+              <Td><HStack spacing={1} justify="flex-end"><Button size="sm" variant="outline" onClick={() => edit(group)}>ویرایش</Button><Button size="sm" colorScheme="red" variant="ghost" isDisabled={group.active_user_count > 0} title={group.active_user_count > 0 ? "گروه دارای کاربر فعال است" : undefined} isLoading={archive.isLoading} onClick={() => { if (window.confirm(`گروه دسترسی «${group.name}» بایگانی شود؟`)) archive.mutate(group); }}>بایگانی</Button></HStack></Td>
+            </Tr>)}</Tbody>
+          </Table>
+        </Box>}
+        <Stack spacing={2} display={{ base: "flex", md: "none" }}>
           {currentPage.items.map(group => <Box key={group.id} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="14px" p={{ base: 3, md: 4 }}>
             <Flex justify="space-between" align="start" gap={3} flexWrap="wrap">
               <Box flex="1" minW={0}><Text as="h3" fontWeight="700" overflowWrap="anywhere">{group.name}</Text>
