@@ -513,8 +513,8 @@ export const RadioGroup = forwardRef<any, RadioGroupProps>(
           ref={ref}
           gap={2}
           alignItems="flex-start"
-          columns={1}
-          spacing={1}
+          columns={{ base: 1, sm: 2 }}
+          spacing={2}
         >
           {list.map((value, index) => {
             return (

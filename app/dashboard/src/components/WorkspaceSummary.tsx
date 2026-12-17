@@ -33,9 +33,9 @@ export function WorkspaceSummary() {
   ];
   return <Box as="section" aria-label="خلاصه کاربران" className="workspace-summary">
     <SimpleGrid columns={{ base: 2, sm: 3, lg: 5 }} gap={0}>
-      {items.map(item => <Tooltip key={item.label} label={item.hint} isDisabled={!item.hint} hasArrow><Box as={item.onClick ? "button" : "div"} onClick={item.onClick} aria-pressed={item.onClick ? Boolean(item.active) : undefined} className="workspace-stat" textAlign="start" bg={item.active ? "var(--panel-accent-soft)" : undefined}>
+      {items.map(item => <Tooltip key={item.label} label={item.hint} isDisabled={!item.hint} hasArrow><Box as={item.onClick ? "button" : "div"} onClick={item.onClick} aria-pressed={item.onClick ? Boolean(item.active) : undefined} className="workspace-stat" gridColumn={{ base: item === items[4] ? "1 / -1" : "auto", sm: item === items[4] ? "span 2" : "auto", lg: "auto" }} display={{ base: item === items[4] ? "flex" : "block", sm: "block" }} alignItems="center" justifyContent="space-between" gap={2} textAlign="start" bg={item.active ? "var(--panel-accent-soft)" : undefined}>
         <Text fontSize="xs" color="var(--panel-text-muted)">{item.label}</Text>
-        <Skeleton isLoaded={!query.isLoading} mt={1} minH="28px"><Text dir="auto" fontSize="xl" fontWeight="700" sx={{ fontVariantNumeric: "tabular-nums" }}>{item.value}</Text></Skeleton>
+        <Skeleton isLoaded={!query.isLoading} mt={{ base: item === items[4] ? 0 : 1, sm: 1 }} minH="28px"><Text dir="auto" fontSize="xl" fontWeight="700" sx={{ fontVariantNumeric: "tabular-nums" }}>{item.value}</Text></Skeleton>
       </Box></Tooltip>)}
     </SimpleGrid>
     {(query.isError || (!isOwner && account.isError)) && <HStack p={2} justify="space-between"><Text fontSize="xs" color="var(--panel-danger)">آمار تازه نشد؛ مقادیر قبلی ممکن است قدیمی باشند.</Text><Button size="xs" onClick={() => { query.refetch(); if (!isOwner) account.refetch(); }}>تلاش مجدد</Button></HStack>}

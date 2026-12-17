@@ -1,11 +1,9 @@
 import {
   Alert,
   AlertIcon,
-  Badge,
   Box,
   Button,
   Collapse,
-  Divider,
   Flex,
   FormControl,
   FormErrorMessage,
@@ -98,10 +96,10 @@ const SectionHeader: FC<{ title: string; description: string }> = ({
 }) => (
   <Box minW={0}>
     <Text
-      color="var(--panel-accent)"
-      fontSize="xs"
-      fontWeight="700"
-      letterSpacing="0.06em"
+      color="var(--panel-text)"
+      fontSize="sm"
+      fontWeight="600"
+      letterSpacing="normal"
       lineHeight="1.8"
     >
       {title}
@@ -690,8 +688,8 @@ export const UserDialog: FC<UserDialogProps> = () => {
   };
 
   return (
-    <Modal isOpen={isOpen && customCreateAllowed} onClose={onClose} size="6xl" scrollBehavior="inside">
-      <ModalOverlay bg="rgba(0, 0, 0, .78)" backdropFilter="blur(8px)" />
+    <Modal isOpen={isOpen && customCreateAllowed} onClose={onClose} size="6xl" scrollBehavior="inside" isCentered>
+      <ModalOverlay bg="var(--panel-overlay)" />
       <FormProvider {...form}>
         <ModalContent
           mx="3"
@@ -700,10 +698,10 @@ export const UserDialog: FC<UserDialogProps> = () => {
           overflow="hidden"
           dir={i18n.dir()}
           w="calc(100vw - 24px)"
-          maxW="1180px"
-          borderRadius={{ base: "12px", md: "18px" }}
-          borderTopWidth="2px"
-          borderTopColor="var(--panel-accent)"
+          maxW={restrictedCreate ? "48rem" : "60rem"}
+          borderRadius="var(--radius-panel)"
+          borderWidth="1px"
+          borderColor="var(--panel-border)"
           boxShadow="elevated"
           bg="var(--panel-surface)"
           sx={{
@@ -716,7 +714,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
           <form onSubmit={form.handleSubmit(submit, () => { if (!creationDurationValid) notifyRequiredDuration(); })} style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, maxWidth: "100%", overflow: "hidden" }}>
             <ModalHeader
               px={{ base: 4, md: 6 }}
-              py={{ base: 4, md: 5 }}
+              py={{ base: 3, md: 3 }}
               ps={{ base: 12, md: 14 }}
               pe={{ base: 4, md: 6 }}
               lineHeight="1.7"
@@ -739,9 +737,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                         ? t("userDialog.editUserTitle")
                         : t("createNewUser")}
                     </Text>
-                    <Badge variant="outline" color="var(--panel-accent)" borderColor="var(--panel-accent-border)" bg="var(--panel-accent-soft)" borderRadius="full" px={2.5} textTransform="none">
-                      {isEditing ? t("edit") : t("createUser")}
-                    </Badge>
+
                   </HStack>
                   <Text mt={1} color="var(--panel-text-muted)" fontSize="sm" fontWeight="400" lineHeight="1.8">
                     {isEditing ? t("userDialog.editSubtitle") : t("userDialog.createSubtitle")}
@@ -753,26 +749,25 @@ export const UserDialog: FC<UserDialogProps> = () => {
             <ModalBody overflowY="auto" overflowX="hidden" px={{ base: 3, sm: 4, md: 6 }} py={{ base: 4, md: 5 }}>
               <Grid
                 templateColumns={{
-                  base: "repeat(1, 1fr)",
-                  xl: "minmax(0, 1.18fr) minmax(340px, .82fr)",
+                  base: "minmax(0, 1fr)",
+                  md: "repeat(2, minmax(0, 1fr))",
                 }}
-                gap={{ base: 4, md: 5 }}
+                gap={{ base: 3, md: 4 }}
                 alignItems="start"
               >
-                <GridItem minW={0} p={{ base: 4, md: 5 }} bg="var(--panel-nested)" borderWidth="1px" borderColor="var(--panel-border)" borderRadius="14px" boxShadow="0 10px 28px rgba(0,0,0,.16)">
-                  <VStack justifyContent="space-between" align="stretch" w="full" spacing={5}>
+                <GridItem minW={0}>
+                  <VStack align="stretch" w="full" spacing={2}>
                     <SectionHeader
                       title={t("userDialog.identitySection")}
                       description={t("userDialog.identitySectionHelp")}
                     />
-                    <Divider borderColor="var(--panel-border)" />
                     <Flex
                       flexDirection="column"
                       gridAutoRows="min-content"
                       w="full"
                     >
-                      <Stack direction={{ base: "column", md: "row" }} align="start" w="full" gap={4}>
-                        <FormControl mb={3} flex="1" minW={0}>
+                      <Flex align="start" wrap="wrap" w="full" gap={3}>
+                        <FormControl mb={2} flex="1 1 11rem" minW={0}>
                           <FormLabel>
                             <Flex gap={2} alignItems={"center"}>
                               {t("username")}
@@ -811,7 +806,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                           )}
                         </FormControl>
                         {!restrictedCreate && (
-                        <FormControl flex={{ base: "1", md: "0 0 210px" }} w={{ base: "full", md: "auto" }}>
+                        <FormControl flex="0 1 8rem" w="auto" maxW="full">
                           <FormLabel whiteSpace="normal" lineHeight="1.7">
                             {isEditing ? t("usersTable.status") : t("userDialog.onHold")}
                           </FormLabel>
@@ -830,12 +825,12 @@ export const UserDialog: FC<UserDialogProps> = () => {
                               return (
                                 <HStack
                                   minH="44px"
-                                  px={3}
-                                  justify="space-between"
-                                  borderWidth="1px"
-                                  borderColor="gray.600"
-                                  borderRadius="8px"
-                                  bg="whiteAlpha.50"
+                                  px={0}
+                                  justify="flex-start"
+                                  spacing={2}
+                                  borderWidth="0"
+                                  borderRadius="var(--radius-control)"
+                                  bg="transparent"
                                 >
                                   <Text fontSize="sm" color="var(--panel-text-body)" noOfLines={1}>{statusLabel}</Text>
                                   <Switch
@@ -857,7 +852,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                           />
                         </FormControl>
                         )}
-                      </Stack>
+                      </Flex>
                       {userData.is_sudo && (
                         <FormControl mb="10px">
                           <FormLabel>{t("userDialog.ownerAdmin")}</FormLabel>
@@ -914,7 +909,12 @@ export const UserDialog: FC<UserDialogProps> = () => {
                           <FormErrorMessage>{form.formState.errors.access_group_id?.message}</FormErrorMessage>
                         </FormControl>
                       )}
-                      <Divider my={2} borderColor="var(--panel-border)" />
+                    </Flex>
+                  </VStack>
+                </GridItem>
+                <GridItem minW={0} borderBlockStartWidth={{ base: "1px", md: 0 }} borderInlineStartWidth={{ base: 0, md: "1px" }} borderStyle="solid" borderColor="var(--panel-divider)" pt={{ base: 3, md: 0 }} ps={{ base: 0, md: 4 }}>
+                  <VStack align="stretch" spacing={2}>
+                    <Flex flexDirection="column" w="full" gap={1}>
                       <SectionHeader
                         title={t("userDialog.limitsSection")}
                         description={t("userDialog.limitsSectionHelp")}
@@ -925,7 +925,8 @@ export const UserDialog: FC<UserDialogProps> = () => {
                           <Text fontSize="sm">حجم، تاریخ پایان و محدودیت دستگاه فقط با تمدید از پلن تغییر می‌کنند.</Text>
                         </Alert>
                       )}
-                      <FormControl mb={"10px"}>
+                      <Grid templateColumns="repeat(2, minmax(0, 1fr))" gap={3} alignItems="start">
+                      <FormControl mb={2} maxW="13rem">
                         <FormLabel>{t("userDialog.dataLimit")}</FormLabel>
                         <Controller
                           control={form.control}
@@ -1004,6 +1005,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                           </FormHelperText>
                         </FormControl>
                       )}
+                      </Grid>
                       {!restrictedCreate && !modeAllowed && (
                         <Alert status="warning" borderRadius="10px" mb={3} alignItems="start">
                           <AlertIcon mt={0.5} />
@@ -1197,7 +1199,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                       >
                         <FormLabel>{t("userDialog.note")}</FormLabel>
                         <Textarea
-                          minH="104px"
+                          minH="72px"
                           resize="vertical"
                           bg="whiteAlpha.50"
                           borderColor="gray.600"
@@ -1220,13 +1222,12 @@ export const UserDialog: FC<UserDialogProps> = () => {
                     )}
                   </VStack>
                 </GridItem>
-                {!restrictedCreate && <GridItem minW={0} p={{ base: 4, md: 5 }} bg="var(--panel-nested)" borderWidth="1px" borderColor="var(--panel-border)" borderRadius="14px" boxShadow="0 10px 28px rgba(0,0,0,.16)">
-                  <Stack spacing={4} minW={0}>
+                {!restrictedCreate && <GridItem minW={0} colSpan={{ base: 1, md: 2 }} borderBlockStart="1px solid" borderColor="var(--panel-divider)" pt={3}>
+                  <Stack spacing={2} minW={0}>
                     <SectionHeader
                       title={t("userDialog.protocols")}
                       description={t("userDialog.protocolsSectionHelp")}
                     />
-                    <Divider borderColor="var(--panel-border)" />
                     <FormControl
                       isInvalid={
                         !!form.formState.errors.selected_proxies?.message
@@ -1273,7 +1274,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                   </Stack>
                 </GridItem>}
                 {isEditing && editingUser?.used_traffic !== null && usageVisible && (
-                  <GridItem pt={2} colSpan={{ base: 1, xl: 2 }} minW={0}>
+                  <GridItem pt={2} colSpan={{ base: 1, md: 2 }} minW={0}>
                     <VStack gap={4}>
                       <UsageFilter
                         defaultValue={usageFilter}
@@ -1316,6 +1317,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                 direction={{ base: "column", md: "row" }}
               >
                 <HStack
+                  display={isEditing ? "flex" : "none"}
                   justifyContent="flex-start"
                   w={{
                     base: "full",
@@ -1360,9 +1362,10 @@ export const UserDialog: FC<UserDialogProps> = () => {
                   )}
                 </HStack>
                 <Stack
-                  direction={{ base: "column-reverse", sm: "row" }}
-                  w="full"
-                  maxW={{ md: "420px", base: "full" }}
+                  direction="row"
+                  w="auto"
+                  maxW="full"
+                  alignSelf={{ base: "flex-end", md: "auto" }}
                   spacing={2}
                   justify="end"
                 >
@@ -1372,7 +1375,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                     minH="44px"
                     onClick={onClose}
                     isDisabled={disabled}
-                    w={{ base: "full", sm: "auto" }}
+                    w="auto"
                   >
                     {t("cancel")}
                   </Button>
@@ -1383,7 +1386,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                     colorScheme="primary"
                     isLoading={loading}
                     isDisabled={disabled || (restrictedCreate ? Number(dataLimit) <= 0 : (lacksCapacity || !modeAllowed))}
-                    w={{ base: "full", sm: "auto" }}
+                    w="auto"
                   >
                     {isEditing ? t("userDialog.editUser") : t("createUser")}
                   </Button>
