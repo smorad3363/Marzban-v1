@@ -43,3 +43,15 @@ for (const unwanted of ['MANAGEMENT CONSOLE', 'دسترسی به بخش‌های
 }
 assert.ok(loginPage.includes('setError(loginErrorMessage(err))'));
 console.log('Login credential error and presentation regression checks passed');
+
+
+const cf = localizedApiError({ response: { status: 521, _data: "<html>upstream private body</html>", headers: { get: name => name === "cf-ray" ? "test-ray-FRA" : null } } });
+assert.ok(cf.includes("Cloudflare") && cf.includes("سرور اصلی"));
+assert.ok(cf.includes("test-ray-FRA"));
+assert.equal((cf.match(/521/g) || []).length, 1);
+assert.ok(!cf.includes("upstream private body"));
+const gateway = localizedApiError({ response: { status: 504, _data: "<html>timeout</html>" } });
+assert.ok(gateway.includes("نتیجه عملیات"));
+const network = localizedApiError({ name: "FetchError" });
+assert.ok(network.includes("ارتباط با پنل"));
+console.log("Transport and Cloudflare diagnostic regression checks passed");
