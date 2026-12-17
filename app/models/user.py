@@ -331,6 +331,7 @@ class UserUsageResetResponse(BaseModel):
 
 
 class UserResponse(User):
+    owner_billing_mode: Optional[str] = None
     access_group_id: Optional[int] = None
     id: int
     form_duration_days: Optional[int] = None
@@ -394,6 +395,7 @@ class UserResponse(User):
 
 
 class SubscriptionUserResponse(UserResponse):
+    owner_billing_mode: Optional[str] = Field(None, exclude=True)
     admin: Admin | None = Field(default=None, exclude=True)
     excluded_inbounds: Dict[ProxyTypes, List[str]] | None = Field(None, exclude=True)
     note: str | None = Field(None, exclude=True)

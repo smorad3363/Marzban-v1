@@ -215,7 +215,8 @@ def request_allocated_traffic_refund(
         db.rollback()
         _raise_domain(exc)
     if created and row.status == "APPROVED":
-        bg.add_task(__import__('app.jobs.record_usages', fromlist=['flush_usage_and_restart_cores']).flush_usage_and_restart_cores)
+        from app.jobs.record_usages import flush_usage_and_restart_cores
+        bg.add_task(flush_usage_and_restart_cores)
     AuditLogService.log(
         db,
         actor,
@@ -247,7 +248,16 @@ def list_allocated_traffic_refunds(
         query = query.filter(AllocatedTrafficRefundRequest.status == status.upper())
     if before_id is not None:
         query = query.filter(AllocatedTrafficRefundRequest.id < before_id)
-    return query.order_by(AllocatedTrafficRefundRequest.id.desc()).limit(limit).all()
+    rows = query.order_by(AllocatedTrafficRefundRequest.id.desc()).limit(limit).all()
+    result = []
+    for row in rows:
+        response = AllocatedTrafficRefundResponse.model_validate(row)
+        if row.status == "PENDING":
+            account = db.get(Admin, row.account_admin_id)
+            if account is not None:
+                response.reviewer_admin_id = account.parent_admin_id or admin_hierarchy.owner_id(db)
+        result.append(response)
+    return result
 
 
 def _refund_decision_endpoint(
@@ -273,7 +283,8 @@ def _refund_decision_endpoint(
         db.rollback()
         _raise_domain(exc)
     if created and decision == "APPROVED":
-        bg.add_task(__import__('app.jobs.record_usages', fromlist=['flush_usage_and_restart_cores']).flush_usage_and_restart_cores)
+        from app.jobs.record_usages import flush_usage_and_restart_cores
+        bg.add_task(flush_usage_and_restart_cores)
     AuditLogService.log(
         db,
         actor,
@@ -2170,7 +2181,8 @@ def decide_user_deletion(request_id: int, values: DeletionDecision, request: Req
         _raise_domain(exc)
     if deleted is not None:
         bg.add_task(xray.operations.remove_user, dbuser=deleted)
-        bg.add_task(__import__('app.jobs.record_usages', fromlist=['flush_usage_and_restart_cores']).flush_usage_and_restart_cores)
+        from app.jobs.record_usages import flush_usage_and_restart_cores
+        bg.add_task(flush_usage_and_restart_cores)
     return row
 
 

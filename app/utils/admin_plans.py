@@ -649,6 +649,9 @@ def scoped_user_response(
         user,
         context={"host_scope": subscription_host_scope(db, user)},
     )
+    if actor is not None and user.admin_id is not None:
+        settings = db.get(MarzhelpAdminSettings, user.admin_id)
+        response.owner_billing_mode = settings.billing_mode if settings else None
     return _redact_usage(response, usage_is_visible(db, actor))
 
 
@@ -657,13 +660,15 @@ def scoped_user_responses(
 ) -> list[UserResponse]:
     scopes = subscription_host_scopes(db, users)
     visible = usage_is_visible(db, actor)
-    return [
-        _redact_usage(
-            UserResponse.model_validate(user, context={"host_scope": scopes[user.id]}),
-            visible,
-        )
-        for user in users
-    ]
+    modes = dict(db.query(MarzhelpAdminSettings.admin_id, MarzhelpAdminSettings.billing_mode).filter(
+        MarzhelpAdminSettings.admin_id.in_({u.admin_id for u in users if u.admin_id is not None})
+    ).all()) if actor is not None and users else {}
+    responses = []
+    for user in users:
+        response = UserResponse.model_validate(user, context={"host_scope": scopes[user.id]})
+        response.owner_billing_mode = modes.get(user.admin_id)
+        responses.append(_redact_usage(response, visible))
+    return responses
 
 
 def _assignment_replay(

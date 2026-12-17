@@ -13,7 +13,10 @@ import {
 } from "@chakra-ui/react";
 import { TrashIcon } from "@heroicons/react/24/outline";
 import { useDashboard } from "contexts/DashboardContext";
-import { FC, useState } from "react";
+import { FC, useRef, useState } from "react";
+import { fetch } from "service/http";
+import { localizedApiError } from "utils/apiError";
+import { useQueryClient } from "react-query";
 import { Trans, useTranslation } from "react-i18next";
 import { Icon } from "./Icon";
 
@@ -33,6 +36,10 @@ export const DeleteUserModal: FC<DeleteUserModalProps> = () => {
   const { deletingUser: user, onDeletingUser, deleteUser } = useDashboard();
   const { t } = useTranslation();
   const toast = useToast();
+  const client = useQueryClient();
+  const request = useRef<{ username: string; key: string } | null>(null);
+  const canVolumeRefund = user?.owner_billing_mode === 'ALLOCATED_TRAFFIC' && !!user.data_limit;
+  const canMoneyRefund = user?.owner_billing_mode === 'ALLOCATED_TRAFFIC' || user?.owner_billing_mode === 'USER_CREDIT';
   const onClose = () => {
     onDeletingUser(null);
   };
@@ -51,8 +58,32 @@ export const DeleteUserModal: FC<DeleteUserModalProps> = () => {
           });
         })
         .then(onClose)
+        .catch((error) => toast({ title: 'حذف انجام نشد', description: localizedApiError(error), status: 'error' }))
         .finally(setLoading.bind(null, false));
     }
+  };
+  const refund = async (volume: boolean) => {
+    if (!user || loading) return;
+    setLoading(true);
+    try {
+      if (volume) {
+        if (request.current?.username !== user.username) request.current = {username: user.username, key: crypto.randomUUID()};
+        const key = request.current.key;
+        const result = await fetch<{status: string; approved_refund_amount?: number}>(`/users/${encodeURIComponent(user.username)}/allocated-traffic-refunds`, {method: "POST", body: {request_reason: "درخواست بازگشت حجم با حذف کاربر", correlation_id: key, idempotency_key: key}});
+        toast({title: result.status === "APPROVED" ? "حجم باقی‌مانده بازگشت داده شد" : "درخواست بررسی بازگشت حجم ثبت شد", status: "success"});
+      } else {
+        const result = await fetch<{status?: string; refund_toman?: number}>(`/user/${encodeURIComponent(user.username)}?request_refund=true`, {method: "DELETE"});
+        toast({title: result.status === "PENDING" ? "درخواست بازگشت وجه ثبت شد" : "حذف انجام شد", status: "success"});
+      }
+      request.current = null;
+      useDashboard.getState().refetchUsers();
+      client.invalidateQueries("account-summary");
+      client.invalidateQueries("admin-requests-alerts");
+      client.invalidateQueries("allocated-refunds");
+      onClose();
+    } catch (error) {
+      toast({title: "درخواست انجام نشد", description: localizedApiError(error), status: "error"});
+    } finally { setLoading(false); }
   };
   return (
     <Modal isCentered isOpen={!!user} onClose={onClose} size="sm">
@@ -80,6 +111,9 @@ export const DeleteUserModal: FC<DeleteUserModalProps> = () => {
               </Trans>
             </Text>
           )}
+          <Text mt={3} fontSize="sm">حذف مستقیم سرویس مصرف‌شده، اعتبار آن را برنمی‌گرداند.</Text>
+          {canVolumeRefund && <Button mt={3} w="full" variant="outline" colorScheme="orange" isDisabled={loading} onClick={() => refund(true)}>درخواست حذف و بازگشت حجم باقی‌مانده</Button>}
+          {canMoneyRefund && <Button mt={2} w="full" variant="outline" isDisabled={loading} onClick={() => refund(false)}>درخواست بررسی بازگشت وجه</Button>}
         </ModalBody>
         <ModalFooter display="flex">
           <Button size="sm" onClick={onClose} me={3} w="full" variant="outline" isDisabled={loading}>

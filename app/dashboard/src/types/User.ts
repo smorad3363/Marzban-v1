@@ -59,6 +59,7 @@ export type UserPlanMeta = {
 };
 
 export type User = {
+  owner_billing_mode?: string | null;
   form_duration_days?: number | null;
   duration_multiplier_basis_points?: number;
   id: number;
