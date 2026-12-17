@@ -264,9 +264,6 @@ export const DashboardOverview: FC<{ embedded?: boolean }> = ({ embedded = false
         </HStack>
       } />}
 
-      {!isOwner && accountData && accountData.account_status !== "ACTIVE" && (
-        <Alert status="warning" borderRadius="12px"><AlertIcon />حساب شما در وضعیت {accountData.account_status === "SUSPENDED" ? "فریز" : "غیرفعال"} است؛ عملیات ساخت کاربر در دسترس نیست.</Alert>
-      )}
 
       {!embedded && <SimpleGrid columns={{ base: 2, xl: 5 }} gap={3}>
         <MetricCard label={isOwner ? "کل کاربران" : "کاربران من"} value={fa(data.total_users)} hint={isOwner ? "کل کاربران قابل مشاهده" : "در محدوده مجاز حساب شما"} icon={<UsersMetricIcon />} />

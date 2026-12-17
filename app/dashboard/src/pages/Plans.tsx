@@ -55,6 +55,7 @@ import { fetch } from "service/http";
 import { AccessGroup, AccountSummary, PlanCategory, UserPlan } from "types/Admin";
 import { formatBytes } from "utils/formatByte";
 import { localizedApiError } from "utils/apiError";
+import { CreationErrorDetails } from "components/RestrictionFollowup";
 
 const GIB = 1024 ** 3;
 
@@ -215,7 +216,7 @@ export const Plans: FC = () => {
     }),
     {
       onSuccess: (_, values) => { setUsernames((current) => ({ ...current, [values.plan.id]: "" })); setAccessGroupIds((current) => ({ ...current, [values.plan.id]: "" })); queryClient.invalidateQueries("users"); queryClient.invalidateQueries("account-summary"); toast({ title: "کاربر از پلن ساخته شد", status: "success", duration: 3000 }); },
-      onError: (error) => { toast({ title: "ساخت کاربر انجام نشد", description: errorText(error), status: "error", duration: 5000 }); },
+      onError: (error) => { toast({ title: "ساخت کاربر انجام نشد", description: <CreationErrorDetails error={error}/>, status: "error", duration: null, isClosable: true }); },
     }
   );
 
@@ -271,7 +272,7 @@ export const Plans: FC = () => {
       <ModalHeader ps={14}>ساخت کاربر از پلن</ModalHeader><ModalCloseButton isDisabled={createUser.isLoading} />
       <ModalBody><Stack spacing={4}>
         <Box p={3} bg="var(--panel-nested)" borderRadius="12px"><Text fontWeight="700">{plan.name}</Text><Text mt={1} fontSize="sm" color="var(--panel-text-muted)">{formatBytes(plan.version.data_limit)} · {plan.version.duration_days.toLocaleString("fa-IR")} روز · {(plan.is_trial ? 0 : plan.effective_price_toman).toLocaleString("fa-IR")} تومان</Text></Box>
-        {createUser.isError && <Alert status="error" role="alert"><AlertIcon />{errorText(createUser.error)}</Alert>}
+        {createUser.isError && <Alert status="error" role="alert"><AlertIcon /><CreationErrorDetails error={createUser.error}/></Alert>}
         <FormControl isRequired><FormLabel fontSize="sm">گروه دسترسی</FormLabel><Select minH="44px" value={accessGroupIds[plan.id] || ""} isDisabled={accessGroups.isLoading || accessGroups.isError} onChange={(event) => setAccessGroupIds((current) => ({ ...current, [plan.id]: event.target.value }))}><option value="">انتخاب دسترسی شبکه</option>{(accessGroups.data || []).map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}</Select><FormHelperText>پلن مشخصات اشتراک را تعیین می‌کند؛ گروه، مسیر اتصال را.</FormHelperText></FormControl>
         {accessGroups.isError && <Alert status="error"><AlertIcon />گروه‌های دسترسی دریافت نشدند.<Button variant="ghost" size="sm" onClick={() => accessGroups.refetch()}>تلاش دوباره</Button></Alert>}
         {!accessGroups.isLoading && !accessGroups.isError && !accessGroups.data?.length && <Alert status="warning"><AlertIcon /><Box>گروه دسترسی قابل استفاده‌ای وجود ندارد.{isOwner && <Button mt={2} variant="outline" size="sm" onClick={() => { quickCreate.onClose(); changeTab(1); }}>مدیریت گروه‌های دسترسی</Button>}</Box></Alert>}

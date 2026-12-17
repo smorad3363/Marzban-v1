@@ -23,6 +23,11 @@ type ApiErrorDetail = {
 };
 
 const messages: Record<string, string> = {
+  account_read_only: "حساب شما معلق یا غیرفعال است.",
+  admin_account_read_only: "حساب شما معلق یا غیرفعال است.",
+  financial_account_frozen: "حساب شما به دلیل بدهی تعلیق شده است.",
+  followup_unavailable: "در حال حاضر امکان ارسال درخواست پیگیری نیست.",
+  followup_cooldown: "درخواست قبلی ثبت شده است؛ لطفاً بعداً دوباره تلاش کنید.",
   subscription_mode_forbidden: "اجازه ساخت این نوع اشتراک را ندارید.",
   plan_only_direct_edit_forbidden: "این کاربر فقط از طریق پلن قابل تغییر است.",
   backup_mixed_sets: "فقط قطعه‌های یک بکاپ را انتخاب کنید.",
@@ -124,10 +129,9 @@ export const apiErrorInfo = (error: unknown): ApiErrorInfo => {
 
 export const localizedApiError = (error: unknown, fieldOverride?: string): string => {
   const info = apiErrorInfo(error);
-  const parts = [`[${info.code}] ${info.message}`];
+  const parts = [info.message];
   const field = safeIdentifier(fieldOverride) || info.field;
   if (field) parts.push(`فیلد: ${field}`);
-  if (info.status && info.code !== `HTTP_${info.status}`) parts.push(`HTTP ${info.status}`);
   if (info.requestId) parts.push(`کد پیگیری: ${info.requestId}`);
-  return parts.join(" • ");
+  return parts.join("\n");
 };

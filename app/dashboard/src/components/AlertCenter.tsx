@@ -1,7 +1,8 @@
 import { Alert, AlertIcon, Badge, Box, Button, Drawer, DrawerBody, DrawerCloseButton, DrawerContent, DrawerFooter, DrawerHeader, DrawerOverlay, HStack, Icon, Input, Select, Stack, Text, Tooltip, usePrefersReducedMotion, useToast } from "@chakra-ui/react";
 import { BellIcon, CheckCircleIcon, ChevronDownIcon, ChevronUpIcon, FunnelIcon } from "@heroicons/react/24/outline";
 import { AlertAccountActions } from "./AlertAccountActions";
-import { Center, Incident, alertTime, fa, incidentSummary, incidentTitle, priorityIncidents, takeNewCriticalAlerts } from "./alerts/presentation";
+import { RestrictionFollowup } from "./RestrictionFollowup";
+import { Center, Incident, alertTime, fa, incidentSummary, incidentTitle, priorityIncidents, restrictionMessage, takeNewCriticalAlerts } from "./alerts/presentation";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "react-query";
 import { useLocation } from "react-router-dom";
@@ -13,6 +14,8 @@ import { localizedApiError } from "utils/apiError";
 const number = (value: number, unit?: string) => unit === "bytes" ? `${fa(value / 1024 ** 3)} گیگ` : fa(value);
 function Details({item}: {item: Incident}) {
   const d = item.details;
+  if (item.resource === "account") return <Stack spacing={1}><Text fontSize="sm">{incidentSummary(item)}</Text>{d.note && <Text fontSize="sm">توضیح: {d.note}</Text>}{d.suspended_at && <Text fontSize="xs">زمان محدودیت: {alertTime(d.suspended_at)}</Text>}</Stack>;
+  if (item.resource === "restriction_followup") return <Stack spacing={1}><Text fontSize="sm">درخواست بررسی علت تعلیق حساب {item.admin_username}</Text>{d.request_id && <Text fontSize="xs">کد پیگیری: {d.request_id}</Text>}</Stack>;
   if (item.resource === "financial") return <Text fontSize="sm" lineHeight="2">مانده: {fa(d.balance_toman)} تومان · مبنای آخرین شارژ: {fa(d.basis_toman)} تومان · بدهی: {d.debt_percent == null ? "بدون مبنای شارژ" : `${fa(d.debt_percent)}٪`}<br />حد فریز: {fa(d.freeze_percent)}٪ بدهی · حد قطع: {fa(d.cutoff_percent)}٪ بدهی<br />فاصله تا فریز: {fa(d.remaining_to_freeze_toman)} تومان · تا قطع: {fa(d.remaining_to_cutoff_toman)} تومان</Text>;
   if ("limit" in d) return <Text fontSize="sm">استفاده‌شده: {number(d.used,d.unit)} · سقف: {number(d.limit,d.unit)} · باقی‌مانده: {number(d.remaining,d.unit)} · {fa(d.percent)}٪</Text>;
   if ("remaining_days" in d) return <Text fontSize="sm">روز باقی‌مانده: {fa(d.remaining_days)} · پایان: {d.expiry_date}</Text>;
@@ -92,12 +95,13 @@ export function AlertCenter({ children }: { children: (ui: { trigger: ReactNode;
   const markSeen=async(item:Incident)=>{setBusy(item.id);try{await api(`/admin-management/alert-center/${item.id}/seen?revision=${item.revision}`,{method:"POST"});client.invalidateQueries(baseKey);}catch(error){toast({title:localizedApiError(error),status:"error"});}finally{setBusy(null);}};
   const stale=!summary.data?.checked_at || Date.now()-new Date(summary.data.checked_at+"Z").getTime()>300000;
   const inherited = Boolean(summary.data?.inherited_restriction);
+  const restriction = summary.data?.own_restriction || (inherited ? {reason:"INHERITED", state:"suspended", note:undefined} : null);
   const total = (counts?.critical || 0) + (counts?.warning || 0);
   const isOwner = userData.is_sudo || userData.role === "OWNER";
   const attention = inherited || Boolean(counts?.critical);
   const uncertain = summary.isError || (summary.isSuccess && stale);
   const badge = total ? total > 99 ? "۹۹+" : fa(total) : inherited || uncertain ? "!" : null;
-  const triggerLabel = summary.isLoading ? "مرکز هشدارها؛ در حال دریافت" : `${counts ? `${fa(counts.critical)} هشدار حیاتی و ${fa(counts.warning)} هشدار مهم` : "دریافت هشدارها ناموفق است"}${inherited ? "؛ حساب بالادستی محدود شده" : ""}${uncertain ? "؛ اطلاعات ممکن است قدیمی باشد" : ""}`;
+  const triggerLabel = summary.isLoading ? "مرکز هشدارها؛ در حال دریافت" : `${counts ? `${fa(counts.critical)} هشدار حیاتی و ${fa(counts.warning)} هشدار مهم` : "دریافت هشدارها ناموفق است"}${inherited ? "؛ حساب شما محدود شده" : ""}${uncertain ? "؛ اطلاعات ممکن است قدیمی باشد" : ""}`;
   const groups = new Map<string,Incident[]>();
   priorityIncidents(query.data?.items || []).forEach(i=>groups.set(i.admin_username,[...(groups.get(i.admin_username)||[]),i]));
   const preview = priorityIncidents(summary.data?.items || []).filter(i=>!i.resolved_at).slice(0,3);
@@ -107,8 +111,10 @@ export function AlertCenter({ children }: { children: (ui: { trigger: ReactNode;
       {badge && <Badge position="absolute" top="2px" insetEnd="0" minW="18px" px={1} borderRadius="full" fontSize="10px" textAlign="center" bg={attention ? "var(--panel-danger)" : "var(--panel-warning)"} color="var(--panel-bg)">{badge}</Badge>}
     </Button>
   </Tooltip>;
-  const dashboardSummary = getUserIsSuccess && (location.pathname === "/" || location.pathname.startsWith("/users")) && (total > 0 || inherited) && <HStack as="section" aria-label="خلاصه هشدارهای فعال" p={2} mb={3} gap={3} flexWrap="wrap" borderWidth="1px" borderColor="var(--panel-danger-border)" borderRadius="10px" bg="var(--panel-danger-soft)">
-    <Text fontSize="sm" flex="1">{inherited ? "محدودیت حساب بالادستی فعال است." : `${fa(total)} هشدار حساب نیاز به بررسی دارد.`}</Text><Button size="sm" variant="ghost" onClick={()=>setOpen(true)}>بررسی هشدارها</Button>
+  const ownWarning = priorityIncidents(summary.data?.items || []).find(i => !i.resolved_at && i.admin_username === actor && i.resource !== "restriction_followup");
+  const dashboardSummary = getUserIsSuccess && restriction && !isOwner ? <Alert as="section" aria-label="وضعیت حساب" status="warning" borderRadius="10px" mb={3} flexWrap="wrap" alignItems="start"><AlertIcon /><Stack spacing={1} flex="1"><Text fontWeight="600">{restrictionMessage(restriction.reason, restriction.state)}</Text>{restriction.note && <Text fontSize="sm">توضیح: {restriction.note}</Text>}<Text fontSize="sm">برای رفع محدودیت با ادمین تماس بگیرید.</Text></Stack><RestrictionFollowup /><Button size="sm" variant="ghost" onClick={()=>setOpen(true)}>بررسی هشدارها</Button></Alert> :
+    getUserIsSuccess && (location.pathname === "/" || location.pathname.startsWith("/users")) && total > 0 && <HStack as="section" aria-label="خلاصه هشدارهای فعال" p={2} mb={3} gap={3} flexWrap="wrap" borderWidth="1px" borderColor="var(--panel-danger-border)" borderRadius="10px" bg="var(--panel-danger-soft)">
+    <Text fontSize="sm" flex="1">{ownWarning ? incidentSummary(ownWarning) : `${fa(total)} هشدار حساب نیاز به بررسی دارد.`}</Text><Button size="sm" variant="ghost" onClick={()=>setOpen(true)}>بررسی هشدارها</Button>
   </HStack>;
   return <>
     {children({trigger,summary:dashboardSummary})}
@@ -121,7 +127,7 @@ export function AlertCenter({ children }: { children: (ui: { trigger: ReactNode;
           <HStack mt={3} flexWrap="wrap" aria-live="polite"><Badge colorScheme="red">حیاتی: {counts ? fa(counts.critical) : "—"}</Badge><Badge colorScheme="orange">مهم: {counts ? fa(counts.warning) : "—"}</Badge></HStack>
         </DrawerHeader>
         <DrawerBody minH={0} p={{base:4,md:5}} overscrollBehavior="contain">
-          {inherited && <Alert status="error" mb={4} alignItems="start"><AlertIcon /><Text fontSize="sm">محدودیت از حساب بالادستی اعمال شده است؛ برای رفع آن با ادمین بالادستی پیگیری کنید.</Text></Alert>}
+          {inherited && <Alert status="error" mb={4} alignItems="start"><AlertIcon /><Text fontSize="sm">حساب شما محدود شده است؛ برای رفع محدودیت با ادمین تماس بگیرید.</Text></Alert>}
           {summary.isError && <Alert status="error" mb={4} flexWrap="wrap"><AlertIcon /><Text fontSize="sm" flex="1">دریافت هشدارها ناموفق است؛ اطلاعات قبلی ممکن است قدیمی باشد.</Text><Button size="sm" onClick={()=>summary.refetch()}>تلاش مجدد</Button></Alert>}
           {stale && summary.isSuccess && <Alert status="warning" mb={4} alignItems="start"><AlertIcon /><Text fontSize="sm">اطلاعات هشدارها ممکن است قدیمی باشد. جزئیات دریافت را بررسی کنید.</Text></Alert>}
           <HStack mb={4} gap={3}>

@@ -38,7 +38,6 @@ export function WorkspaceSummary() {
         <Skeleton isLoaded={!query.isLoading} mt={1} minH="28px"><Text dir="auto" fontSize="xl" fontWeight="700" sx={{ fontVariantNumeric: "tabular-nums" }}>{item.value}</Text></Skeleton>
       </Box></Tooltip>)}
     </SimpleGrid>
-    {!isOwner && account.data && account.data.account_status !== "ACTIVE" && <Alert status="warning" fontSize="sm"><AlertIcon />حساب شما {account.data.account_status === "SUSPENDED" ? "فریز" : "غیرفعال"} است؛ عملیات حساب محدود شده است.</Alert>}
     {(query.isError || (!isOwner && account.isError)) && <HStack p={2} justify="space-between"><Text fontSize="xs" color="var(--panel-danger)">آمار تازه نشد؛ مقادیر قبلی ممکن است قدیمی باشند.</Text><Button size="xs" onClick={() => { query.refetch(); if (!isOwner) account.refetch(); }}>تلاش مجدد</Button></HStack>}
   </Box>;
 }

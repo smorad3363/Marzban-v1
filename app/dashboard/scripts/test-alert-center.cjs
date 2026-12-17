@@ -63,6 +63,7 @@ Module._load = function (name, parent, ...rest) {
     if (name === 'utils/authStorage') return { getAuthToken: () => 'synthetic-token' };
     if (name === 'utils/apiError') return { localizedApiError: error => error.message };
     if (name === 'react-router-dom') return { useLocation: () => ({ pathname }), Link: ({ children, to, ...props }) => React.createElement('a', { href: to, ...props }, children) };
+    if (name === './RestrictionFollowup') return { RestrictionFollowup: () => React.createElement('button', null, 'پیگیری از ادمین') };
     if (name === './AlertAccountActions') return { AlertAccountActions: () => React.createElement('div', null, 'Account actions') };
     if (name === './alerts/presentation') return load(helperFile);
   }
@@ -174,7 +175,7 @@ const trigger = renderer => renderer.root.findAllByType('button').find(n => n.pr
   await empty.close();
   actor = { username: 'delegated_test', role: 'ADMIN', is_sudo: false }; active = { ...active, inherited_restriction: true };
   const delegated = await mount();
-  assert.ok(trigger(delegated.renderer).props['aria-label'].includes('حساب بالادستی محدود شده'));
+  assert.ok(trigger(delegated.renderer).props['aria-label'].includes('حساب شما محدود شده'));
   await act(async () => { trigger(delegated.renderer).props.onClick(); await flush(); });
   assert.ok(text(delegated.renderer.toJSON()).includes('هشدارهای خودتان و زیرمجموعه‌هایتان'));
   assert.ok(!text(delegated.renderer.toJSON()).includes('مدیریت حساب ادمین'));

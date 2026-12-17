@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "react-query";
 import { useDashboard } from "contexts/DashboardContext";
 import { fetch } from "service/http";
 import { AccessGroup } from "types/Admin";
-import { localizedApiError } from "utils/apiError";
+import { CreationErrorDetails } from "./RestrictionFollowup";
 import { queryClient } from "utils/react-query";
 import { formatBytes } from "utils/formatByte";
 
@@ -28,7 +28,7 @@ export const CreateUserFromPlan = ({ isOpen, onClose }: { isOpen: boolean; onClo
     return fetch("/users/from-plan", { method: "POST", body: { username: username.trim(), plan_id: Number(planId), access_group_id: Number(groupId), status: "on_hold", idempotency_key: request.current.id } });
   }, {
     onSuccess: () => { useDashboard.getState().refetchUsers(); ["account-summary", "users-summary", "dashboard-overview-v2"].forEach(key => queryClient.invalidateQueries(key)); toast({ title: "کاربر ساخته شد", status: "success", duration: 2200 }); onClose(); },
-    onError: error => { toast({ title: "ساخت کاربر انجام نشد", description: localizedApiError(error), status: "error" }); },
+    onError: error => { toast({ title: "ساخت کاربر انجام نشد", description: <CreationErrorDetails error={error}/>, status: "error", duration: null, isClosable: true }); },
   });
   const plan = plans.data?.find(i => i.id === Number(planId));
   const group = groups.data?.find(i => i.id === Number(groupId));
@@ -39,7 +39,7 @@ export const CreateUserFromPlan = ({ isOpen, onClose }: { isOpen: boolean; onClo
       {(plans.isError || groups.isError) && <Alert status="error"><AlertIcon />دریافت گزینه‌ها انجام نشد.<Button size="sm" onClick={() => { plans.refetch(); groups.refetch(); }}>تلاش مجدد</Button></Alert>}
       <FormControl isRequired><FormLabel>نام کاربری</FormLabel><HStack><Input dir="ltr" autoComplete="off" maxLength={32} value={username} isDisabled={create.isLoading} onChange={e => setUsername(e.target.value)} /><Button type="button" minW="44px" variant="outline" aria-label="ساخت نام تصادفی" isDisabled={create.isLoading} onClick={() => setUsername(randomUsername())}><ArrowPathIcon width={16} /></Button></HStack><FormHelperText>نام آماده است؛ می‌توانید تغییرش دهید. ۳ تا ۳۲ حرف انگلیسی، عدد یا زیرخط.</FormHelperText></FormControl>
       <FormControl isRequired><FormLabel>پلن</FormLabel><Select value={planId} isDisabled={plans.isLoading || create.isLoading} onChange={e => setPlanId(e.target.value)}><option value="">{plans.isLoading ? "در حال دریافت…" : "انتخاب پلن"}</option>{plans.data?.map(i => <option key={i.id} value={i.id}>{i.name} · {i.price_toman.toLocaleString("fa-IR")} تومان</option>)}</Select></FormControl>
-      {!plans.isLoading && !plans.isError && !plans.data?.length && <Text role="status">پلنی در دسترس نیست؛ با ادمین بالادستی پیگیری کنید.</Text>}
+      {!plans.isLoading && !plans.isError && !plans.data?.length && <Text role="status">پلنی در دسترس نیست؛ با ادمین تماس بگیرید.</Text>}
       <FormControl isRequired><FormLabel>گروه دسترسی</FormLabel><Select value={groupId} isDisabled={groups.isLoading || create.isLoading} onChange={e => setGroupId(e.target.value)}><option value="">{groups.isLoading ? "در حال دریافت…" : "انتخاب مسیر اتصال"}</option>{groups.data?.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}</Select></FormControl>
       {!groups.isLoading && !groups.isError && !groups.data?.length && <Alert status="warning"><AlertIcon />گروه دسترسی موجود نیست؛ ابتدا یک گروه مجاز تعریف کنید.</Alert>}
       {plan && <Box role="status" p={3} bg="var(--panel-nested)" borderRadius="10px"><HStack justify="space-between" flexWrap="wrap"><Text>{plan.duration_days.toLocaleString("fa-IR")} روز · {plan.data_limit ? String(formatBytes(plan.data_limit)) : "حجم نامحدود"}</Text><Text fontWeight="700">{plan.price_toman.toLocaleString("fa-IR")} تومان</Text></HStack><Text mt={1} fontSize="xs" color="var(--panel-text-muted)">زمان سرویس از اولین اتصال شروع می‌شود.</Text></Box>}

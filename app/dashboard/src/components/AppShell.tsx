@@ -3,7 +3,6 @@ import useGetUser from "hooks/useGetUser";
 import { FC, PropsWithChildren, useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import { CoreSettingsModal } from "./CoreSettingsModal";
-import { Footer } from "./Footer";
 import { WorkspaceStatus } from "./WorkspaceSummary";
 import { AlertCenter } from "./AlertCenter";
 import { Header } from "./Header";
@@ -72,7 +71,6 @@ export const AppShell: FC<PropsWithChildren> = ({ children }) => {
             {summary}
             {children}
           </Box>
-          <Footer mt={8} />
         </Flex>
       </Flex>
 

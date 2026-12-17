@@ -51,7 +51,7 @@ export const RequestsAlerts = ({ showTitle = true, view = "all" }: { showTitle?:
           <FormControl><FormLabel fontSize="sm">مبلغ بازگشت (تومان، حداکثر مبلغ خرید)</FormLabel><Input aria-label={`مبلغ بازگشت ${item.id}`} dir="ltr" inputMode="numeric" value={amounts[item.id] ?? String(item.purchase_toman)} onChange={(e) => setAmounts((old) => ({ ...old, [item.id]: e.target.value }))} /></FormControl>
           <Input aria-label={`توضیح تصمیم ${item.id}`} placeholder="توضیح تصمیم" value={notes[item.id] || ""} onChange={(e) => setNotes((old) => ({ ...old, [item.id]: e.target.value }))} />
           <HStack flexWrap="wrap" gap={2} spacing={0}><Button colorScheme="green" isLoading={decide.isLoading} isDisabled={!/^\d+$/.test(amounts[item.id] ?? String(item.purchase_toman)) || Number(amounts[item.id] ?? item.purchase_toman) > item.purchase_toman} onClick={() => decide.mutate({ item, approve: true })}>تأیید بازگشت و حذف</Button><Button isDisabled={decide.isLoading} onClick={() => decide.mutate({ item, approve: false })}>رد درخواست</Button></HStack>
-        </Stack> : <Text mt={2} fontSize="sm">{item.refund_toman !== null ? `بازگشت: ${item.refund_toman.toLocaleString("fa-IR")} تومان` : "منتظر بررسی بالادستی"} {item.decision_note}</Text>}
+        </Stack> : <Text mt={2} fontSize="sm">{item.refund_toman !== null ? `بازگشت: ${item.refund_toman.toLocaleString("fa-IR")} تومان` : "منتظر بررسی ادمین"} {item.decision_note}</Text>}
       </Box>)}
       {query.isSuccess && query.data?.requests.filter(item => !filter || item.status === filter).length === 0 && <Text>درخواستی با این وضعیت وجود ندارد.</Text>}
     </Stack>

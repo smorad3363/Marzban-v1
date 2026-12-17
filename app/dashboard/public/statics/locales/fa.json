@@ -563,7 +563,7 @@
   "admins.role.ADMIN": "ادمین",
   "admins.managerAdmins": "ادمین‌های ارشد",
   "admins.creditLedgerHelp": "برای تغییر اعتبار از بخش دادن یا پس‌گرفتن اعتبار استفاده کنید.",
-  "admins.initialCreditLedgerHelp": "این مقدار از اعتبار ادمین بالادستی کم و برای ادمین جدید ثبت می‌شود. برای صفر خالی بگذارید.",
+  "admins.initialCreditLedgerHelp": "این مقدار از اعتبار ادمین کم و برای ادمین جدید ثبت می‌شود. برای صفر خالی بگذارید.",
   "admins.planCategories": "دسته‌های پلن مجاز",
   "admins.planCategoriesHelp": "مشخص کنید این ادمین کدام دسته‌های پلن را ببیند و استفاده کند.",
   "admins.planCategoriesLoadFailed": "دسته‌های پلن بارگذاری نشد.",

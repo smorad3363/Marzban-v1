@@ -26,7 +26,7 @@ export function AlertAccountActions({ item }: { item: Incident }) {
     if (request.current?.key !== key) request.current = { key, id: `alert-money-${crypto.randomUUID()}` };
     return fetch(`/admin-management/${encodeURIComponent(item.admin_username)}/money/grant`, { method: "POST", body: { amount_toman: Number(amount), idempotency_key: request.current.id } });
   }, { onSuccess: () => { request.current = null; setAmount(""); refresh(); toast({ title: "اعتبار افزایش یافت", status: "success", duration: 2200 }); }, onError: error => { toast({ title: "افزایش اعتبار انجام نشد", description: localizedApiError(error), status: "error" }); } });
-  if (!canManage) return <Text mt={2} fontSize="xs" color="var(--panel-text-muted)">تغییر این حساب با ادمین بالادستی است.</Text>;
+  if (!canManage) return <Text mt={2} fontSize="xs" color="var(--panel-text-muted)">برای رفع محدودیت با ادمین تماس بگیرید.</Text>;
   if (target.isLoading) return <Text role="status" fontSize="xs">در حال دریافت اقدام‌های حساب…</Text>;
   if (target.isError) return <Alert status="error"><AlertIcon /><Button size="sm" onClick={() => target.refetch()}>دریافت دوباره حساب</Button></Alert>;
   if (!admin || admin.role === "OWNER") return <Text fontSize="xs">این حساب در محدودهٔ مدیریت شما نیست.</Text>;
