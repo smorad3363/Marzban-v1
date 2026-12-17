@@ -76,3 +76,28 @@ User clarified: keep node Xray versions unchanged, no Master traffic. Live NewMa
 
 ## CP-08 — no-restart refund candidate verified, deployment held to avoid node interruption
 2026-12-17. Approved QA PID 264624: **54 passed, 1 skipped** (42.03s; MySQL concurrent test skipped in this run). Source hashes pinned in strict UI contract at 75a433873dfad69d7efada15dd64005059477152. Installer contract passed; UI/API boundary checks across 93 files passed (no dashboard artifact change). Canonical Dockerfile built local image ghcr.io/smorad3363/marzban-v1:sha-75a433873dfad69d7efada15dd64005059477152, image ID sha256:d47e0ed86ca159e958a9febc87356856065acf204eea82dbaad37111b3572544. No experimental Xray included, no node or schema changes. Logs /opt/marzban-followup-refund-norestart-tests.log, /opt/marzban-refund-ui.log, /opt/marzban-refund-final-image.log. Node legacy sessions can continue and cumulative late allocation usage recovers at most the refunded amount; not an assurance of final monetary settlement or remote delivery when node unavailable. No claim of live acceptance test. Current live image remains 9d05878c033e1d90110722105aa5c8c355695c7f. Deployment would stop/start Master, whose app shutdown disconnects nodes and startup invokes node.start(config) (ReST implementation may restart already-running Xray), therefore do not deploy silently while user wants no interruption. Next: obtain acceptance of one-time maintenance reconnect, or design/test independent no-reload Master rollout; retain existing local core disabled. Main and production untouched. Pinned fresh-server install is SHA=75a433873dfad69d7efada15dd64005059477152 with the existing explicit SHA installer; no fresh-server end-to-end install in this round.
+
+## CP-09 — Owner authorized merge, cleanup and release
+2026-12-17. Explicit authorization to merge only fix/newmaster-panel-bugs-next, close other PRs, remove other branches, synchronize NewMaster and the default stable installer. PR #65 closed without merge. Before any branch deletion, complete mirror bundle saved and verified at /opt/marzban-branch-archive-20261217/pre-cleanup.bundle (SHA256 bacdfe9b7852022b7b840efcd09e4225a79ab847e81b7c2b249fb39343b34661; 23 branches; refs manifest branches.txt). Retired branch heads (no tags or release history deleted):
+- codex/node-doctor-build bed24a865729c359faeda75e410bea834484c2ae
+- codex/node-operations-ui-build 7d04824d8e09f65493986cc043acda291d836866
+- docs/product-first-v3-1-r01-ledger 6e35875b14be3b50a6ff154cb5f97445a0bf0ce2
+- docs/v1.1.12-verification 684ce805118f45b53776cc818aa01e258c6ba47c
+- docs/v1.1.13-verification 6796f450739d034e0a0cd8522116ac01bc772433
+- docs/v1.1.14-verification 93bd641d19e1bd089471501c9b3dadc984494748
+- docs/v1.1.16-verification 981bf62b8cd8d997ccbf03efb23bda56037f78c5
+- docs/v1.1.19-verification b7034857baee4b6a08f3a7ae4c10c14886e8dd57
+- docs/v1.1.20-verification c908c17be3c14c35348be0fb7ffa63ebb49190f5
+- docs/v1.1.25-verification ccefb429c4fff4d79a4fe829de213840e36e73c4
+- docs/v1.1.26-verification 0c154bbda9e06f226955e64cd304090d0c2c31c3
+- fix/single-supported-node-installer 252ddfbee59cf59900f5a5cdbd5ff84108f82e24
+- ops/publish-v1.1.8 5b61a9cc1f5bffc97f0ade96f2f881b0e3d2a915
+- ops/recover-v1.0.9-release afb839d84c3b43ca764392b62192028c98c83fb2
+- release/tag-v1.1.9-once e463a0c43fecad93c52515ab4256ec8f6060dc8f
+- release/v1.0.1 e9975979a215b1379d4a27e5a049df979aadb03d
+- release/v1.0.2 1f8ded9292cfc935e969a34e48c239749341a520
+- release/v1.0.3 f94295cf60ea082e974110c117ee01b85595ed7b
+- release/v1.0.9-candidate a5890f89abe8c29d4f1b2529671e5b76705c1804
+- tmp-transfer-test-do-not-use 312dc9e27f5ccfcf8953eea545a301603f09e879
+- tmp-unused 4aa08a01138e0a164db99930e6125f0ef6f65c7d
+Release candidate v1.1.27: bump version surfaces, rebuild dashboard, require actual PR CI before merge, canonical publisher afterward. Keep Master local core disabled, preserve node version 26.3.27. Owner authorized one-time NewMaster update; do not change production. Known acceptance limits from CP-08 persist.
