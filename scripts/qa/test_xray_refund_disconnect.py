@@ -160,6 +160,8 @@ def run_test(protocol):
     with tempfile.TemporaryDirectory() as tmp, EchoServer(("127.0.0.1", 0), Echo) as es:
         threading.Thread(target=es.serve_forever, daemon=True).start()
         path = Path(tmp)
+        # Xray blocks loopback by default. Allow only the isolated echo port.
+        server["outbounds"][0]["settings"] = {"finalRules": [{"action": "allow", "ip": ["127.0.0.1/32"], "port": str(es.server_address[1])}]}
         for label, config in (("server",server),("client",client)):
             (path / (label+".json")).write_text(json.dumps(config))
         processes = []
@@ -178,8 +180,9 @@ def run_test(protocol):
                 return result.stdout + result.stderr
             assert "MARZBAN_REFUND_V1_READY" in remove(PREFIX+"probe")
             destination = es.server_address[1]
-            sockets = [socks(p,destination) for p in local_ports]
-            for i,s in enumerate(sockets):
+            for i,p in enumerate(local_ports):
+                s = socks(p,destination)
+                sockets.append(s)
                 echo(s, ("before"+str(i)).encode())
             # Ordinary removal does not terminate an existing stream.
             assert "Removed 1 user(s)" in remove(emails[0])
