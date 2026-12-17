@@ -2,7 +2,12 @@ import {
   Box,
   Button,
   chakra,
-  Collapse,
+  Drawer,
+  DrawerBody,
+  DrawerCloseButton,
+  DrawerContent,
+  DrawerHeader,
+  DrawerOverlay,
   Flex,
   HStack,
   IconButton,
@@ -12,7 +17,6 @@ import {
   Stack,
   Text,
   useColorMode,
-  usePrefersReducedMotion,
 } from "@chakra-ui/react";
 import {
   ArrowLeftOnRectangleIcon,
@@ -83,7 +87,6 @@ export const Header: FC = () => {
   const { userData, getUserIsSuccess, getUserIsPending } = useGetUser();
   const { branding } = useBranding();
   const { colorMode, toggleColorMode } = useColorMode();
-  const reduceMotion = usePrefersReducedMotion();
   const queryClient = useQueryClient();
   const isOwner = !getUserIsPending && getUserIsSuccess && (userData.is_sudo || userData.role === "OWNER");
   const capabilities = useQuery<AdminCapabilities, Error>(
@@ -152,7 +155,7 @@ export const Header: FC = () => {
       px={{ base: 4, lg: 4 }}
       py={{ base: 3, lg: 5 }}
     >
-      <HStack display={{ base: "flex", lg: showSidebarBrand ? "flex" : "none" }} justify={showSidebarBrand ? "space-between" : "flex-end"} align="center" gap={3} minH="48px">
+      <HStack display={{ base: "flex", lg: showSidebarBrand ? "flex" : "none" }} className="operations-mobile-topbar" justify="space-between" align="center" gap={3} minH="48px">
         {showSidebarBrand && (
           <HStack spacing={3} minW={0}>
             {sidebarLogo && (
@@ -171,15 +174,21 @@ export const Header: FC = () => {
             )}
           </HStack>
         )}
-        <HStack display={{ base: "flex", lg: "none" }} spacing={1} flexShrink={0}>
+        <HStack className="operations-mobile-controls" display={{ base: "flex", lg: "none" }} spacing={1} flexShrink={0}>
           <IconButton color="var(--panel-text-body)" onClick={toggleColorMode} size="sm" variant="ghost" aria-label={colorMode === "dark" ? "Use light theme" : "Use dark theme"} icon={colorMode === "dark" ? <SunIcon width={19} /> : <MoonIcon width={19} />} />
           <IconButton color="var(--panel-text)" minW="44px" minH="44px" onClick={() => setMobileMenuOpen((value) => !value)} size="sm" variant="outline" aria-label={mobileMenuOpen ? "بستن منو" : "بازکردن منو"} aria-expanded={mobileMenuOpen} icon={mobileMenuOpen ? <XMarkIcon width={20} /> : <Bars3Icon width={20} />} />
         </HStack>
       </HStack>
 
       <Text display={{ base: "none", lg: "block" }} mt={showSidebarBrand ? 5 : 0} mb={2} px={3} fontSize="xs" fontWeight="500" color="var(--panel-text-muted)">فضای کاری</Text>
-      <Collapse in={mobileMenuOpen} animateOpacity={!reduceMotion} transition={{ enter: { duration: reduceMotion ? 0 : 0.18 }, exit: { duration: reduceMotion ? 0 : 0.12 } }} style={{ overflow: "visible" }}>
-      <SimpleGrid as="nav" aria-label="ناوبری اصلی" display={{ base: "grid", lg: "none" }} columns={{ base: 2, sm: 4 }} spacing={2} mt={4}>
+      <Drawer isOpen={mobileMenuOpen} placement="right" onClose={() => setMobileMenuOpen(false)} size="xs">
+        <DrawerOverlay bg="rgba(0,0,0,.62)" />
+        <DrawerContent className="operations-mobile-drawer" dir="rtl" bg="var(--panel-sidebar)" maxW="min(320px, 88vw)" m={0} h="100dvh" maxH="100dvh">
+          <DrawerHeader>منوی مدیریت</DrawerHeader>
+          <DrawerCloseButton aria-label="بستن منو" />
+          <DrawerBody>
+            <Text className="mobile-nav-label">فضای کاری</Text>
+      <SimpleGrid as="nav" aria-label="ناوبری اصلی" onClick={(event) => { if ((event.target as Element).closest("a")) setMobileMenuOpen(false); }} columns={1} spacing={1}>
         <Button
           as={Link}
           to="/users/"
@@ -249,7 +258,24 @@ export const Header: FC = () => {
           >گزارش‌ها</Button>
         )}
       </SimpleGrid>
-      </Collapse>
+
+            {isOwner && <Box className="mobile-nav-section">
+              <Text className="mobile-nav-label">تنظیمات سرور</Text>
+              <Stack spacing={1}>
+                <ActionButton icon={<CoreSettingsIcon />} label={t("core.title")} onClick={() => { setMobileMenuOpen(false); useDashboard.setState({ isEditingCore: true }); }} />
+                <ActionButton icon={<HostsIcon />} label={t("header.hostSettings")} onClick={() => { setMobileMenuOpen(false); onEditingHosts(true); }} />
+                <ActionButton icon={<NodesIcon />} label={t("header.nodeSettings")} onClick={() => { setMobileMenuOpen(false); onEditingNodes(true); }} />
+              </Stack>
+            </Box>}
+            <Stack className="mobile-nav-section" spacing={1}>
+              <Text className="mobile-nav-label">حساب کاربری</Text>
+              <Text fontSize="sm" px={3} dir="auto" noOfLines={1}>{userData?.username}</Text>
+              <Button onClick={toggleColorMode} size="sm" variant="ghost" leftIcon={colorMode === "dark" ? <SunIcon width={16} /> : <MoonIcon width={16} />} justifyContent="flex-start">{colorMode === "dark" ? "تم روشن" : "تم تیره"}</Button>
+              <Button onClick={logout} size="sm" variant="ghost" color="var(--panel-danger)" leftIcon={<LogoutIcon />} justifyContent="flex-start">{t("header.logout")}</Button>
+            </Stack>
+          </DrawerBody>
+        </DrawerContent>
+      </Drawer>
 
       <SimpleGrid as="nav" aria-label="ناوبری اصلی دسکتاپ" display={{ base: "none", lg: "grid" }} columns={1} spacing={1}>
         <Button as={Link} to="/users/" size="md" variant={isUsersPage ? "solid" : "ghost"} colorScheme={isUsersPage ? "primary" : "gray"} color={isUsersPage ? "var(--panel-accent-contrast)" : "var(--panel-text-body)"} leftIcon={<UsersNavIcon />} justifyContent="flex-start" aria-current={isUsersPage ? "page" : undefined}>{t("users")}</Button>
@@ -261,7 +287,7 @@ export const Header: FC = () => {
       </SimpleGrid>
 
       {isOwner && (
-        <Box display={{ base: mobileMenuOpen ? "block" : "none", lg: "block" }} mt={{ base: 4, lg: 7 }} pt={{ base: 4, lg: 0 }} borderTopWidth={{ base: "1px", lg: "0" }} borderColor="var(--panel-border)">
+        <Box display={{ base: "none", lg: "block" }} mt={{ base: 4, lg: 7 }} pt={{ base: 4, lg: 0 }} borderTopWidth={{ base: "1px", lg: "0" }} borderColor="var(--panel-border)">
           <Text mb={2} px={2} fontSize="xs" color="var(--panel-text-muted)" fontFamily="mono" letterSpacing=".1em" textTransform="uppercase">{t("core.configuration")}</Text>
           <SimpleGrid columns={{ base: 2, sm: 3, lg: 1 }} spacing={1}>
             <ActionButton icon={<CoreSettingsIcon />} label={t("core.title")} onClick={() => useDashboard.setState({ isEditingCore: true })} />
@@ -270,8 +296,6 @@ export const Header: FC = () => {
           </SimpleGrid>
         </Box>
       )}
-
-      <Button display={{ base: mobileMenuOpen ? "flex" : "none", lg: "none" }} mt={3} onClick={logout} size="sm" variant="ghost" color="var(--panel-danger)" leftIcon={<LogoutIcon />}>{t("header.logout")}</Button>
 
       <Spacer display={{ base: "none", lg: "block" }} />
       <Stack display={{ base: "none", lg: "flex" }} mt={6} pt={4} borderTopWidth="1px" borderColor="var(--panel-border)" spacing={2}>

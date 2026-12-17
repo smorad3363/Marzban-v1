@@ -6,13 +6,18 @@ import {
   Box,
   Button,
   Checkbox,
-  Collapse,
   FormControl,
   FormLabel,
   Grid,
   HStack,
   IconButton,
   Input,
+  Modal,
+  ModalBody,
+  ModalCloseButton,
+  ModalContent,
+  ModalHeader,
+  ModalOverlay,
   Select,
   Skeleton,
   Stack,
@@ -295,7 +300,8 @@ const SummaryCard: FC<{
 
 const WatchdogPanel: FC = () => {
   const toast = useToast();
-  const [expanded, setExpanded] = useState(false);
+  const queryClient = useQueryClient();
+  const [opened, setOpened] = useState(false);
   const [settings, setSettings] = useState<NodeWatchdogSettings | null>(null);
   const [token, setToken] = useState("");
   const query = useQuery<NodeWatchdogSettings>({
@@ -305,8 +311,8 @@ const WatchdogPanel: FC = () => {
   });
 
   useEffect(() => {
-    if (query.data) setSettings(query.data);
-  }, [query.data]);
+    if (query.data) setSettings((current) => opened && current ? current : query.data);
+  }, [query.data, opened]);
 
   const save = useMutation(
     () =>
@@ -345,78 +351,79 @@ const WatchdogPanel: FC = () => {
     );
   };
 
+  useEffect(() => {
+    if (save.data) queryClient.setQueryData("node-watchdog-settings", save.data);
+  }, [save.data, queryClient]);
+
+  const close = () => {
+    if (save.isLoading || test.isLoading) return;
+    setToken("");
+    setSettings(query.data || null);
+    setOpened(false);
+  };
+  const open = () => {
+    setSettings(query.data || null);
+    setToken("");
+    setOpened(true);
+  };
   return (
-    <Box mt={3} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="12px" overflow="hidden">
-      <Button
-        w="full"
-        variant="ghost"
-        borderRadius="0"
-        justifyContent="space-between"
-        px={3}
-        py={5}
-        onClick={() => setExpanded((value) => !value)}
-      >
-        <Box textAlign="start">
-          <Text fontSize="sm" fontWeight="700">نگهبان نودها</Text>
-          <Text fontSize="xs" color="var(--panel-text-muted)">هشدار قطعی و اعلان تلگرام</Text>
-        </Box>
-        <Badge colorScheme={settings?.enabled ? "green" : "gray"}>
-          {settings?.enabled ? "فعال" : "غیرفعال"}
-        </Badge>
+    <>
+      <Button size="sm" variant="outline" onClick={open} aria-haspopup="dialog">
+        نگهبان نودها
+        <Text as="span" fontSize="xs" ms={2} color={query.data?.enabled ? "var(--panel-success)" : "var(--panel-text-muted)"}>
+          {query.data ? (query.data.enabled ? "فعال" : "غیرفعال") : "—"}
+        </Text>
       </Button>
-      <Collapse in={expanded} animateOpacity>
-        <Box p={3} pt={1}>
-          {query.isLoading || !settings ? (
-            <Skeleton height="130px" borderRadius="10px" />
-          ) : (
-            <VStack align="stretch" spacing={3}>
-              <HStack justify="space-between">
-                <Box>
-                  <Text fontSize="sm" fontWeight="700">فعال‌سازی نگهبان</Text>
-                  <Text fontSize="xs" color="var(--panel-text-muted)">پایش قطعی نودها و اعلان رخدادها</Text>
-                </Box>
-                <Switch
-                  colorScheme="green"
-                  isChecked={settings.enabled}
-                  onChange={(event) => setSettings({ ...settings, enabled: event.target.checked })}
-                />
-              </HStack>
-              <Input
-                size="sm"
-                type="password"
-                placeholder={settings.telegram_bot_token_configured ? "توکن تنظیم شده است" : "Telegram bot token"}
-                value={token}
-                onChange={(event) => setToken(event.target.value)}
-              />
-              <Input
-                size="sm"
-                placeholder="Telegram chat id"
-                value={settings.telegram_chat_id || ""}
-                onChange={(event) => setSettings({ ...settings, telegram_chat_id: event.target.value })}
-              />
-              <Grid templateColumns={{ base: "1fr", sm: "repeat(3, 1fr)" }} gap={2}>
-                <FormControl>
-                  <FormLabel fontSize="xs">بازه بررسی</FormLabel>
-                  <Input size="sm" type="number" value={settings.check_interval} onChange={(event) => setNumber("check_interval", event.target.value)} />
-                </FormControl>
-                <FormControl>
-                  <FormLabel fontSize="xs">حد backoff</FormLabel>
-                  <Input size="sm" type="number" value={settings.backoff_cap} onChange={(event) => setNumber("backoff_cap", event.target.value)} />
-                </FormControl>
-                <FormControl>
-                  <FormLabel fontSize="xs">یادآوری</FormLabel>
-                  <Input size="sm" type="number" value={settings.remind_every} onChange={(event) => setNumber("remind_every", event.target.value)} />
-                </FormControl>
-              </Grid>
-              <HStack>
-                <Button flex="1" size="sm" variant="outline" onClick={() => test.mutate()} isLoading={test.isLoading}>ارسال تست</Button>
-                <Button flex="1" size="sm" colorScheme="primary" onClick={() => save.mutate()} isLoading={save.isLoading}>ذخیره نگهبان</Button>
-              </HStack>
-            </VStack>
-          )}
-        </Box>
-      </Collapse>
-    </Box>
+      <Modal isOpen={opened} onClose={close} isCentered scrollBehavior="inside" closeOnOverlayClick={false} size="lg">
+        <ModalOverlay bg="rgba(0,0,0,.60)" />
+        <ModalContent className="node-create-dialog node-watchdog-dialog" dir="rtl" w="calc(100% - 24px)" maxW="36rem" maxH="calc(100dvh - 24px)" my={3} mx={3} borderWidth="1px" borderRadius="10px" bg="var(--panel-surface)">
+          <ModalHeader className="node-create-header" fontSize="lg" fontWeight="600">نگهبان نودها</ModalHeader>
+          <ModalCloseButton aria-label="بستن تنظیمات نگهبان" isDisabled={save.isLoading || test.isLoading} />
+          <ModalBody p={0}>
+            <Stack className="node-watchdog-form" spacing={4}>
+              {query.isError && !settings ? (
+                <Alert status="error"><AlertIcon /><Text fontSize="sm">دریافت تنظیمات نگهبان ناموفق بود.</Text><Button size="sm" ms={2} onClick={() => query.refetch()}>تلاش مجدد</Button></Alert>
+              ) : !settings ? <Skeleton height="120px" /> : (
+                <>
+                  <HStack className="node-watchdog-toggle" align="start" spacing={3}>
+                    <Switch id="node-watchdog-enabled" colorScheme="green" isChecked={settings.enabled} onChange={(event) => setSettings({ ...settings, enabled: event.target.checked })} />
+                    <Box>
+                      <Text as="label" htmlFor="node-watchdog-enabled" fontSize="sm" fontWeight="500">فعال‌سازی نگهبان</Text>
+                      <Text className="node-help">پایش قطعی نودها و اعلان رخدادها در تلگرام</Text>
+                    </Box>
+                  </HStack>
+                  <Grid className="node-watchdog-credentials" templateColumns={{ base: "1fr", sm: "minmax(0, 1.4fr) minmax(0, 1fr)" }} gap={3}>
+                    <FormControl>
+                      <FormLabel>توکن ربات تلگرام</FormLabel>
+                      <Input size="sm" type="password" dir="ltr" autoComplete="new-password" placeholder={settings.telegram_bot_token_configured ? "••••••••" : "Bot token"} value={token} onChange={(event) => setToken(event.target.value)} />
+                      {settings.telegram_bot_token_configured && <Text className="node-help">توکن ثبت شده؛ برای حفظ آن خالی بگذارید.</Text>}
+                    </FormControl>
+                    <FormControl>
+                      <FormLabel>شناسه چت تلگرام</FormLabel>
+                      <Input size="sm" dir="ltr" autoComplete="off" placeholder="Chat ID" value={settings.telegram_chat_id || ""} onChange={(event) => setSettings({ ...settings, telegram_chat_id: event.target.value })} />
+                    </FormControl>
+                  </Grid>
+                  <Box className="node-watchdog-timing">
+                    <Text fontSize="sm" fontWeight="500" mb={2}>زمان‌بندی (ثانیه)</Text>
+                    <Grid templateColumns="repeat(3, minmax(0, 1fr))" gap={2}>
+                      <FormControl><FormLabel>بازه بررسی</FormLabel><Input size="sm" type="number" dir="ltr" value={settings.check_interval} onChange={(event) => setNumber("check_interval", event.target.value)} /></FormControl>
+                      <FormControl><FormLabel>حد تأخیر مجدد</FormLabel><Input size="sm" type="number" dir="ltr" value={settings.backoff_cap} onChange={(event) => setNumber("backoff_cap", event.target.value)} /></FormControl>
+                      <FormControl><FormLabel>یادآوری</FormLabel><Input size="sm" type="number" dir="ltr" value={settings.remind_every} onChange={(event) => setNumber("remind_every", event.target.value)} /></FormControl>
+                    </Grid>
+                  </Box>
+                  <HStack className="node-watchdog-footer" flexWrap="wrap" spacing={2}>
+                    <Button size="sm" colorScheme="primary" onClick={() => save.mutate()} isLoading={save.isLoading} isDisabled={test.isLoading}>ذخیره تنظیمات</Button>
+                    <Button size="sm" variant="ghost" onClick={close} isDisabled={save.isLoading || test.isLoading}>انصراف</Button>
+                    <Box flex="1" />
+                    <Button size="sm" variant="outline" onClick={() => test.mutate()} isLoading={test.isLoading} isDisabled={save.isLoading}>ارسال تست</Button>
+                  </HStack>
+                </>
+              )}
+            </Stack>
+          </ModalBody>
+        </ModalContent>
+      </Modal>
+    </>
   );
 };
 
@@ -425,7 +432,8 @@ const NodeEditor: FC<{
   bandwidth?: NodeBandwidthEntry;
   isNew: boolean;
   onSaved: () => void;
-}> = ({ node, bandwidth, isNew, onSaved }) => {
+  onCancel?: () => void;
+}> = ({ node, bandwidth, isNew, onSaved, onCancel }) => {
   const toast = useToast();
   const queryClient = useQueryClient();
   const { addNode, updateNode, reconnectNode, setDeletingNode } = useNodes();
@@ -571,6 +579,17 @@ const NodeEditor: FC<{
     });
   };
 
+  const certificateActions = (
+    <HStack className="console-certificate-row" flexWrap="wrap" spacing={2} justify="space-between">
+          <Text fontSize="sm" fontWeight="500">گواهی اتصال <bdi dir="ltr">Master</bdi></Text>
+          <HStack flexWrap="wrap">
+            <Button type="button" size="sm" variant="outline" isDisabled={!publicCertificate} onClick={copyCertificate}>کپی گواهی</Button>
+            {certificateUrl && <Button as="a" href={certificateUrl} download="ssl_client_cert.pem" size="sm" variant="outline">دانلود گواهی</Button>}
+            {nodeSettings.isError && <Button type="button" size="sm" variant="ghost" onClick={() => nodeSettings.refetch()}>دریافت مجدد</Button>}
+          </HStack>
+        </HStack>
+  );
+
   return (
     <Box
       className="console-node-editor"
@@ -598,7 +617,7 @@ const NodeEditor: FC<{
         </HStack>
       </Box>}
 
-      <Box p={{ base: 3, md: 4 }}>
+      <Box className={isNew ? "node-create-body" : undefined} p={{ base: 3, md: 4 }}>
         {!isNew && nodeStatus === "error" && (
           <Alert status="error" mb={4} borderRadius="10px" alignItems="start">
             <AlertIcon mt={0.5} />
@@ -609,20 +628,13 @@ const NodeEditor: FC<{
           </Alert>
         )}
 
-        <HStack className="console-certificate-row" flexWrap="wrap" spacing={2} justify="space-between">
-          <Text fontSize="sm" fontWeight="500">گواهی اتصال Master</Text>
-          <HStack flexWrap="wrap">
-            <Button size="sm" variant="outline" isDisabled={!publicCertificate} onClick={copyCertificate}>کپی گواهی</Button>
-            {certificateUrl && <Button as="a" href={certificateUrl} download="ssl_client_cert.pem" size="sm" variant="outline">دانلود گواهی</Button>}
-            {nodeSettings.isError && <Button size="sm" variant="ghost" onClick={() => nodeSettings.refetch()}>دریافت مجدد</Button>}
-          </HStack>
-        </HStack>
+        {!isNew && certificateActions}
 
-        <form className="console-compact-form" onSubmit={form.handleSubmit((value) => saveNode.mutate(value))}>
-          <VStack align="stretch" spacing={2}>
-            <FormSection title="مشخصات اتصال">
-            <Box className="console-fields">
-              <HStack className="console-field-name" align="end" spacing={2}>
+        <form className={isNew ? "node-create-form" : undefined} onSubmit={form.handleSubmit((value) => saveNode.mutate(value))}>
+          <VStack className={isNew ? "node-create-layout" : undefined} align="stretch" spacing={4}>
+            <FormSection title="مشخصات اتصال"><Stack className={isNew ? "node-connection-fields" : undefined} spacing={3}>
+            <Grid className={isNew ? "node-identity-fields" : undefined} templateColumns={{ base: "1fr", md: "repeat(2, minmax(0, 1fr))" }} gap={3} alignItems="end">
+              <HStack align="end" spacing={2}>
               <FormControl isInvalid={Boolean(form.formState.errors.name)}>
                 <FormLabel fontSize="sm">نام</FormLabel>
                 <Input size="sm" dir="auto" placeholder="node-203-0-113-42" {...form.register("name")} />
@@ -646,30 +658,32 @@ const NodeEditor: FC<{
               )}
             </HStack>
 
-            <FormControl className="console-field-address" isInvalid={Boolean(form.formState.errors.address)}>
+            <FormControl isInvalid={Boolean(form.formState.errors.address)}>
               <FormLabel fontSize="sm">آدرس</FormLabel>
               <Input size="sm" dir="ltr" textAlign="left" placeholder="51.20.12.13" {...form.register("address")} />
             </FormControl>
-              <FormControl className="console-field-number">
+            </Grid>
+
+            <Grid className={isNew ? "node-number-fields" : undefined} templateColumns={{ base: "1fr", sm: "repeat(3, 1fr)" }} gap={2}>
+              <FormControl>
                 <FormLabel fontSize="sm">پورت</FormLabel>
                 <Input size="sm" type="number" dir="ltr" {...form.register("port")} />
               </FormControl>
-              <FormControl className="console-field-number">
+              <FormControl>
                 <FormLabel fontSize="sm">پورت API</FormLabel>
                 <Input size="sm" type="number" dir="ltr" {...form.register("api_port")} />
               </FormControl>
-              <FormControl className="console-field-number">
+              <FormControl>
                 <FormLabel fontSize="sm">ضریب گره</FormLabel>
                 <Input size="sm" type="number" step="0.1" dir="ltr" {...form.register("usage_coefficient")} />
               </FormControl>
-            </Box>
-            </FormSection>
+            </Grid>
+            </Stack></FormSection>
 
-            <Box className="console-node-secondary">
             <FormSection title="شبکه و منبع IP">
-              <Box className="console-fields">
-                <FormControl className="console-field-select">
-                  <FormLabel fontSize="sm">منبع تشخیص IP کاربر</FormLabel>
+              <VStack className={isNew ? "node-network-fields" : undefined} align="stretch" spacing={3}>
+                <FormControl>
+                  <FormLabel fontSize="sm">منبع <bdi dir="ltr">IP</bdi> کاربر</FormLabel>
                   <Controller
                     name="ip_source_mode"
                     control={form.control}
@@ -682,12 +696,12 @@ const NodeEditor: FC<{
                     )}
                   />
                   <Text mt={1} fontSize="xs" color="var(--panel-text-muted)">
-                    مشخص کنید این نود IP واقعی کاربر را مستقیم می‌بیند یا پشت CDN / پراکسی مورد اعتماد قرار دارد.
+                    دریافت <bdi dir="ltr">IP</bdi> واقعی کاربر؛ مستقیم یا از پراکسی مورد اعتماد.
                   </Text>
                 </FormControl>
 
                 {ipSourceMode === "trusted_xff" && (
-                  <FormControl className="console-field-select">
+                  <FormControl>
                     <FormLabel fontSize="sm">ارائه‌دهنده CDN</FormLabel>
                     <Controller
                       name="cdn_provider"
@@ -704,7 +718,7 @@ const NodeEditor: FC<{
                 )}
 
                 {(ipSourceMode === "proxy_protocol" || (ipSourceMode === "trusted_xff" && cdnProvider === "custom")) && (
-                  <FormControl className="console-field-wide">
+                  <FormControl>
                     <FormLabel fontSize="sm">CIDR پراکسی‌های مورد اعتماد</FormLabel>
                     <Controller
                       name="trusted_proxy_cidrs"
@@ -737,31 +751,31 @@ const NodeEditor: FC<{
                     <Text fontSize="xs">تنظیمات منبع IP فقط باید برای پراکسی‌های کاملاً مورد اعتماد فعال شود.</Text>
                   </Alert>
                 )}
-              </Box>
+              </VStack>
             </FormSection>
 
-            <FormSection title="پایش و تنظیمات تکمیلی"><Box className="console-option-row">
+            <FormSection title="تنظیمات تکمیلی"><Stack className={isNew ? "node-option-fields" : undefined} spacing={3}>
             {isNew && (
-              <Checkbox {...form.register("add_as_new_host")}>برای همه inboundها هاست جدید ساخته شود</Checkbox>
+              <Checkbox {...form.register("add_as_new_host")}>ساخت هاست برای همه ورودی‌ها</Checkbox>
             )}
 
             <Controller
               name="watchdog_enabled"
               control={form.control}
               render={({ field }) => (
-                <HStack gap={2} align="center">
+                <HStack className={isNew ? "node-watchdog-row" : undefined} justify="space-between" gap={3}>
                   <Box>
                     <Text fontSize="sm" fontWeight="500">پایش این نود</Text>
-                    <Text fontSize="xs" color="var(--panel-text-muted)">قطعی این نود توسط نگهبان بررسی شود.</Text>
+                    <Text className={isNew ? "node-help" : undefined} fontSize="xs" color="var(--panel-text-muted)">بررسی قطعی این نود توسط نگهبان</Text>
                   </Box>
-                  <Switch colorScheme="green" isChecked={field.value !== false} onChange={field.onChange} />
+                  <Switch aria-label="پایش این نود" colorScheme="green" isChecked={field.value !== false} onChange={field.onChange} />
                 </HStack>
               )}
             />
-            </Box></FormSection>
-            </Box>
+            </Stack></FormSection>
 
-            <HStack className="console-node-actions" flexWrap="wrap">
+            <HStack className={isNew ? "node-create-footer" : "console-node-actions"} flexWrap="wrap">
+              {isNew && <Box className="node-create-certificate">{certificateActions}</Box>}
               {!isNew && node && (
                 <>
                   <Button
@@ -784,9 +798,12 @@ const NodeEditor: FC<{
                   </Button>
                 </>
               )}
-              <Button type="submit" size="sm" colorScheme="primary" isLoading={saveNode.isLoading}>
-                {isNew ? "افزودن نود" : "ذخیره تغییرات"}
-              </Button>
+              <HStack className={isNew ? "node-create-actions" : undefined} flex="0 0 auto">
+                <Button flex="0 0 auto" minW="auto" type="submit" size="sm" colorScheme="primary" isLoading={saveNode.isLoading}>
+                  {isNew ? "افزودن نود" : "ذخیره تغییرات"}
+                </Button>
+                {isNew && <Button type="button" size="sm" variant="ghost" onClick={onCancel} isDisabled={saveNode.isLoading}>انصراف</Button>}
+              </HStack>
             </HStack>
           </VStack>
         </form>
@@ -950,6 +967,7 @@ export const NodesManagementWorkspace: FC = () => {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [sortMode, setSortMode] = useState<SortMode>("status");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [addingNode, setAddingNode] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [history, setHistory] = useState<Record<string, number[]>>({});
@@ -1007,7 +1025,7 @@ export const NodesManagementWorkspace: FC = () => {
   }, [bandwidth.data?.nodes, nodes, operations.data?.nodes]);
 
   useEffect(() => {
-    if (selectedKey && selectedKey !== "new" && !rows.some((row) => row.key === selectedKey)) setSelectedKey(null);
+    if (selectedKey && !rows.some((row) => row.key === selectedKey)) setSelectedKey(null);
   }, [rows, selectedKey]);
 
   const counts = useMemo(() => {
@@ -1073,23 +1091,31 @@ export const NodesManagementWorkspace: FC = () => {
         className="console-node-summary"
         borderWidth="1px"
         borderColor="var(--panel-border)"
-        borderRadius="14px"
-        p={3}
+        borderRadius="8px"
+        px={3} py={2}
       >
-        <HStack justify="space-between" align="center" gap={2} flexWrap="wrap">
-          <HStack gap={2} flexWrap="wrap"><Text fontSize="sm" fontWeight="500">پهنای‌باند لحظه‌ای (دانلود و آپلود)</Text><Text dir="ltr" fontSize="md" fontWeight="500" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatRate(bandwidth.data?.total_bps)}</Text></HStack>
-          <Button
-            size="sm"
-            colorScheme="primary"
-            leftIcon={<PlusIcon width={18} />}
-            onClick={() => setSelectedKey("new")}
-          >
-            افزودن نود
-          </Button>
+        <HStack justify="space-between" align="center" gap={3} flexWrap="wrap">
+          <HStack spacing={3} flexWrap="wrap">
+            <Box>
+              <Text fontSize="xs" color="var(--panel-text-muted)">پهنای‌باند لحظه‌ای</Text>
+              <Text dir="ltr" textAlign="start" fontSize="md" fontWeight="600" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatRate(bandwidth.data?.total_bps)}</Text>
+            </Box>
+            <Text fontSize="xs" color="var(--panel-text-muted)">مجموع دانلود و آپلود</Text>
+          </HStack>
+          <HStack spacing={2} flexWrap="wrap"><Button size="sm" colorScheme="primary" leftIcon={<PlusIcon width={16} />} onClick={() => setAddingNode(true)}>افزودن نود</Button><WatchdogPanel /></HStack>
         </HStack>
       </Box>
 
-      {selectedKey === "new" && <Box as="section" className="console-create-region" aria-label="نود جدید"><HStack className="console-create-heading" justify="space-between"><Text as="h2" fontSize="lg" fontWeight="600">نود جدید</Text><Button size="sm" variant="ghost" onClick={() => setSelectedKey(null)}>انصراف</Button></HStack><NodeEditor key="new" node={null} isNew bandwidth={undefined} onSaved={() => setSelectedKey(null)} /></Box>}
+      <Modal isOpen={addingNode} onClose={() => setAddingNode(false)} isCentered scrollBehavior="inside" closeOnOverlayClick={false} size="xl">
+        <ModalOverlay bg="rgba(0,0,0,.60)" />
+        <ModalContent className="node-create-dialog" dir="rtl" w="calc(100% - 24px)" maxW="50rem" maxH="calc(100dvh - 24px)" my={3} mx={3} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="10px" bg="var(--panel-surface)">
+          <ModalHeader className="node-create-header" fontSize="lg" fontWeight="600">افزودن نود</ModalHeader>
+          <ModalCloseButton aria-label="بستن فرم افزودن نود" />
+          <ModalBody p={0}>
+            <NodeEditor key="new" node={null} isNew bandwidth={undefined} onSaved={() => setAddingNode(false)} onCancel={() => setAddingNode(false)} />
+          </ModalBody>
+        </ModalContent>
+      </Modal>
 
       <Stack dir="rtl" spacing={4}>
         <Box dir="rtl" minW={0}>
@@ -1273,7 +1299,6 @@ export const NodesManagementWorkspace: FC = () => {
             </HStack>
           </Box>
 
-          <WatchdogPanel />
         </Box>
 
       </Stack>

@@ -586,3 +586,103 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
 .console-login button[type="submit"]:hover { background: var(--login-button-hover); }
 .console-login button[type="submit"]:active { background: var(--login-button-active); }
 @media (prefers-reduced-motion: reduce) { .console-login::before, .console-login::after { animation: none; transform: none; } }
+/* Node task dialogs: one task, one surface. Unslop by Damir Sokolovsky (@heydamir), CC BY 4.0. */
+.node-create-dialog { --node-line: #cbd9de; --node-control: #a4b2b9; }
+.chakra-ui-dark .node-create-dialog { --node-line: #36454b; --node-control: #566a72; }
+.node-create-dialog.chakra-modal__content { border-color: var(--node-control); }
+.node-create-dialog > .node-create-header { padding: 12px 20px; padding-inline-end: 56px; background: var(--panel-surface); border-bottom: 1px solid var(--node-line); }
+.node-create-dialog > .chakra-modal__close-btn { inset-inline-end: 12px; inset-inline-start: auto; top: 10px; }
+.node-create-dialog > .chakra-modal__body { background: var(--panel-surface); padding: 0; }
+.node-create-dialog .console-node-editor[data-new="true"] { background: transparent; border: 0; }
+.node-create-dialog .node-create-body { padding: 16px 20px; }
+.node-create-dialog .node-create-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 16px 20px; }
+.node-create-dialog .node-create-layout > * { min-width: 0; margin: 0 !important; }
+.node-create-dialog .node-create-layout > .console-form-section { padding: 0; background: transparent; border: 0; border-radius: 0; }
+.node-create-dialog .node-create-layout > .console-form-section:first-child { grid-column: 1 / -1; padding-bottom: 16px; border-block-end: 1px solid var(--node-line); }
+.node-create-dialog .node-create-layout .console-form-section-heading { font-size: 14px; font-weight: 600; line-height: 1.5; }
+.node-create-dialog .node-create-layout > .console-form-section > div { margin-block-start: 8px; }
+.node-create-dialog .node-connection-fields { display: grid; grid-template-columns: minmax(0,1.05fr) minmax(0,1.2fr) repeat(3,minmax(0,6rem)); align-items: end; gap: 8px; }
+.node-create-dialog .node-connection-fields > .node-identity-fields, .node-create-dialog .node-connection-fields > .node-number-fields, .node-create-dialog .node-identity-fields > div:first-child { display: contents; }
+.node-create-dialog .node-connection-fields .chakra-form-control { min-width: 0; margin: 0; }
+.node-create-dialog .chakra-form__label { font-size: 13px; font-weight: 500; margin-block-end: 4px; }
+.node-create-dialog .chakra-input, .node-create-dialog .chakra-select, .node-create-dialog .chakra-textarea { border-color: var(--node-control); font-size: 14px; font-variant-numeric: tabular-nums; }
+.node-create-dialog .chakra-input:focus, .node-create-dialog .chakra-select:focus, .node-create-dialog .chakra-textarea:focus { border-color: #6a9da9; }
+.node-create-dialog .node-network-fields { gap: 8px; }
+.node-create-dialog .node-network-fields > *, .node-create-dialog .node-option-fields > * { margin: 0; }
+.node-create-dialog .node-network-fields .chakra-form-control > p { line-height: 1.7; font-size: 12px; }
+.node-create-dialog .node-option-fields { gap: 12px; }
+.node-create-dialog .node-option-fields .chakra-checkbox { font-size: 13px; }
+.node-create-dialog .node-watchdog-row { justify-content: flex-start; align-items: center; gap: 12px; }
+.node-create-dialog .node-watchdog-row .chakra-switch { order: -1; flex-shrink: 0; }
+.node-create-dialog .node-create-footer { grid-column: 1 / -1; border-block-start: 1px solid var(--node-line); padding-top: 12px; justify-content: space-between; gap: 12px; }
+.node-create-dialog .node-create-actions { order: -1; gap: 4px; }
+.node-create-dialog .node-create-certificate { min-width: 0; }
+.node-create-dialog .console-certificate-row { background: transparent; border: 0; border-radius: 0; padding: 0; margin: 0; gap: 8px; }
+.node-create-dialog .console-certificate-row > * { margin: 0; }
+.node-create-dialog .console-certificate-row > p { font-size: 12px; color: var(--panel-text-muted); }
+.node-create-dialog .console-certificate-row .chakra-button { font-size: 12px; }
+@media (min-width: 48em) and (pointer: fine), (min-width: 48em) and (pointer: none) {
+ .node-create-dialog .chakra-input, .node-create-dialog .chakra-select, .node-create-dialog .chakra-button { height: 36px; min-height: 36px; padding-block: 4px; }
+}
+@media (max-width: 48em) {
+ .node-create-dialog .node-connection-fields { grid-template-columns: repeat(6,minmax(0,1fr)); }
+ .node-create-dialog .node-identity-fields .chakra-form-control { grid-column: span 3; }
+ .node-create-dialog .node-number-fields .chakra-form-control { grid-column: span 2; }
+}
+@media (max-width: 36em) {
+ .node-create-dialog .node-create-body { padding: 12px 16px; }
+ .node-create-dialog .node-create-layout { grid-template-columns: minmax(0,1fr); gap: 12px; }
+ .node-create-dialog .node-create-layout > .console-form-section:first-child { padding-bottom: 12px; }
+ .node-create-dialog .node-identity-fields .chakra-form-control { grid-column: 1 / -1; }
+ .node-create-dialog .node-create-footer { align-items: flex-start; flex-direction: column; }
+ .node-create-dialog .node-create-actions { order: 1; align-self: stretch; }
+ .node-create-dialog .node-create-actions > button:first-child { flex: 1; }
+ .node-create-dialog .chakra-input, .node-create-dialog .chakra-select, .node-create-dialog .chakra-button { min-height: 44px; }
+ .node-create-dialog .node-option-fields .chakra-checkbox, .node-create-dialog .node-watchdog-row { min-height: 44px; }
+}
+
+/* Consistent type and baseline across both node task dialogs. */
+.node-create-dialog .node-help,
+.node-create-dialog .node-network-fields .chakra-form-control > p { font-size: 12px; line-height: 1.75; color: var(--panel-text-muted); margin-block-start: 4px; font-weight: 400; }
+.node-create-dialog .node-create-layout .console-form-section-heading { line-height: 24px; font-weight: 600; }
+.node-create-dialog .chakra-form__label { line-height: 20px; font-weight: 500; }
+.node-create-dialog .node-option-fields { gap: 8px; }
+.node-create-dialog .node-option-fields .chakra-checkbox { min-height: 32px; align-items: center; }
+.node-create-dialog .node-option-fields .chakra-checkbox__label { font-size: 13px; line-height: 20px; }
+.node-create-dialog .node-watchdog-row { align-items: flex-start; gap: 8px; }
+.node-create-dialog .node-watchdog-row .chakra-switch { margin-block-start: 3px; margin-inline-start: 0; }
+.node-create-dialog .node-watchdog-row > div { min-width: 0; }
+.node-create-dialog .node-watchdog-row > div > p:first-child { font-size: 13px; line-height: 20px; }
+.node-create-dialog .node-create-certificate .console-certificate-row { align-items: center; }
+.node-create-dialog .console-certificate-row > p { line-height: 20px; }
+.node-create-dialog .chakra-select { color-scheme: light; }
+.chakra-ui-dark .node-create-dialog .chakra-select { color-scheme: dark; }
+.node-create-dialog .chakra-select option { background: var(--panel-surface); color: var(--panel-text); }
+.node-watchdog-dialog .node-watchdog-form { padding: 16px 20px; }
+.node-watchdog-dialog .node-watchdog-toggle { align-items: flex-start; }
+.node-watchdog-dialog .node-watchdog-toggle .chakra-switch { margin-block-start: 3px; flex-shrink: 0; }
+.node-watchdog-dialog .node-watchdog-timing { padding-block-start: 12px; border-block-start: 1px solid var(--node-line); }
+.node-watchdog-dialog .node-watchdog-footer { padding-block-start: 12px; border-block-start: 1px solid var(--node-line); }
+.node-watchdog-dialog .chakra-input { text-align: left; }
+@media (max-width: 36em) {
+ .node-watchdog-dialog .node-watchdog-form { padding: 12px 16px; }
+ .node-watchdog-dialog .node-watchdog-toggle { min-height: 44px; }
+}
+
+/* Mobile navigation is a separate task surface, not an expanding page header. */
+@media(max-width: 61.99em) {
+ .operations-sidebar .operations-mobile-topbar { min-height:44px; direction:rtl; }
+ .operations-sidebar .operations-mobile-controls { order:-1; flex-direction:row-reverse; gap:4px; }
+ .operations-sidebar .operations-mobile-controls > * { margin:0; }
+}
+.operations-mobile-drawer.chakra-modal__content, .operations-mobile-drawer.chakra-drawer__content { margin:0; height:100dvh; max-height:100dvh; max-width:min(320px,88vw); border-radius:0; border:0; border-inline-end:1px solid var(--panel-border); background:var(--panel-sidebar); }
+.operations-mobile-drawer > .chakra-modal__header, .operations-mobile-drawer > .chakra-drawer__header { padding:16px; padding-inline-end:60px; background:var(--panel-sidebar); border-block-end:1px solid var(--panel-divider); }
+.operations-mobile-drawer > .chakra-modal__body, .operations-mobile-drawer > .chakra-drawer__body { background:var(--panel-sidebar); padding:12px 16px 24px; }
+.operations-mobile-drawer .mobile-nav-label { padding-inline:12px; margin-block-end:8px; color:var(--panel-text-muted); font-size:12px; font-weight:500; }
+.operations-mobile-drawer .mobile-nav-section { border-block-start:1px solid var(--panel-divider); padding-block-start:16px; margin-block-start:16px; }
+.operations-mobile-drawer .chakra-button { min-height:44px; width:100%; justify-content:flex-start; font-size:14px; padding-inline:12px; font-weight:500; }
+.operations-mobile-drawer nav [aria-current="page"] { background:var(--panel-accent-soft-strong); color:var(--panel-text); border-inline-start:2px solid var(--panel-accent-border); }
+.operations-mobile-drawer .chakra-button__icon { margin-inline-end:8px; }
+
+.operations-mobile-drawer > .chakra-modal__header { padding-block-start:max(16px, env(safe-area-inset-top)); }
+.operations-mobile-drawer > .chakra-modal__body { padding-block-end:max(24px, env(safe-area-inset-bottom)); }
