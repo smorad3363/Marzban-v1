@@ -1125,6 +1125,34 @@ def start_user_expire(db: Session, dbuser: User) -> User:
     return dbuser
 
 
+def activate_waiting_user(db: Session, dbuser: User, now: datetime) -> Optional[User]:
+    """Start an on-hold user's clock and activate it in a single transaction."""
+    db.refresh(dbuser, with_for_update=True)
+    if dbuser.status != UserStatus.on_hold:
+        return None
+    base = dbuser.edit_at or dbuser.created_at
+    observed_use = dbuser.online_at if dbuser.online_at and dbuser.online_at >= base else None
+    timeout_reached = dbuser.on_hold_timeout and dbuser.on_hold_timeout <= now
+    if observed_use is None and not timeout_reached:
+        return None
+    duration = int(dbuser.on_hold_expire_duration or 0)
+    if duration <= 0:
+        raise marzhelp_policy.MarzhelpPolicyError("duration_required", "Waiting user has no finite duration")
+    # online_at is recorded by the traffic collector, not subscription downloads.
+    # Preserve the legacy optional timeout for non-plan on-hold accounts.
+    expire = int((observed_use or now).timestamp()) + duration
+    marzhelp_policy.validate_activation(db, dbuser)
+    marzhelp_policy.validate_start_expiration(db, dbuser, expire)
+    dbuser.expire = expire
+    dbuser.on_hold_expire_duration = None
+    dbuser.on_hold_timeout = None
+    dbuser.status = UserStatus.active
+    dbuser.last_status_change = now
+    db.commit()
+    db.refresh(dbuser)
+    return dbuser
+
+
 def get_system_usage(db: Session) -> System:
     """
     Retrieves system usage information.
