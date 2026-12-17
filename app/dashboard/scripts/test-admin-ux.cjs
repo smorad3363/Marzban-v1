@@ -142,7 +142,8 @@ assert.ok(auditLogs.includes("advancedFiltersOpen"), "audit advanced filters mus
 assert.ok(header.includes("mobileMenuOpen"), "mobile navigation must be collapsed by default");
 assert.ok(overview.includes("<PageHeader"), "dashboard must expose one consistent page heading");
 assert.ok(overview.includes("وضعیت نودها"), "dashboard Owner node summary missing");
-assert.ok(read("src/pages/Users.tsx").includes("mobileUsersOpen"), "Users must retain its mobile visibility toggle");
+const usersPage = read("src/pages/Users.tsx");
+assert.ok(usersPage.includes('aria-expanded={analyticsOpen}') && usersPage.includes('aria-controls="users-analytics"') && usersPage.includes('hidden={!analyticsOpen}') && usersPage.includes("<UsersTablePro />"), "approved responsive users workspace must keep cards visible and analytics collapsed by default");
 assert.ok(http.includes('import.meta.env.VITE_BASE_API || "/api/"'), "production login must retain the /api/ fallback");
 assert.ok(appShell.includes("{isOwner && (") && appShell.includes("<CoreSettingsModal />") && appShell.includes("<HostsDialog />") && appShell.includes("<NodesDialog />"), "Owner-only infrastructure dialogs must be globally mounted without querying restricted APIs for children");
 assert.ok(hostsContext.includes('fetch<HostUpdateImpact>("/hosts/impact"'), "Host save must preview Access Group/User impact");

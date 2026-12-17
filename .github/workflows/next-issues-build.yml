@@ -1,4 +1,4 @@
-name: NewMaster graphite verification and build (isolated policy)
+name: NewMaster graphite verification and build (isolated policy and current user workspace)
 on:
   push:
     branches:
