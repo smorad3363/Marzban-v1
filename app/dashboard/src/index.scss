@@ -344,7 +344,9 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
 }
 @media (min-width: 48em) and (pointer: fine), (min-width: 48em) and (pointer: none) {
   .user-card-actions .user-card-action { min-width: 24px; min-height: 32px; height: 32px; padding: 2px 3px; }
-  .user-card-actions .user-card-action[data-named] { padding-inline: 6px; }
+  .user-card-actions .user-card-action[data-named] { padding-inline: 3px; min-width: 58px; }
+  .user-card-actions .user-card-action:not([data-named]) { width: 24px; flex-basis: 24px; padding-inline: 0; }
+  .user-card-actions .user-card-action:not([data-named]) > span { flex-shrink: 0; }
 }
 @media (min-width: 48em) and (pointer: coarse) {
   .user-card-actions .user-card-action { min-width: 44px; min-height: 44px; }
