@@ -451,10 +451,14 @@ const NodeEditor: FC<{
     refetchOnWindowFocus: false,
   });
 
+  // Only public PEM certificates may be copied or downloaded from this editor.
+  const certificate = nodeSettings.data?.certificate;
+  const publicCertificate = certificate && certificate.includes("-----BEGIN CERTIFICATE-----") &&
+    !/-----BEGIN [^-\r\n]*PRIVATE KEY-----/.test(certificate) ? certificate : null;
   const certificateUrl = useMemo(() => {
-    if (!nodeSettings.data?.certificate) return null;
-    return URL.createObjectURL(new Blob([nodeSettings.data.certificate], { type: "text/plain" }));
-  }, [nodeSettings.data?.certificate]);
+    if (!publicCertificate) return null;
+    return URL.createObjectURL(new Blob([publicCertificate], { type: "text/plain" }));
+  }, [publicCertificate]);
 
   useEffect(() => {
     return () => {
@@ -524,14 +528,46 @@ const NodeEditor: FC<{
   const nodeStatus: Status = node?.status || bandwidthStateToStatus(bandwidth?.state);
 
   const copyCertificate = async () => {
-    const certificate = nodeSettings.data?.certificate;
-    if (!certificate) return;
-    try {
-      await navigator.clipboard.writeText(certificate);
-      toast({ status: "success", title: "گواهی کپی شد" });
-    } catch {
-      toast({ status: "error", title: "کپی گواهی امکان‌پذیر نیست", description: "از گزینه دانلود گواهی استفاده کنید." });
+    if (!publicCertificate) return;
+    const fallback = () => {
+      // Keep the temporary selection inside the modal focus trap. Do not
+      // display or retain the certificate text in the editor.
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const container = active?.closest('[role="dialog"]') || document.body;
+      const field = document.createElement("textarea");
+      field.value = publicCertificate;
+      field.readOnly = true;
+      field.tabIndex = -1;
+      field.setAttribute("aria-hidden", "true");
+      Object.assign(field.style, { position: "fixed", opacity: "0", width: "1px", height: "1px", pointerEvents: "none", insetInlineStart: "0", top: "0" });
+      container.appendChild(field);
+      try {
+        field.focus({ preventScroll: true });
+        field.select();
+        field.setSelectionRange(0, field.value.length);
+        return document.execCommand("copy");
+      } catch {
+        return false;
+      } finally {
+        field.remove();
+        active?.focus({ preventScroll: true });
+      }
+    };
+    let copied = false;
+    // The legacy synchronous path retains the click's transient activation
+    // even when Clipboard API permission is denied (including non-TLS panels).
+    if (document.queryCommandSupported?.("copy")) copied = fallback();
+    if (!copied && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(publicCertificate);
+        copied = true;
+      } catch {
+        copied = false;
+      }
     }
+    toast(copied ? { status: "success", title: "گواهی کپی شد" } : {
+      status: "error", title: "کپی گواهی امکان‌پذیر نیست", description: "از گزینه دانلود گواهی استفاده کنید."
+    });
   };
 
   return (
@@ -574,7 +610,7 @@ const NodeEditor: FC<{
         <HStack mb={4} flexWrap="wrap" spacing={2} justify="space-between">
           <Text fontSize="13px" color="var(--panel-text-muted)">گواهی اتصال Master</Text>
           <HStack flexWrap="wrap">
-            <Button size="sm" variant="outline" isDisabled={!nodeSettings.data?.certificate} onClick={copyCertificate}>کپی گواهی</Button>
+            <Button size="sm" variant="outline" isDisabled={!publicCertificate} onClick={copyCertificate}>کپی گواهی</Button>
             {certificateUrl && <Button as="a" href={certificateUrl} download="ssl_client_cert.pem" size="sm" variant="outline">دانلود گواهی</Button>}
             {nodeSettings.isError && <Button size="sm" variant="ghost" onClick={() => nodeSettings.refetch()}>دریافت مجدد</Button>}
           </HStack>
