@@ -103,6 +103,10 @@ if (process.argv.includes('--record')) {
           continue;
         }
         const index = remaining.indexOf(item);
+        if (file === 'src/pages/Settings.tsx' && key === 'actions' && item === 'isDisabled={uploading}' && index === -1) {
+          assert.equal(actual.actions.filter(action => action === item).length, expected.actions.filter(action => action === item).length - 1, 'Only the removed logo field may lose its upload guard');
+          continue;
+        }
         if (index === -1 && key === 'actions') {
           if (file === "src/components/UserDialog.tsx" && item.includes("if (!date)\n            notifyRequiredDuration();")) {
             const updated = item.replace("if (!date)", "if (!date && !ownerUnlimited)");
