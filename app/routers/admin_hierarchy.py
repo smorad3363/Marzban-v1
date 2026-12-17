@@ -507,6 +507,7 @@ def create_child(
             )
         policy = MarzhelpAdminPolicy(
             billing_mode=values.billing_mode,
+            prevent_user_reset=True,
             total_traffic=0,
             max_users=0 if values.billing_mode == admin_billing.BillingMode.USER_CREDIT else None,
             device_capacity_limit=(
