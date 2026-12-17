@@ -325,7 +325,7 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
 @media (max-width: 30em) { .workspace-stat { padding: 10px 12px; border-bottom: 1px solid var(--panel-border); } }
 
 /* Cards size against the actual available workspace, not the viewport. */
-.user-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(320px, calc((100% - 24px) / 3))), 1fr)); gap: 12px; padding: 8px; align-items: start; }
+.user-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(320px, calc((100% - 24px) / 3))), 1fr)); gap: 12px; padding: 8px; align-items: stretch; }
 .user-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 12px; border: 1px solid var(--panel-border); border-radius: var(--radius-panel); background: var(--panel-surface); box-shadow: none; }
 .user-card[data-selected] { border-color: var(--panel-accent-border); box-shadow: inset 0 0 0 1px var(--panel-accent-border); }
 .user-card-facts { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) max-content; gap: 8px; align-items: start; }
@@ -335,10 +335,16 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
 .user-card-actions .user-card-action { width: auto; min-width: 44px; height: 44px; flex: 0 0 auto; padding-inline: 8px; gap: 4px; }
 .user-card-action-label { display: inline; white-space: nowrap; }
 .user-card-action:active { transform: scale(.97); }
-@media (pointer: fine) {
-  .user-card-actions .user-card-action { min-width: 26px; height: 30px; padding-inline: 4px; }
-  .user-card-actions .user-card-action[data-named] { padding-inline: 8px; }
-  .user-card-action:not([data-named]) .user-card-action-label { display: none; }
+@media (min-width: 48em) {
+  .console-users-workspace .user-card-actions { gap: 2px; }
+  .user-card-actions .user-card-action:not([data-named]) .user-card-action-label { display: none; }
+}
+@media (min-width: 48em) and (pointer: fine), (min-width: 48em) and (pointer: none) {
+  .user-card-actions .user-card-action { min-width: 24px; min-height: 32px; height: 32px; padding: 2px 3px; }
+  .user-card-actions .user-card-action[data-named] { padding-inline: 6px; }
+}
+@media (min-width: 48em) and (pointer: coarse) {
+  .user-card-actions .user-card-action { min-width: 44px; min-height: 44px; }
 }
 @media (max-width: 29.99em) { .user-card-grid { padding: 4px; gap: 8px; } .user-card { padding: 10px; } .user-card-actions .user-card-action { flex: 1 1 auto; } }
 @media (prefers-reduced-motion: reduce) { .user-card-action:active { transform: none; } }
@@ -421,20 +427,29 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
 /* Content-sized controls: short numbers do not consume an entire column. */
 .console-fields { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-start; }
 .console-fields > * { min-width: 0; }
-.console-field-name { flex: 0 1 24ch; max-width: 100%; }
-.console-field-address { flex: 0 1 27ch; max-width: 100%; }
-.console-field-number { flex: 0 1 12ch; max-width: 100%; }
+.console-field-name { flex: 0 1 22ch; max-width: 100%; }
+.console-field-address { flex: 0 1 24ch; max-width: 100%; }
+.console-field-number { flex: 0 1 10ch; max-width: 100%; }
 .console-field-select { flex: 0 1 35ch; max-width: 100%; }
 .console-field-wide { flex: 1 1 100%; max-width: 64ch; }
 .console-option-row { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 8px; padding-block: 4px; }
 .console-compact-form .chakra-form__label { margin-block-end: 4px; font-size: 13px; }
 .console-form-section input[type="number"] { max-inline-size: 18ch; }
-.console-create-region { max-inline-size: 100%; background: var(--panel-surface); }
+.console-create-region { inline-size: min(100%, 58rem); align-self: flex-start; background: var(--panel-surface); }
 .console-node-editor { background: transparent; }
 .console-node-editor .console-node-actions { justify-content: flex-start; padding-block-start: 8px; }
 .console-node-editor .console-form-section-heading { font-size: 14px; }
 .console-node-editor .console-form-section { padding-block: 4px; }
 .console-node-editor .console-form-section + .console-form-section { padding-block-start: 8px; }
+.console-node-secondary { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: flex-start; border-block-start: 1px solid var(--panel-divider); }
+.console-node-secondary > .console-form-section { flex: 1 1 19rem; min-width: 0; }
+.console-node-secondary > .console-form-section + .console-form-section { border: 0; padding-block-start: 4px; }
+.console-node-secondary .console-option-row { align-items: flex-start; }
+.console-bulk-toolbar [data-sticky-bulk-actions] { border-radius: var(--radius-panel); }
+@media (min-width: 48em) and (pointer: fine), (min-width: 48em) and (pointer: none) {
+  .console-compact-form .chakra-input, .console-compact-form .chakra-select, .console-compact-form .chakra-button { min-height: 34px; height: 34px; }
+}
+
 .console-compact-form .console-option-row .chakra-checkbox { max-inline-size: 100%; }
 @media (pointer: coarse) {
   .console-compact-form .chakra-input, .console-compact-form .chakra-select, .console-compact-form .chakra-button { min-height: 44px; }
