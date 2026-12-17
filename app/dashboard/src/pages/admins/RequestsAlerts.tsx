@@ -30,7 +30,7 @@ export const RequestsAlerts = ({ showTitle = true, view = "all" }: { showTitle?:
     const k = `${id}:${action}`;
     const key = keys.current[k] || (keys.current[k] = crypto.randomUUID());
     return fetch(`/admin-management/allocated-traffic-refunds/${id}/${action}`, {method: "POST", body: {idempotency_key: key}});
-  }, {onSuccess: () => { client.invalidateQueries("allocated-refunds"); client.invalidateQueries("account-summary"); client.invalidateQueries("admin-requests-alerts"); client.invalidateQueries("users"); toast({title: "تصمیم ثبت شد", status: "success"}); }, onError: (error) => toast({title: "ثبت تصمیم انجام نشد", description: localizedApiError(error), status: "error"})});
+  }, {onSuccess: () => { client.invalidateQueries("allocated-refunds"); client.invalidateQueries("account-summary"); client.invalidateQueries("admin-requests-alerts"); client.invalidateQueries("users"); toast({title: "تصمیم ثبت شد", status: "success"}); }, onError: (error) => { toast({title: "ثبت تصمیم انجام نشد", description: localizedApiError(error), status: "error"}); }});
   const decide = useMutation(({ item, approve }: { item: RequestItem; approve: boolean }) => fetch(`/admin-management/deletion-requests/${item.id}/decision`, { method: "POST", body: { approve, refund_toman: approve ? Number(amounts[item.id] ?? item.purchase_toman) : 0, note: notes[item.id]?.trim() || null } }), {
     onSuccess: () => { client.invalidateQueries("admin-requests-alerts"); client.invalidateQueries("admin-management"); client.invalidateQueries("account-summary"); client.invalidateQueries("users"); toast({ title: "تصمیم ثبت شد", status: "success" }); },
     onError: (error) => { toast({ title: "ثبت تصمیم انجام نشد", description: localizedApiError(error), status: "error" }); },

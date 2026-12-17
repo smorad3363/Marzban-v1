@@ -338,14 +338,7 @@ export const Settings: FC = () => {
                     </FormControl>
                   </SimpleGrid>
 
-                  <Box p={4} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="12px">
-                    <Text fontWeight="700">ضریب خودکار مدت</Text>
-                    <Text mt={2} fontSize="sm">تا {pricing.duration_base_days} روز ضریب ۱ است. افزایش روزانه به‌تدریج کمتر می‌شود؛ پس از شش ماه بسیار جزئی است و از {pricing.duration_cap_days} روز به بعد روی {pricing.duration_max_multiplier} ثابت می‌ماند.</Text>
-                    <Text mt={2} fontSize="sm">برای ساخت هر اکانت، تنظیم مدت مشخص الزامی است.</Text>
-                    <SimpleGrid mt={3} columns={{ base: 2, md: 4 }} gap={2}>
-                      {pricing.duration_examples.map((example) => <Box key={example.duration_days} p={2} bg="var(--panel-nested)" borderRadius="8px"><Text fontSize="sm">{example.duration_days.toLocaleString("fa-IR")} روز</Text><Badge>{example.multiplier.toLocaleString("fa-IR", { maximumFractionDigits: 4 })}×</Badge></Box>)}
-                    </SimpleGrid>
-                  </Box>
+
 
                   <HStack justify="space-between" wrap="wrap" gap={3}>
                     <Text color="var(--panel-text-muted)" fontSize="sm">

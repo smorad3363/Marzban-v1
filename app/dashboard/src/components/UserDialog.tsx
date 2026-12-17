@@ -1070,7 +1070,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                             isDisabled={disabled || capabilitiesQuery.isLoading}
                             minH="44px"
                           />
-                          <FormHelperText>تعداد روز دلخواه را وارد کنید؛ ضریب روزانه خودکار محاسبه می‌شود و از یک سال به بعد ثابت است.</FormHelperText>
+                          <FormHelperText>تعداد روز دلخواه را وارد کنید.</FormHelperText>
                         </FormControl>
                       )}
                       <FormControl mb={"10px"} display={restrictedCreate ? "none" : "block"}>
