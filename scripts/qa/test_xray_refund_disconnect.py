@@ -55,6 +55,27 @@ def socks(port_no, destination):
         s.close()
         raise
 
+def udp_associate(port_no):
+    control = socket.create_connection(("127.0.0.1", port_no), timeout=3)
+    control.settimeout(3)
+    control.sendall(b"\x05\x01\x00")
+    assert exact(control,2) == b"\x05\x00"
+    control.sendall(b"\x05\x03\x00\x01\x00\x00\x00\x00\x00\x00")
+    reply = exact(control,4)
+    assert reply[:2] == b"\x05\x00" and reply[3] == 1, reply
+    relay = socket.inet_ntoa(exact(control,4))
+    relay_port = struct.unpack("!H",exact(control,2))[0]
+    udp = socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+    udp.settimeout(2)
+    udp.connect(("127.0.0.1" if relay=="0.0.0.0" else relay,relay_port))
+    return control,udp
+
+def udp_echo(sock, destination, payload):
+    header = b"\x00\x00\x00\x01\x7f\x00\x00\x01" + struct.pack("!H", destination)
+    sock.send(header+payload)
+    data = sock.recv(65536)
+    assert data[:3] == b"\x00\x00\x00" and data[3] == 1 and data[10:] == payload, data
+
 def echo(sock, payload):
     sock.sendall(payload)
     assert exact(sock, len(payload)) == payload
@@ -69,6 +90,16 @@ class Echo(socketserver.BaseRequestHandler):
                 self.request.sendall(data)
         except OSError:
             pass
+
+class DatagramEcho(socketserver.BaseRequestHandler):
+    def handle(self):
+        data, sock = self.request
+        self.server.received.append(data)
+        sock.sendto(data,self.client_address)
+
+class DatagramServer(socketserver.ThreadingUDPServer):
+    daemon_threads = True
+    allow_reuse_address = True
 
 class EchoServer(socketserver.ThreadingTCPServer):
     daemon_threads = True
@@ -157,15 +188,18 @@ def run_test(protocol):
         "routing": {"rules": [{"type": "field", "inboundTag": ["in"+str(i)], "outboundTag": "out"+str(i)}
                               for i in range(3)]}
     }
-    with tempfile.TemporaryDirectory() as tmp, EchoServer(("127.0.0.1", 0), Echo) as es:
+    with tempfile.TemporaryDirectory() as tmp, EchoServer(("127.0.0.1", 0), Echo) as es, DatagramServer(("127.0.0.1",0),DatagramEcho) as us:
         threading.Thread(target=es.serve_forever, daemon=True).start()
+        us.received = []
+        threading.Thread(target=us.serve_forever, daemon=True).start()
         path = Path(tmp)
         # Xray blocks loopback by default. Allow only the isolated echo port.
-        server["outbounds"][0]["settings"] = {"finalRules": [{"action": "allow", "ip": ["127.0.0.1/32"], "port": str(es.server_address[1])}]}
+        server["outbounds"][0]["settings"] = {"finalRules": [{"action": "allow", "ip": ["127.0.0.1/32"], "port": str(es.server_address[1])+","+str(us.server_address[1])}]}
         for label, config in (("server",server),("client",client)):
             (path / (label+".json")).write_text(json.dumps(config))
         processes = []
         sockets = []
+        datagrams = []
         try:
             for label, listen in (("server",[api,entry]),("client",local_ports)):
                 with (path / (label+".log")).open("w") as log:
@@ -184,6 +218,13 @@ def run_test(protocol):
                 s = socks(p,destination)
                 sockets.append(s)
                 echo(s, ("before"+str(i)).encode())
+            # UDP associations stay open during the targeted TCP drain.
+            # Test UDP on the two native Shadowsocks transports first.
+            if protocol in ("ss","ss2022"):
+                for i,p in enumerate(local_ports):
+                    control,udp = udp_associate(p)
+                    datagrams.append((control,udp))
+                    udp_echo(udp,us.server_address[1],("udp-before"+str(i)).encode())
             # Ordinary removal does not terminate an existing stream.
             assert "Removed 1 user(s)" in remove(emails[0])
             echo(sockets[0], b"ordinary-removal-preserved")
@@ -199,6 +240,18 @@ def run_test(protocol):
                     pass
                 else:
                     raise AssertionError("target stream survived")
+            if datagrams:
+                for i in (0,1):
+                    payload = ("udp-refunded-"+str(i)).encode()
+                    try:
+                        udp_echo(datagrams[i][1],us.server_address[1],payload)
+                    except (TimeoutError,ConnectionResetError):
+                        pass
+                    else:
+                        raise AssertionError("refunded UDP session survived")
+                    assert payload not in us.received, "refunded packet reached destination"
+                udp_echo(datagrams[2][1],us.server_address[1],b"udp-unrelated-after")
+                print(protocol,"UDP_REFUND_BLOCKED / OTHER_UNINTERRUPTED",flush=True)
             for n in range(3):
                 echo(sockets[2], ("unrelated-after"+str(n)).encode())
             # Idempotent strict request: no unrelated connections affected.
@@ -219,6 +272,9 @@ def run_test(protocol):
                     print(label, log.read_text()[-3000:], file=sys.stderr)
             raise
         finally:
+            for control,udp in datagrams:
+                udp.close()
+                control.close()
             for s in sockets:
                 s.close()
             for p in reversed(processes):
@@ -229,6 +285,7 @@ def run_test(protocol):
                     p.kill()
                     p.wait()
             es.shutdown()
+            us.shutdown()
 
 for protocol in sys.argv[2:] or PROTOCOLS:
     run_test(protocol)
