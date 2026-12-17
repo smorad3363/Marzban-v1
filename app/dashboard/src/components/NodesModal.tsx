@@ -26,15 +26,14 @@ export const NodesDialog: FC = () => {
         isOpen={isEditingNodes}
         onClose={onClose}
         scrollBehavior="inside"
-        size="full"
+        size="6xl"
       >
         <ModalOverlay bg="var(--panel-overlay)" backdropFilter="blur(5px)" />
         <ModalContent
           mx={{ base: 2, md: 4 }}
           my={{ base: 2, md: 4 }}
           w={{ base: "calc(100% - 16px)", md: "calc(100% - 32px)" }}
-          maxW="7xl"
-          h={{ base: "calc(100dvh - 16px)", md: "calc(100dvh - 32px)" }}
+          maxW="min(72rem, calc(100vw - 32px))"
           maxH={{ base: "calc(100dvh - 16px)", md: "calc(100dvh - 32px)" }}
           borderWidth="1px"
           borderColor="var(--panel-border)"
@@ -45,7 +44,7 @@ export const NodesDialog: FC = () => {
           <ModalHeader
             ps={{ base: 4, md: 5 }}
             pe="64px"
-            py={4}
+            py={2.5}
             borderBottomWidth="1px"
             borderColor="var(--panel-border)"
           >
@@ -59,7 +58,7 @@ export const NodesDialog: FC = () => {
             </HStack>
           </ModalHeader>
           <ModalCloseButton mt={2} />
-          <ModalBody px={{ base: 3, md: 6 }} py={{ base: 4, md: 5 }}>
+          <ModalBody px={{ base: 3, md: 4 }} py={3}>
             <NodesManagementWorkspace />
           </ModalBody>
         </ModalContent>
