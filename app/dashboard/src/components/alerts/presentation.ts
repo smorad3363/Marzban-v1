@@ -65,7 +65,7 @@ export function takeNewCriticalAlerts(actor: string, items: Incident[], storage 
     }
   } catch (_) { /* Private browsing or a corrupt receipt must not break the panel. */ }
   const fresh = priorityIncidents(items).filter(item => !item.resolved_at && !item.seen
-    && item.severity === "critical" && item.revision > (remembered.get(item.id) || 0));
+    && (item.severity === "critical" || Array.isArray(item.details.followup_messages) && item.details.followup_messages.length > 0) && item.revision > (remembered.get(item.id) || 0));
   for (const item of items) {
     if (item.seen || fresh.includes(item)) {
       const revision = Math.max(item.revision, remembered.get(item.id) || 0);

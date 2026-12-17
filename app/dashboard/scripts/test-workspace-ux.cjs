@@ -43,7 +43,8 @@ function load(file) {
 }
 Module._load = function(name, parent, ...rest) {
  if (parent?.filename.startsWith(root)) {
-   if (name === '@chakra-ui/react') return chakra;
+   if (name === './alerts/presentation') return { alertTime:v=>v, fa:v=>String(v) };
+    if (name === '@chakra-ui/react') return chakra;
    if (name === 'service/http') return { fetch:api };
    if (name === 'hooks/useGetUser') return { default:() => ({ userData:actor,getUserIsSuccess:true }) };
    if (name === 'contexts/DashboardContext') { const useDashboard=()=>({ filters:{},onFilterChange(){} });useDashboard.getState=()=>({refetchUsers(){}});return {useDashboard}; }

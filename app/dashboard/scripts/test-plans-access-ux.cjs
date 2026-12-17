@@ -43,6 +43,7 @@ function loadSource(file) {
 }
 Module._load = function (name, parent, ...rest) {
   if (parent?.filename.startsWith(root)) {
+    if (name === './alerts/presentation') return { alertTime:v=>v, fa:v=>String(v) };
     if (name === '@chakra-ui/react') return mockChakra;
     if (name === 'service/http') return { fetch };
     if (name === 'hooks/useGetUser') return { default: () => ({ getUserIsPending: false }) };
