@@ -665,6 +665,7 @@ const NodeEditor: FC<{
             </Box>
             </FormSection>
 
+            <Box className="console-node-secondary">
             <FormSection title="شبکه و منبع IP">
               <Box className="console-fields">
                 <FormControl className="console-field-select">
@@ -758,6 +759,7 @@ const NodeEditor: FC<{
               )}
             />
             </Box></FormSection>
+            </Box>
 
             <HStack className="console-node-actions" flexWrap="wrap">
               {!isNew && node && (
@@ -1066,30 +1068,24 @@ export const NodesManagementWorkspace: FC = () => {
   ];
 
   return (
-    <VStack align="stretch" spacing={6}>
+    <VStack align="stretch" spacing={3}>
       <Box
         className="console-node-summary"
         borderWidth="1px"
         borderColor="var(--panel-border)"
         borderRadius="14px"
-        p={{ base: 3, md: 4 }}
+        p={3}
       >
-        <HStack justify="space-between" align="start" gap={3} flexWrap="wrap">
-          <Box>
-            <Text fontSize="md" fontWeight="500">وضعیت اتصال و ترافیک</Text>
-          </Box>
+        <HStack justify="space-between" align="center" gap={2} flexWrap="wrap">
+          <HStack gap={2} flexWrap="wrap"><Text fontSize="sm" fontWeight="500">پهنای‌باند لحظه‌ای (دانلود و آپلود)</Text><Text dir="ltr" fontSize="md" fontWeight="500" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatRate(bandwidth.data?.total_bps)}</Text></HStack>
           <Button
+            size="sm"
             colorScheme="primary"
             leftIcon={<PlusIcon width={18} />}
             onClick={() => setSelectedKey("new")}
           >
             افزودن نود
           </Button>
-        </HStack>
-
-        <HStack mt={3} pt={3} borderTopWidth="1px" borderColor="var(--panel-border)" justify="space-between" flexWrap="wrap">
-          <Text fontSize="sm" color="var(--panel-text-muted)">پهنای‌باند لحظه‌ای (دانلود و آپلود)</Text>
-          <Text dir="ltr" fontSize="lg" fontWeight="500" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatRate(bandwidth.data?.total_bps)}</Text>
         </HStack>
       </Box>
 
