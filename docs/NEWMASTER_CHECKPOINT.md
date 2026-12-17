@@ -1,0 +1,22 @@
+# NewMaster follow-up checkpoint
+Date: 2026-12-17. Branch: fix/newmaster-panel-bugs-next. Baseline: b2b9f829a807bad90dca729ed63ad87254aadae9.
+Staging only: NewMaster 65.109.184.160. No merge to main, no production deployment, no incompatible sales API changes. Preserve all users, historical accounting and balances. Read AGENTS.md and project instructions before changes. Resume from latest branch HEAD, not the baseline; do not repeat completed work.
+
+## Acceptance checklist
+- [ ] A1 Access Group permission inheritance for child Admins; parent can restrict; no privilege escalation through any ancestor, reparent or API. Preserve existing authorized subscriptions.
+- [ ] A2 Reproduce child Admin user creation failure; diagnose HTTP 521 separately from application authorization. Verify real end-to-end.
+- [ ] A3 Real singleton OWNER can create own service with unlimited duration/traffic; UI and API parity; no exemption for Admin-owned service.
+- [ ] B1 Custom users bound to Access Groups update on inbound/protocol changes. Handle unbound existing users without granting unauthorized network access. Preserve credentials and commercial fields.
+- [ ] B2 New plan users activate duration on first real use, not creation or subscription fetch. Existing users unaffected. Preserve API schema; validate activation, renewals, trial behavior.
+- [ ] C1 Exactly three commercial modes for ADMIN: ALLOCATED_TRAFFIC, USED_TRAFFIC, USER_CREDIT. No mixed commercial quota. Review legacy mode migration and reconcile ledger without losing balances; roles remain OWNER/ADMIN only.
+- [ ] C2 Direct deletion must not inadvertently return allocated credit or paid plan money. Explicit allocated refund request: consumption <1 GiB auto-approve unused volume only; >=1 GiB direct-parent review. Review unit conventions and active-service shutdown, concurrent accounting, repeat requests, renewal baselines and reset history. No double credit (money or volume). Paid unused-plan money policy not yet explicitly settled: preserve documented behavior until clarified, report.
+- [ ] C3 Used-traffic deletion preserves lifetime usage (including reset history), weighted charges and ancestor accounting; no refund of consumed traffic. Check last usage collection/race, deletion/renewal/reset paths.
+- [ ] C4 User-credit count deletion releases active account capacity per current design, not an automatic monetary refund for used plan.
+- [ ] D1 New Admins default manual usage reset disabled. Preserve existing permissions unless explicitly changed. Real Owner override, actor + target policy and ancestor checks; plan-paid reset must not grant free quota; exact opt-in rules for allocated/account modes require review, do not invent policy. Preserve lifetime accounting. Test single and alternate routes.
+- [ ] E1 Only Owner's Node bandwidth graph raw/unweighted; all other existing usage views and financial calculations retain coefficients. Remove coefficient explanatory text/labels outside Nodes. Test mixed coefficients and history.
+- [ ] F1 Central error handling: clear Persian message for public domain errors, HTTP/network/Cloudflare transport errors, validation fields and trace ID; no leaked internals or unsafe blind retry. Preserve API compatibility. Audit static code mapping and UI.
+- [ ] G1 Run targeted regression + relevant MySQL tests, dashboard contracts/build and installer contracts; backup staging, apply exact commit, verify health and API, verify pinned installer parity. No production or main modifications.
+
+## Progress
+2026-12-17: baseline branch HEAD verified at b2b9f829a807bad90dca729ed63ad87254aadae9; NewMaster online. Prior investigation: explicit group allowlists lack inheritance; plan create payload uses absolute expiry, frontend sends active; real owner saji ID 1; custom unbound users not synced; deletion money and allocated refund are independent; used_traffic_spend sums current + resets + deleted history; manual reset policy checks target owner only and defaults false for prevent_user_reset; HTTP 521 not reproduced; 216 statically extracted domain/status codes, 168 without explicit Persian mapping in audit (not exhaustive runtime coverage). No new implementation or tests yet.
+Next: inspect current source and regression fixtures; implement discrete fixes with tests and commit checkpoints, then integrated staging deploy. Keep this file updated with exact commits, commands, results, blockers and next action.
