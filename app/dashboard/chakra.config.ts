@@ -36,7 +36,7 @@ const badgeVariant = (variant: "solid" | "subtle" | "outline") => (p: any) => {
 export const theme = extendTheme({
   config: { initialColorMode: "dark", useSystemColorMode: false },
   fonts: { heading: "Inter, Vazirmatn, sans-serif", body: "Inter, Vazirmatn, sans-serif", mono: "ui-monospace, SFMono-Regular, Consolas, monospace" },
-  colors: { primary: { 50: "#eaf7f2", 100: "#ccede1", 200: "#a3e1ce", 300: "#82d9c2", 400: "#65d6bd", 500: "#0e9277", 600: "#0b7560", 700: "#095e4e", 800: "#064c40", 900: "#063c32" } },
+  colors: { primary: { 50: "#f4f4f5", 100: "#e4e4e7", 200: "#d4d4d8", 300: "#a1a1aa", 400: "#81818a", 500: "#62626b", 600: "#41454d", 700: "#30343b", 800: "#232325", 900: "#18181a" } },
   shadows: { outline: "0 0 0 3px var(--panel-accent-soft)", panel: "var(--shadow-panel)", elevated: "var(--shadow-elevated)" },
   radii: { md: "10px", lg: "12px", xl: "16px", '2xl': "20px" },
   styles: { global: {

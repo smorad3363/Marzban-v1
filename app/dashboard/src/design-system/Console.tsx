@@ -7,7 +7,7 @@ export const PageHeader: FC<{ title: ReactNode; description?: ReactNode; eyebrow
     <Flex gap={3} justify="space-between" align={{ base: "start", md: "center" }} direction={{ base: "column", md: "row" }}>
       <Box minW={0} flex="1">
         {eyebrow && <HStack color="var(--panel-accent)" spacing={2} mb={1} fontSize="xs" fontWeight="600">{icon}{eyebrow}</HStack>}
-        <Text as="h1" fontSize={{ base: "21px", md: "25px" }} fontWeight="700" lineHeight="1.5" letterSpacing="-.025em">{title}</Text>
+        <Text as="h1" fontSize={{ base: "21px", md: "25px" }} fontWeight="700" lineHeight="1.5" letterSpacing="normal">{title}</Text>
         {description && <Text mt={1} color="var(--panel-text-muted)" fontSize="sm" maxW="72ch" lineHeight="1.9">{description}</Text>}
       </Box>
       {actions && <Flex className="console-page-actions" flexShrink={0} gap={2} align="center" flexWrap="wrap">{actions}</Flex>}
@@ -52,6 +52,6 @@ export const TechnicalValue: FC<BoxProps> = props => <Box as="bdi" dir="ltr" fon
 export function useChartPalette() {
   const { colorMode } = useColorMode();
   return colorMode === "dark"
-    ? { accent: "#65d6bd", text: "#a1adaa", grid: "#27312e", surface: "#141b18", success: "#79d6a2", danger: "#ff9e98", warning: "#edc37c", info: "#8ac5ed", mode: "dark" as const }
-    : { accent: "#0b7560", text: "#55635d", grid: "#e2e8e4", surface: "#ffffff", success: "#187244", danger: "#b63232", warning: "#8b5c15", info: "#246b97", mode: "light" as const };
+    ? { accent: "#9dbbe0", text: "#a5a5ad", grid: "#323236", surface: "#19191b", success: "#79d6a2", danger: "#ff9e98", warning: "#edc37c", info: "#8ac5ed", mode: "dark" as const }
+    : { accent: "#365e92", text: "#62626b", grid: "#dedee2", surface: "#ffffff", success: "#187244", danger: "#b63232", warning: "#8b5c15", info: "#246b97", mode: "light" as const };
 }

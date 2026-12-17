@@ -1,4 +1,4 @@
-import { EmptyState, Metric, PageHeader, SectionHeader, Surface, useChartPalette } from "design-system/Console";
+import { EmptyState, PageHeader, SectionHeader, Surface, useChartPalette } from "design-system/Console";
 import {
   Alert,
   AlertIcon,
@@ -59,7 +59,8 @@ const credit = (value: number | null | undefined) => value == null ? "نامحد
 const parseUtcDate = (value: string) => new Date(/(?:Z|[+-]\d\d:\d\d)$/.test(value) ? value : `${value}Z`);
 
 const formatTraffic = (value?: number | null) => {
-  const amount = Number(value || 0);
+  if (value == null || !Number.isFinite(value)) return "—";
+  const amount = value;
   const units = ["B", "KB", "MB", "GB", "TB", "PB"];
   if (amount <= 0) return "۰ B";
   const index = Math.min(Math.floor(Math.log(amount) / Math.log(1024)), units.length - 1);
@@ -99,7 +100,7 @@ const relativeTime = (value: string) => {
 };
 
 const Panel: FC<{ children: React.ReactNode; minH?: string | number }> = ({ children, minH }) => <Surface minH={minH} p={{ base: 4, md: 5 }}>{children}</Surface>;
-const MetricCard: FC<{ label: string; value: string; hint: string; icon: ReactElement; tone?: "gold" | "green" | "blue" | "red" }> = ({ tone = "gold", ...props }) => <Metric {...props} tone={tone === "green" ? "var(--panel-success)" : tone === "red" ? "var(--panel-danger)" : tone === "blue" ? "var(--panel-info)" : "var(--panel-accent)"} />;
+const MetricCard: FC<{ label: string; value: string; hint: string; icon: ReactElement; tone?: "gold" | "green" | "blue" | "red" }> = ({ tone = "gold", ...props }) => <Box minW={0} px={3} py={2} borderInlineStart="1px solid" borderColor="var(--panel-border)" sx={{ "&:first-of-type": { borderInlineStart: 0 } }}><Text fontSize="13px" color="var(--panel-text-muted)">{props.label}</Text><Text fontSize={{ base: "xl", md: "2xl" }} fontWeight="500" sx={{ fontVariantNumeric: "tabular-nums" }} color={tone === "red" ? "var(--panel-danger)" : "var(--panel-text)"}>{props.value}</Text><Text fontSize="13px" color="var(--panel-text-muted)">{props.hint}</Text></Box>;
 const SectionTitle = SectionHeader;
 
 const AttentionList: FC<{ items: DashboardAttentionUser[]; onOpen: (username: string) => void }> = ({ items, onOpen }) => (
@@ -199,8 +200,8 @@ export const DashboardOverview: FC<{ embedded?: boolean }> = ({ embedded = false
     chart: { toolbar: { show: false }, zoom: { enabled: false }, animations: { enabled: false }, background: "transparent", fontFamily: "Vazirmatn" },
     colors: [chartPalette.accent],
     dataLabels: { enabled: false },
-    stroke: { curve: "smooth", width: 2.4 },
-    fill: { type: "gradient", gradient: { shadeIntensity: 0.25, opacityFrom: 0.24, opacityTo: 0.02, stops: [0, 90, 100] } },
+    stroke: { curve: "straight", width: 2 },
+    fill: { type: "solid", opacity: 0.1 },
     grid: { borderColor: chartPalette.grid, strokeDashArray: 3 },
     xaxis: { type: "datetime", labels: { style: { colors: chartPalette.text, fontSize: "10px" }, datetimeUTC: false }, axisBorder: { show: false }, axisTicks: { show: false } },
     yaxis: { labels: { style: { colors: chartPalette.text, fontSize: "10px" }, formatter: (value) => formatTraffic(value) } },
@@ -228,16 +229,7 @@ export const DashboardOverview: FC<{ embedded?: boolean }> = ({ embedded = false
     { label: "در انتظار", value: data.on_hold_users, color: chartPalette.warning },
     { label: "محدود", value: data.limited_users, color: chartPalette.info },
   ];
-  const statusOptions: ApexOptions = {
-    chart: { animations: { enabled: false }, background: "transparent", fontFamily: "Vazirmatn" },
-    colors: statusItems.map((item) => item.color),
-    labels: statusItems.map((item) => item.label),
-    legend: { show: false },
-    dataLabels: { enabled: false },
-    stroke: { width: 2, colors: [chartPalette.surface] },
-    plotOptions: { pie: { donut: { size: "72%", labels: { show: true, name: { show: true, color: chartPalette.text }, value: { show: true, color: chartPalette.text, formatter: (value) => fa(Number(value)) }, total: { show: true, label: "کاربر", color: chartPalette.text, formatter: () => fa(data.total_users) } } } } },
-    tooltip: { theme: chartPalette.mode },
-  };
+
 
   const accountData = account.data;
   const quota = capabilities.data?.quota;
@@ -265,9 +257,9 @@ export const DashboardOverview: FC<{ embedded?: boolean }> = ({ embedded = false
       } />}
 
 
-      {!embedded && <SimpleGrid columns={{ base: 2, xl: 5 }} gap={3}>
+      {!embedded && <SimpleGrid columns={{ base: 2, xl: 5 }} gap={2} py={2} borderBottom="1px solid" borderColor="var(--panel-border)">
         <MetricCard label={isOwner ? "کل کاربران" : "کاربران من"} value={fa(data.total_users)} hint={isOwner ? "کل کاربران قابل مشاهده" : "در محدوده مجاز حساب شما"} icon={<UsersMetricIcon />} />
-        <MetricCard label="آنلاین الآن" value={fa(data.online_users)} hint={`فعالیت ثبت‌شده در ${fa(data.online_window_seconds)} ثانیه اخیر`} icon={<OnlineMetricIcon />} tone="blue" />
+        <MetricCard label="فعالیت اخیر" value={fa(data.online_users)} hint={`ترافیک ثبت‌شده در ${fa(data.online_window_seconds)} ثانیه اخیر`} icon={<OnlineMetricIcon />} tone="blue" />
         <MetricCard label="فعال" value={fa(data.active_users)} hint="کاربران با وضعیت فعال" icon={<ActiveMetricIcon />} tone="green" />
         <MetricCard label="نیازمند توجه" value={fa(data.attention_count)} hint="براساس وضعیت، حجم، انقضا و Device Limit" icon={<AttentionMetricIcon />} tone={data.attention_count ? "red" : "green"} />
         {isOwner ? (
@@ -278,8 +270,8 @@ export const DashboardOverview: FC<{ embedded?: boolean }> = ({ embedded = false
       </SimpleGrid>}
 
       <SimpleGrid columns={{ base: 1, xl: 12 }} gap={4} alignItems="stretch">
-        <Box gridColumn={{ xl: "span 6" }}>
-          <Panel minH="390px">
+        <Box gridColumn={{ xl: "span 8" }}>
+          <Panel>
             <SectionTitle
               title={isOwner ? "مصرف کل کاربران" : "مصرف کاربران من"}
               description="روند مصرف ترافیک در بازهٔ انتخاب‌شده"
@@ -302,18 +294,18 @@ export const DashboardOverview: FC<{ embedded?: boolean }> = ({ embedded = false
           </Panel>
         </Box>
 
-        <Box gridColumn={{ xl: "span 3" }}>
-          <Panel minH="390px">
+        <Box gridColumn={{ xl: "span 4" }}>
+          <Panel>
             <SectionTitle title={isOwner ? "وضعیت کاربران" : "وضعیت کاربران من"} description="توزیع وضعیت‌های واقعی کاربران" />
-            <Box maxW="230px" mx="auto"><Chart type="donut" height={220} options={statusOptions} series={statusItems.map((item) => item.value)} /></Box>
+            <Box maxW="100%" mb={3}><HStack spacing={0} h="8px" overflow="hidden" borderRadius="4px" bg="var(--panel-nested)" aria-hidden="true">{statusItems.filter(item => item.value > 0).map(item => <Box key={item.label} flex={item.value} h="full" bg={item.color} />)}</HStack></Box>
             <Stack spacing={1.5} mt={1}>
               {statusItems.map((item) => <HStack key={item.label} justify="space-between"><HStack><Box boxSize="7px" bg={item.color} borderRadius="full" /><Text fontSize="xs" color="var(--panel-text-muted)">{item.label}</Text></HStack><Text fontSize="xs" fontWeight="700">{fa(item.value)}</Text></HStack>)}
             </Stack>
           </Panel>
         </Box>
 
-        <Box gridColumn={{ xl: "span 3" }}>
-          <Panel minH="390px">
+        <Box gridColumn={{ xl: "span 12" }}>
+          <Panel>
             <SectionTitle title={isOwner ? "نیازمند توجه" : "نیازمند تمدید / توجه"} description="مهم‌ترین موارد در محدوده مجاز" action={<Button size="xs" variant="ghost" color="var(--panel-accent)" onClick={openUsers}>مشاهده همه</Button>} />
             <AttentionList items={data.attention_users} onOpen={openUser} />
           </Panel>
@@ -365,7 +357,7 @@ export const DashboardOverview: FC<{ embedded?: boolean }> = ({ embedded = false
                 <HStack justify="space-between"><Text fontSize="xs" color="var(--panel-text-muted)">مانده اعتبار</Text><Text fontSize="sm" fontWeight="700">{toman(accountData.money_balance_toman)}</Text></HStack>
                 <HStack justify="space-between"><Text fontSize="xs" color="var(--panel-text-muted)">سقف اعتبار</Text><Text fontSize="sm" fontWeight="700">{credit(quota?.credit_limit)}</Text></HStack>
                 <HStack justify="space-between"><Text fontSize="xs" color="var(--panel-text-muted)">اعتبار مصرف‌شده</Text><Text fontSize="sm" fontWeight="700">{quota ? credit(quota.credit_used) : "—"}</Text></HStack>
-                <HStack justify="space-between"><Text fontSize="xs" color="var(--panel-text-muted)">مانده اعتبار</Text><Text fontSize="sm" fontWeight="700">{credit(quota?.credit_remaining)}</Text></HStack>
+                <HStack justify="space-between"><Text fontSize="xs" color="var(--panel-text-muted)">مانده سهمیه</Text><Text fontSize="sm" fontWeight="700">{credit(quota?.credit_remaining)}</Text></HStack>
                 <HStack justify="space-between"><Text fontSize="xs" color="var(--panel-text-muted)">سهمیه تست باقی‌مانده</Text><Text fontSize="sm" fontWeight="700">{fa(trialRemaining)}</Text></HStack>
                 {quota?.credit_usage_percent != null && <Progress value={Math.min(100, quota.credit_usage_percent)} size="sm" borderRadius="full" colorScheme={quota.credit_usage_percent >= 85 ? "red" : "yellow"} />}
               </Stack>

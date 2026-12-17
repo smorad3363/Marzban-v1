@@ -3,23 +3,23 @@
 @font-face { font-family: Inter; font-style: normal; font-weight: 100 900; font-display: swap; src: url('/statics/fonts/inter-latin.woff2') format('woff2'); }
 :root, .chakra-ui-light {
   color-scheme: light;
-  --panel-bg: #f4f6f3;
+  --panel-bg: #f5f5f6;
   --panel-surface: #ffffff;
-  --panel-glass: rgba(255,255,255,.84);
-  --panel-sidebar: rgba(250,252,249,.9);
-  --panel-nested: #f1f5f1;
+  --panel-glass: #ffffff;
+  --panel-sidebar: #fafafa;
+  --panel-nested: #f0f0f2;
   --panel-input: #ffffff;
-  --panel-border: #e0e7e1;
-  --panel-border-strong: #7f9386;
-  --panel-text: #18251e;
-  --panel-text-body: #354b3f;
-  --panel-text-muted: #5c6f62;
-  --panel-accent: #0b7560;
-  --panel-accent-hover: #095e4e;
+  --panel-border: #dedee2;
+  --panel-border-strong: #85858c;
+  --panel-text: #19191b;
+  --panel-text-body: #43434a;
+  --panel-text-muted: #62626b;
+  --panel-accent: #41454d;
+  --panel-accent-hover: #30343b;
   --panel-accent-contrast: #ffffff;
-  --panel-accent-soft: rgba(11,117,96,.07);
-  --panel-accent-soft-strong: rgba(11,117,96,.13);
-  --panel-accent-border: #90bfae;
+  --panel-accent-soft: rgba(65,69,77,.07);
+  --panel-accent-soft-strong: rgba(65,69,77,.12);
+  --panel-accent-border: #a5a6ad;
   --panel-success: #187244;
   --panel-success-soft: rgba(24,114,68,.08);
   --panel-success-border: #a0cbb0;
@@ -32,11 +32,11 @@
   --panel-info: #246b97;
   --panel-info-soft: rgba(36,107,151,.07);
   --panel-info-border: #a7c9dd;
-  --panel-muted-soft: rgba(56,79,63,.045);
-  --panel-row-alt: rgba(56,79,63,.018);
-  --panel-row-hover: rgba(11,117,96,.05);
-  --panel-overlay: rgba(14,25,19,.35);
-  --panel-glow: rgba(96,171,130,.055);
+  --panel-muted-soft: rgba(40,40,48,.045);
+  --panel-row-alt: rgba(40,40,48,.018);
+  --panel-row-hover: rgba(40,40,48,.05);
+  --panel-overlay: rgba(18,18,20,.35);
+  --panel-glow: transparent;
   --radius-panel: 18px;
   --radius-control: 10px;
   --shadow-panel: 0 1px 2px rgba(24,37,30,.025), 0 4px 20px rgba(24,37,30,.025);
@@ -46,23 +46,23 @@
 }
 .chakra-ui-dark {
   color-scheme: dark;
-  --panel-bg: #0b100e;
-  --panel-surface: #141b18;
-  --panel-glass: rgba(20,27,24,.88);
-  --panel-sidebar: rgba(15,22,18,.94);
-  --panel-nested: #1b2520;
-  --panel-input: #111915;
-  --panel-border: #2a372f;
-  --panel-border-strong: #5c7063;
-  --panel-text: #edf3ee;
-  --panel-text-body: #c1cfc5;
-  --panel-text-muted: #a1b0a6;
-  --panel-accent: #65d6bd;
-  --panel-accent-hover: #87e3ce;
-  --panel-accent-contrast: #08251c;
-  --panel-accent-soft: rgba(101,214,189,.08);
-  --panel-accent-soft-strong: rgba(101,214,189,.14);
-  --panel-accent-border: #3f7d6b;
+  --panel-bg: #141415;
+  --panel-surface: #19191b;
+  --panel-glass: #19191b;
+  --panel-sidebar: #0f0f10;
+  --panel-nested: #232325;
+  --panel-input: #232325;
+  --panel-border: #323236;
+  --panel-border-strong: #77777f;
+  --panel-text: #ededed;
+  --panel-text-body: #c7c7cc;
+  --panel-text-muted: #a5a5ad;
+  --panel-accent: #dedee1;
+  --panel-accent-hover: #f1f1f2;
+  --panel-accent-contrast: #18181a;
+  --panel-accent-soft: rgba(222,222,225,.07);
+  --panel-accent-soft-strong: rgba(222,222,225,.12);
+  --panel-accent-border: #77777f;
   --panel-success: #79d6a2;
   --panel-success-soft: rgba(121,214,162,.09);
   --panel-success-border: #3c7150;
@@ -75,11 +75,11 @@
   --panel-info: #8ac5ed;
   --panel-info-soft: rgba(138,197,237,.08);
   --panel-info-border: #426982;
-  --panel-muted-soft: rgba(193,207,197,.045);
-  --panel-row-alt: rgba(193,207,197,.015);
-  --panel-row-hover: rgba(101,214,189,.045);
-  --panel-overlay: rgba(0,8,4,.64);
-  --panel-glow: rgba(96,171,130,.035);
+  --panel-muted-soft: rgba(199,199,204,.05);
+  --panel-row-alt: rgba(199,199,204,.02);
+  --panel-row-hover: rgba(199,199,204,.065);
+  --panel-overlay: rgba(0,0,0,.64);
+  --panel-glow: transparent;
   --shadow-panel: 0 1px 2px rgba(0,0,0,.1);
   --shadow-elevated: 0 20px 64px rgba(0,0,0,.4), 0 2px 8px rgba(0,0,0,.2);
   --shadow-row: none;
@@ -88,7 +88,7 @@ html { scroll-padding-block: 100px; }
 body, #root { min-height: 100vh; min-height: 100dvh; }
 body { overflow-wrap: anywhere; background: var(--panel-bg); color: var(--panel-text); -webkit-font-smoothing: antialiased; }
 html[lang^="fa"] body, html[lang^="fa"] button, html[lang^="fa"] input, html[lang^="fa"] select, html[lang^="fa"] textarea { font-family: Vazirmatn, Inter, sans-serif; }
-html[lang^="fa"] .chakra-table th, html[lang^="fa"] .chakra-form__label { letter-spacing: normal; text-transform: none; }
+html[lang^="fa"] .chakra-table th, html[lang^="fa"] .chakra-form__label, html[lang^="fa"] h1, html[lang^="fa"] h2, html[lang^="fa"] .console-metric { letter-spacing: normal; text-transform: none; }
 * { scrollbar-color: var(--panel-border-strong) transparent; scrollbar-width: thin; }
 a, button, [role="button"] { touch-action: manipulation; }
 button, [role="button"] { user-select: none; }
@@ -96,10 +96,10 @@ button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
 :focus-visible { outline: 2px solid var(--panel-accent); outline-offset: 3px; }
 .console-skip-link { position: fixed; top: -100px; inset-inline-start: 20px; z-index: 2000; padding: 12px 20px; color: var(--panel-accent-contrast); background: var(--panel-accent); border-radius: 10px; }
 .console-skip-link:focus { top: 12px; }
-.operations-shell { background-image: radial-gradient(ellipse at 70% 0%, var(--panel-glow), transparent 55%); }
-.operations-sidebar { backdrop-filter: blur(12px); }
+.operations-shell { background: var(--panel-bg); }
+.operations-sidebar { background: var(--panel-sidebar); }
 .operations-sidebar nav .chakra-button { min-height: 46px; font-size: 13px; font-weight: 500; padding-inline: 14px; gap: 4px; border: 1px solid transparent; }
-.operations-sidebar nav [aria-current="page"] { background: var(--panel-accent-soft-strong); border-color: var(--panel-accent-border); color: var(--panel-accent); box-shadow: inset 0 1px 0 var(--panel-accent-soft); }
+.operations-sidebar nav [aria-current="page"] { background: var(--panel-accent-soft-strong); border-color: var(--panel-border); color: var(--panel-text); box-shadow: none; }
 .operations-sidebar nav .chakra-button__icon { margin-inline-end: 8px; }
 .console-brand-symbol { width: 38px; height: 38px; display: grid; place-items: center; color: var(--panel-accent); background: var(--panel-accent-soft); border: 1px solid var(--panel-accent-border); border-radius: 12px; flex-shrink: 0; }
 .console-workspace-bar { min-height: 65px; padding-block: 12px; margin-bottom: 28px; border-bottom: 1px solid var(--panel-border); gap: 16px; }
