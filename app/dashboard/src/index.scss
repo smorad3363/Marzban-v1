@@ -413,6 +413,15 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
   .console-users-workspace .user-card { padding: 12px; }
 }
 
+/* Keep account and network management controls on one shared rhythm. */
+.console-admin-summary { background: var(--panel-surface); border: 1px solid var(--panel-border); border-radius: var(--radius-panel); padding: 8px; }
+.console-admin-list .console-admin-table { border: 0; border-radius: 0; }
+.console-admin-table .chakra-table td { white-space: normal; overflow-wrap: anywhere; padding-inline: 8px; }
+.console-admin-table .chakra-table th { padding-inline: 8px; }
+.console-admin-actions .chakra-button { border-radius: var(--radius-control); }
+.console-admin-credit { justify-content: flex-end; }
+.console-bulk-toolbar { border-block-start: 1px solid var(--panel-divider); }
+.console-login { --radius-panel: 18px; --radius-control: 10px; }
 /* Minimal ocean login: solid readable surface, quiet moving background. */
 @keyframes login-fluid-drift-a {
   0%, 100% { transform: translate3d(var(--login-pointer-x), var(--login-pointer-y), 0) scale(1); }

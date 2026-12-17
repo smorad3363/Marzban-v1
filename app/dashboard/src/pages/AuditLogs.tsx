@@ -162,7 +162,7 @@ const AuditDetails: FC<{ log: AuditLog | null; isOpen: boolean; onClose: () => v
         <ModalCloseButton />
         <ModalBody pb={6}>
           <Stack spacing={4}>
-            <Box p={4} bg="rgba(6,182,212,.06)" borderWidth="1px" borderColor="rgba(34,211,238,.2)" borderRadius="12px">
+            <Box className="console-form-section" p={4}>
               <Text fontWeight="700" lineHeight="1.7">{localizeDescription(log)}</Text>
               <SimpleGrid columns={{ base: 1, sm: 2, lg: 4 }} gap={3} mt={3} fontSize="sm">
                 <Box><Text color="var(--panel-text-muted)" fontSize="xs">{t("audit.admin")}</Text><Text mt={1}>{log.admin_username}</Text></Box>
@@ -227,8 +227,8 @@ const AuditActivity: FC = () => {
     <>
 
 
-      <Card bg="var(--panel-surface)" color="var(--panel-text)" borderWidth="1px" borderColor="var(--panel-border)" borderRadius={{ base: "16px", md: "20px" }} boxShadow="panel" overflow="hidden">
-        <Box p={{ base: 4, md: 5 }} borderBottomWidth="1px" borderColor="var(--panel-border)">
+      <Card bg="var(--panel-surface)" color="var(--panel-text)" borderWidth="1px" borderColor="var(--panel-border)" borderRadius="var(--radius-panel)" boxShadow="panel" overflow="hidden">
+        <Box className="console-toolbar" p={{ base: 4, md: 5 }} borderBottomWidth="1px" borderColor="var(--panel-border)">
           <HStack mb={3} color="var(--panel-text-body)"><FilterIcon /><Text fontWeight="700">{t("audit.filters")}</Text><Text ms="auto" fontSize="xs" color="var(--panel-text-muted)">{t("audit.resultCount", { count: total })}</Text></HStack>
           <HStack align="stretch" gap={2} flexWrap={{ base: "wrap", md: "nowrap" }}>
           <InputGroup flex="1" minW={{ base: "100%", md: "260px" }}>

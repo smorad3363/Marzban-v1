@@ -369,11 +369,10 @@ export const UsersTablePro: FC = () => {
       <Box mb={readOnly ? 0 : 3}>
         {!readOnly && (
           <Box
+            className="console-bulk-toolbar"
             px={{ base: 2, md: 2.5 }}
-            borderWidth="1px"
-            borderRadius="10px"
-            borderColor="var(--panel-border)"
-            bg="var(--panel-nested)"
+            borderRadius="var(--radius-control)"
+            bg="var(--panel-toolbar)"
             sx={{
               "& > div:first-of-type": {
                 marginTop: "0 !important",
