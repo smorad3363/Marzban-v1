@@ -501,6 +501,24 @@ const NodeEditor: FC<{
     }
   );
 
+  // Suggest a recognizable name only while the Owner has not edited it.
+  // Never claim an unverified datacenter or overwrite a manually chosen name.
+  const nodeAddress = form.watch("address");
+  useEffect(() => {
+    if (!isNew || form.getFieldState("name").isDirty) return;
+    const address = nodeAddress.trim();
+    const parts = address.split(".");
+    const ipv4 = parts.length === 4 && parts.every(part => /^\d{1,3}$/.test(part) && Number(part) <= 255);
+    let name = ipv4 ? "node-" + parts.map(part => Number(part)).join("-") : "";
+    if (!name && address.includes(":") && /^[0-9a-fA-F:]+$/.test(address)) {
+      try {
+        const canonical = new URL(`http://[${address}]/`).hostname.slice(1, -1);
+        name = "node-" + canonical.replace(/:/g, "-");
+      } catch { /* incomplete IPv6 address: keep the name empty */ }
+    }
+    form.setValue("name", name, { shouldDirty: false });
+  }, [form, isNew, nodeAddress]);
+
   const ipSourceMode = form.watch("ip_source_mode") || "direct";
   const cdnProvider = form.watch("cdn_provider");
   const nodeStatus: Status = node?.status || bandwidthStateToStatus(bandwidth?.state);
