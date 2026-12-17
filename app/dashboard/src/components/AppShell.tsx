@@ -59,7 +59,7 @@ export const AppShell: FC<PropsWithChildren> = ({ children }) => {
           direction="column"
           id="main-content"
           tabIndex={-1}
-          px={{ base: 3, md: 5, xl: 6 }}
+          px={{ base: 3, md: 6, xl: 8 }}
           pt={{ base: 0, lg: 1 }}
           pb="max(24px, env(safe-area-inset-bottom))"
         >

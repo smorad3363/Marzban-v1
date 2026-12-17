@@ -11,6 +11,8 @@ const { QueryClient, QueryClientProvider, setLogger } = require("react-query");
 // Exercise the real form, mutation/cache hooks and Chakra loading button.
 // Only the portal/layout and the API transport are replaced for Node rendering.
 const componentPath = path.resolve(__dirname, "../src/components/AdminFormDrawer.tsx");
+const consolePath = path.resolve(__dirname, "../src/design-system/Console.tsx");
+let sharedConsole;
 const requests = [];
 const toasts = [];
 const capabilities = { hierarchy_enabled: true, allowed_child_billing_modes: ["ALLOCATED_TRAFFIC", "USED_TRAFFIC"] };
@@ -34,7 +36,9 @@ const fetch = (url, options) => {
 };
 const originalLoad = Module._load;
 Module._load = function (name, parent, ...rest) {
+  if (parent?.filename === consolePath && name === "@chakra-ui/react") return mockChakra;
   if (parent?.filename === componentPath) {
+    if (name === "design-system/Console") return sharedConsole;
     if (name === "@chakra-ui/react") return mockChakra;
     if (name === "contexts/DashboardContext") return { useDashboard: () => ({ inbounds }) };
     if (name === "react-i18next") return { useTranslation: () => ({ t: (key) => translations[key] || key, i18n: { dir: () => "rtl" } }) };
@@ -43,6 +47,13 @@ Module._load = function (name, parent, ...rest) {
   }
   return originalLoad.call(this, name, parent, ...rest);
 };
+const consoleModule = new Module(consolePath, module);
+consoleModule.filename = consolePath;
+consoleModule.paths = Module._nodeModulePaths(path.dirname(consolePath));
+consoleModule._compile(ts.transpileModule(fs.readFileSync(consolePath, "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020 },
+}).outputText, consolePath);
+sharedConsole = consoleModule.exports;
 const compiled = ts.transpileModule(fs.readFileSync(componentPath, "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020 },
 }).outputText;
