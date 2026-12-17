@@ -99,7 +99,7 @@ assert.ok(createUserFromPlan.includes("access_group_id: Number(groupId)"), "Plan
 assert.ok(userDialog.includes("Number.isInteger(selectedRestrictedDuration)") && userDialog.includes("selectedRestrictedDuration > 0"), "custom creation must require positive whole days");
 assert.ok(!userDialog.includes("restrictedDurationOptions"), "legacy presets must not cap or whitelist custom durations");
 assert.ok(userDialog.includes("Math.floor(Date.now() / 1000) + selectedRestrictedDuration * 86400"), "Restricted Form expiry must be calculated from submit time");
-assert.ok(userDialog.includes('display={restrictedCreate ? "none" : "block"}'), "Restricted Form creation must not expose the arbitrary calendar expiry control");
+assert.ok(userDialog.includes('display={!isEditing ? "none" : "block"}'), "New creation must not expose the absolute calendar expiry control");
 
 // Admin deletion is safe retirement: immutable history is retained while accounting state is not a blocker.
 assert.ok(adminsPage.includes("حذف ادمین به‌صورت امن با بازنشسته‌سازی حساب انجام می‌شود"), "Admin deletion must explain safe retirement before submit");

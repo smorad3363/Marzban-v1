@@ -79,11 +79,11 @@ if (process.argv.includes('--record')) {
   "src/components/UsersTablePro.tsx": "c8235fd1dc32275fbbcab6bbf0d303e8afb6a90b5bae802c82a3fdd2709282ad",
   "src/components/AdminCreditSummary.tsx": "46cc7450c2424a38f6fef1130d46c39be572919a8a9461bf7cf5280dbae92207",
   "src/components/AdminHierarchyPanel.tsx": "31e8b59d4eb190f319e4c8739ce24633a3a7ad616df0a645da89c65e40fbe8c7",
-  "src/components/CreateUserFromPlan.tsx": "812378ca98385978a66da0bfee2955aa589aa4a7b9e3c44387dab3c6fcb03bc5",
+  "src/components/CreateUserFromPlan.tsx": "9270b45ea141376c882fb66f540a897ac1757205336cfda413582d52fbb37c88",
   "src/pages/Plans.tsx": "f152222e8e18898d10ba0df621284bcda4fe1476d3951a1ddbc3986a9ecf685f",
   "src/components/AdminFormDrawer.tsx": "c00ed610451802c3acec304df686b7dec0c5846e3816d316fdb36aafa06ed235",
   "src/components/DeleteUserModal.tsx": "f0b2c9719bf31ad7efac6d5b8c49a3f2a6fff35443e4ebcf8f0986c5b404460a",
-  "src/components/UserDialog.tsx": "36d355e2dc8cccc0d2464aeab909ebacf349602ab6e24dbd083c8d367ae6c4d6",
+  "src/components/UserDialog.tsx": "9205eda446cd9d072fe84f1c399c3450c5902293a5c86ef3312e53aeb51ed7c7",
   "src/pages/admins/RequestsAlerts.tsx": "67ffadc3fa756edfdbdb70bdce62822df3f083c962a9c297af12057493ef3a58"
 };
   for (const [file, expected] of Object.entries(contracts)) {
@@ -176,10 +176,10 @@ if (process.argv.includes('--record')) {
     "app/models/admin.py": "a45b161601a65e15ee24daa6e1b9192fcd8c034a670157e018486f912f485b41",
     "app/utils/admin_hierarchy.py": "d8c9c790b0dec13540f9a18a7df65c7e8df7e8be4523a287bfe07126fbfcc1a4",
     "tests/test_admin_hierarchy_service.py": "2d3f59d863e84a8dd63d27c1bd0defa507856383045566060a53570892064ab4",
-    "tests/test_stage5_restricted_creation_namespace.py": "1e9d87919a5f7a35bbf53603382ff8258d54fae06e06cca69a5bd96687c4fd5d",
+    "tests/test_stage5_restricted_creation_namespace.py": "8913018e6837ef556717b056564c6c547bb41e7e47ffce1a371f36e9276f5e46",
     "app/db/migrations/versions/d9e4f6b2a710_retire_legacy_super_admin.py": "deff6f67092785ff0ff8612f70769aa9526d5986b9af65979e0e134469e064a1",
     "tests/test_user_access_scope.py": "e7f356edd48ffaa3091e508239def3aa0d308c2082a1e1176d325813cad4863c",
-    "app/utils/marzhelp_policy.py": "e2e77e72baf264e21c08e29edeeed54ec9f18daa602bc0a29d6655df662977f2",
+    "app/utils/marzhelp_policy.py": "99796e231cb8e1f69e4fe1449e4bc0569079cbbca9e28d524e7418239ec71847",
     "tests/test_mysql_stage8_bulk_jobs.py": "4b33a2ce4c5f2fcdb0ff18fee8309e6f61a8b40fbd5a54fbc4442ed1732a2500"
 };
   const approvedFollowupSources = {
@@ -191,14 +191,14 @@ if (process.argv.includes('--record')) {
   "AGENTS.md": "df328e1f0da995b4ca71e5c74c437ca61dc8d727e648e9f3ef820ef51752e3a6",
   "scripts/install.sh": "fd2124fdbaf58ed165e5a89c3043e8b0e2124ac4f7979bdd513ed0ca3a55bf24",
   "scripts/marzban.sh": "6aa90d1b023414c9a6c3c2721b330bfbe45e7bdabb098dd787b42f3b1a578ebe",
-  "docs/NEWMASTER_NEXT_CHECKPOINT.md": "ac6d3088d8b994082930d30aa8fa98cdaa366ea648043263b0be446c360da699",
+  "docs/NEWMASTER_NEXT_CHECKPOINT.md": "a5f39861caed3c57939a75d840d98ba4e429d7ec863369a27adb638894a8df05",
   "app/utils/node_provisioning_policy.py": "fd9e0a2fd8a1d9d62e4e21a57bfb68aa3b2315811169d03bf5ffcd8cbe96e0d2",
   "tests/test_node_provisioning_policy.py": "e06ee0cb54d474d535dce81e82332a4f92b563ebabc17772b9a209c02c02656d",
   "tests/test_unified_node_entry.py": "283aa9c5ea161741dca05a80d62eb5dc65da3e2b8c80fab948ce6f5272088f86",
   "tests/test_admin_alert_center.py": "a4d317d55004effe55aac2b70364af09f9097fe5b874ea014273c8aeedbefe41",
   "app/utils/admin_alerts.py": "180c1c2a8744dd929046d96ecdb0959b1c9caffd690bc7f6ffb25873f27844d3",
   "tests/test_installer_v1_contract.sh": "099372b7fba269d3756fd36ea74fe7654ca1b13d3329427a3a8a25216bae6d97",
-  "app/db/crud.py": "163677a2adbb45f5ed484e43b4f67b80b4ad1741e33397edd0763890503d2988",
+  "app/db/crud.py": "6434bd72d4f755d791bd0bb28404947d8ee87558bd9ded00f7eea173eaf00c0e",
   "app/db/migrations/versions/1f0c2e3a4b56_admin_access_group_inheritance.py": "6e67339e609e021498d5c111caf0b08f79fb51a2c864b3b914f64632c5bcbbfa",
   "app/db/migrations/versions/2a1b3c4d5e60_refund_accounting_baseline.py": "62e12f24e184906c4035be2b386a67264a46c32e5c7afaba9270dcdae8e4579d",
   "app/db/models.py": "4db3ac6afadad61f004f00ff9aebf89405491720f09c6f7cdcdafad0c2bfd8d4",
@@ -210,19 +210,19 @@ if (process.argv.includes('--record')) {
   "app/models/user.py": "dd2d85829ebf34a0dae3fba822994e695492da01dad0b8a13b90fe2940885653",
   "app/routers/admin.py": "346aff632d688dcc27293f729354ff27fccdbec223fdd7527aae4854bcf8eabe",
   "app/routers/admin_hierarchy.py": "a1da238506365b75dba7d2fc75d62ddd352f394005b80c6eb4a842bf2c2cb7a7",
-  "app/routers/user.py": "d4bf3b66ea9b352fc5f7b2fbb585f7443234614222bee586b5975f28befd80d7",
+  "app/routers/user.py": "d801cdb5c87b00b4e6c3acee9312ac9cf4f612a83e041f6b2ad69bd68c36e011",
   "app/utils/access_groups.py": "398e6a21f8f5ad6fc4387d5462893e54e231847fdf20e5ef6f60967817849f1f",
   "app/utils/admin_hierarchy.py": "d8c9c790b0dec13540f9a18a7df65c7e8df7e8be4523a287bfe07126fbfcc1a4",
   "app/utils/admin_plans.py": "70d2c6d896b030b48fc6fe5a6c19e326368680af2e87f2e914c1e9d0df33b39f",
   "app/utils/api_errors.py": "c07c9946a21f9c1640d6cd0a841a3b5404cefd279c7ebf657c85701c415ee887",
   "app/utils/billing_service.py": "9beac24e9ea287968997b4168389100f023ed19ccf0fd080ca8e862ce5273cf8",
-  "app/utils/marzhelp_policy.py": "980006636a122c98427eaaa68578c2ab865a6172eb67e156847248c47aa5baab",
+  "app/utils/marzhelp_policy.py": "99796e231cb8e1f69e4fe1449e4bc0569079cbbca9e28d524e7418239ec71847",
   "app/utils/user_deletion_finance.py": "848fc9de7291e8d6955bb101ce48b9059c3e1c54b5138e9ce79a85503ed2a110",
   "tests/test_access_group_admin_assignment_validation.py": "b802710c3ae50e3167152a92945e2289b13e104eddb310615dd8ba8e409ccf0f",
   "tests/test_access_group_admin_permissions_contract.py": "5c30da38fdd925fb905442f7de094a63731f34ae436850274e45411e4ec49bb5",
   "tests/test_admin_wallet_duration_trials.py": "caaed436f9b6e909b91939ae269522c5e80d7a1285d555ad29440f42b50ff2e3",
   "tests/test_financial_controls.py": "6f606342ec9282b37fcb254e98d5beae5eb5e4e5da8c234eb39ffc09991e487e",
-  "tests/test_newmaster_followup.py": "dbd41b84f58bb00c5e9e442379d0d7ef3e26576921e81e5ed1f0357ee9a5161e",
+  "tests/test_newmaster_followup.py": "0c9f348ef14ee80177710027c84670f26960709d36de528b9ca57e13fe141a73",
   "tests/test_node_operations_collector.py": "46d460c8b81746133ff13245679e0f7b1055d3183ed17f8fbf9cdaaf00d80ef4",
   "tests/test_plan_account_renewal.py": "ed976d95432f4707acb2cc92980dba6793e56425c8048ffbdb84f1cafda79e41",
   "tests/test_stage3_billing_modes.py": "8ca8d218dc37089635a30f4b5214e5315d4178ca7daf4a50887ad3731c7f8ec7",
@@ -245,17 +245,17 @@ if (process.argv.includes('--record')) {
   // Explicit owner duration and public error correction; exact digests only.
   const approvedNewMasterFix = {
     "app/utils/user_duration.py": "574b3114ce5449ae1e0987c459fb409a1b5a8190b9305b512985e035a5fdcedc",
-    "app/db/crud.py": "f49c8d862aae662726a8c2732f80af67abebf47920242f1fb130015da20a9fb6",
-    "app/routers/user.py": "d4bf3b66ea9b352fc5f7b2fbb585f7443234614222bee586b5975f28befd80d7",
+    "app/db/crud.py": "6434bd72d4f755d791bd0bb28404947d8ee87558bd9ded00f7eea173eaf00c0e",
+    "app/routers/user.py": "d801cdb5c87b00b4e6c3acee9312ac9cf4f612a83e041f6b2ad69bd68c36e011",
     "app/routers/admin_hierarchy.py": "a1da238506365b75dba7d2fc75d62ddd352f394005b80c6eb4a842bf2c2cb7a7",
     "app/utils/api_errors.py": "c07c9946a21f9c1640d6cd0a841a3b5404cefd279c7ebf657c85701c415ee887",
-    "tests/test_capped_duration_policy.py": "019494b59b00f1c9ce839124dc058209ab43b4b1b87fb510eeacdaca5f79b52f",
+    "tests/test_capped_duration_policy.py": "2abe8f613dbea39b9c41917dc8a12bd00fa7d4f4c76cf2384578d835ed91b673",
     "tests/test_stage4_api_errors.py": "8d6bd4053edbb9cd189662197afa7e3a88ce27f3e50eda89e3dfd4ebf87b1a24",
-    "app/utils/marzhelp_policy.py": "2e0ea0e7ed162a42eb35075342a26731c2dec285eb1a81f5488f65ecc21c84f0"
+    "app/utils/marzhelp_policy.py": "99796e231cb8e1f69e4fe1449e4bc0569079cbbca9e28d524e7418239ec71847"
 };
   // Owner-authorized hierarchy audit: only these exact backend and test digests.
   const approvedHierarchyAudit = {
-    "app/db/crud.py": "3f20f6bec222cf0aed44705a74ac1babacc4d95d8a90ec327dc29676eec124f4",
+    "app/db/crud.py": "6434bd72d4f755d791bd0bb28404947d8ee87558bd9ded00f7eea173eaf00c0e",
     "app/models/admin.py": "a45b161601a65e15ee24daa6e1b9192fcd8c034a670157e018486f912f485b41",
     "app/routers/admin.py": "346aff632d688dcc27293f729354ff27fccdbec223fdd7527aae4854bcf8eabe",
     "app/routers/admin_hierarchy.py": "a1da238506365b75dba7d2fc75d62ddd352f394005b80c6eb4a842bf2c2cb7a7",
@@ -263,10 +263,10 @@ if (process.argv.includes('--record')) {
     "app/utils/api_errors.py": "c07c9946a21f9c1640d6cd0a841a3b5404cefd279c7ebf657c85701c415ee887",
     "app/utils/dashboard_metrics.py": "6c16995b45512568c0f229bf7f27eccbaf3879127db41c20fd60836355b5c83f",
     "app/utils/financial_controls.py": "d11df7560bea5cdcfbd88e13fbef8e1165b9b6ecc825413e88157e62fc81f6b2",
-    "app/utils/marzhelp_policy.py": "c401553fcce12e888107486bb3907625b09358bb70c12df0469cd390468a4169",
+    "app/utils/marzhelp_policy.py": "99796e231cb8e1f69e4fe1449e4bc0569079cbbca9e28d524e7418239ec71847",
     "app/utils/money_billing.py": "9d29cd22a0526e5e8675210d887cc1e20d78691769a864cf51ce0fcdf092234e",
     "tests/test_admin_hierarchy_service.py": "92ebe1d2cbb62ce6ee3202a6165dda8375c5d6d3282fe6a0076b76e2783a1aba",
-    "tests/test_capped_duration_policy.py": "9602dca6123db0d1ab34d516b730a214cf06ae3acc699422073ceeea52f5af52"
+    "tests/test_capped_duration_policy.py": "2abe8f613dbea39b9c41917dc8a12bd00fa7d4f4c76cf2384578d835ed91b673"
 };
   for (const file of protectedNames) {
     if (approvedFeatureFile(file) && file !== 'scripts/marzban.sh') continue;

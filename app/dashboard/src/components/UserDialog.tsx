@@ -64,7 +64,7 @@ import { DeleteIcon } from "./DeleteUserModal";
 import { Icon } from "./Icon";
 import { Input } from "./Input";
 import { RadioGroup } from "./RadioGroup";
-import { CreateUserFromPlan } from "./CreateUserFromPlan";
+import { PlanCreationFields, usePlanCreation } from "./CreateUserFromPlan";
 import { UsageFilter, createUsageConfig } from "./UsageFilter";
 import { ReloadIcon } from "./Filters";
 import classNames from "classnames";
@@ -227,12 +227,10 @@ const schema = z.discriminatedUnion("status", [
   }),
   z.object({
     status: z.literal("on_hold"),
-    on_hold_expire_duration: z.coerce
-      .number()
-      .min(0.1, "Required")
-      .transform((d) => {
-        return d * (24 * 60 * 60);
-      }),
+    on_hold_expire_duration: z.preprocess(
+      (value) => value === "" || value == null ? null : Number(value),
+      z.number().min(0.1, "Required").nullable().transform(d => d === null ? null : d * 86400)
+    ),
     ...baseSchema,
   }),
 ]);
@@ -328,8 +326,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
   const [usageVisible, setUsageVisible] = useState(false);
   const [restrictedDurationDays, setRestrictedDurationDays] = useState("");
   const [waivePurchase, setWaivePurchase] = useState(false);
-  const [planTarget, setPlanTarget] = useState<ManagedAdmin | null>(null);
-  const [planUsername, setPlanUsername] = useState("");
+  const [choosePlan, setChoosePlan] = useState(false);
   const handleUsageToggle = () => {
     setUsageVisible((current) => !current);
   };
@@ -394,6 +391,10 @@ export const UserDialog: FC<UserDialogProps> = () => {
   const billingLabels: Record<string, string> = { USED_TRAFFIC: "مصرف واقعی", ALLOCATED_TRAFFIC: "حجم ساخته‌شده", USER_CREDIT: "سقف اکانت" };
   const targetPlanOnly = Boolean(!isEditing && selectedOwner && (selectedOwner.user_creation_mode === "PLAN_ONLY" || selectedOwner.policy.billing_mode === "USER_CREDIT"));
   const targetCanUsePlan = Boolean(!isEditing && selectedOwner && (targetPlanOnly || selectedOwner.user_creation_mode === "BOTH"));
+  const planMode = targetPlanOnly || (targetCanUsePlan && choosePlan);
+  useEffect(() => { setChoosePlan(false); }, [ownerAdmin, isOpen]);
+  const planCreation = usePlanCreation({ isOpen: isOpen && planMode, ownerAdmin: selectedOwner?.username, billingMode: selectedOwner?.policy.billing_mode, username: requestedUsername || "", onClose: () => onClose() });
+
   const selectedBillingLabel = selectedOwner ? billingLabels[selectedOwner.policy.billing_mode || ""] : (!isOwner ? billingLabels[accountQuery.data?.billing_mode || ""] : undefined);
   useEffect(() => { setWaivePurchase(false); }, [ownerAdmin]);
   const visibleAccessGroups = (accessGroupsQuery.data || []).filter((group) => {
@@ -469,16 +470,8 @@ export const UserDialog: FC<UserDialogProps> = () => {
   }, [isOpen, isEditing, selectedOwner?.id, targetPlanOnly, finiteVolumeRequired, Number(dataLimit) > 0]);
 
   const selectedRestrictedDuration = Number(restrictedDurationDays);
-  const restrictedDurationValid = !restrictedCreate || (
-    Number(dataLimit) > 0
-    && Number.isInteger(selectedRestrictedDuration)
-    && selectedRestrictedDuration > 0
-  );
-
-  const ownerUnlimited = isOwner && requestedOwner === userData.username && userStatus !== "on_hold";
-  const creationDurationValid = isEditing || (ownerUnlimited && !expiryValue) || (restrictedCreate
-    ? Number.isInteger(selectedRestrictedDuration) && selectedRestrictedDuration > 0
-    : userStatus === "on_hold" ? Number(holdDays) > 0 : Number(expiryValue) > Date.now() / 1000);
+  const ownerUnlimited = isOwner && requestedOwner === userData.username;
+  const creationDurationValid = isEditing || (ownerUnlimited && restrictedDurationDays === "") || (Number.isInteger(selectedRestrictedDuration) && selectedRestrictedDuration > 0);
   const durationRequiredMessage = "حتماً یک مدت مشخص برای اکانت تنظیم کنید؛ زمان خالی یا نامحدود مجاز نیست.";
   const notifyRequiredDuration = () => {
     if (!toast.isActive("user-duration-required")) toast({ id: "user-duration-required", title: durationRequiredMessage, status: "warning", position: "top", duration: 4000, isClosable: true });
@@ -546,7 +539,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
   }, [editingUser, userData.username]);
 
   const submit = (values: FormType) => {
-    if (targetPlanOnly) return;
+    if (planMode) return;
     if (!creationDurationValid) { notifyRequiredDuration(); return; }
     setLoading(true);
     const methods = { edited: editUser, created: createUser };
@@ -564,14 +557,13 @@ export const UserDialog: FC<UserDialogProps> = () => {
       ? {
         username: values.username,
         data_limit: values.data_limit,
-        expire: restrictedDurationValid
-          ? Math.floor(Date.now() / 1000) + selectedRestrictedDuration * 86400
-          : null,
+        expire: Math.floor(Date.now() / 1000) + selectedRestrictedDuration * 86400,
         note: values.note,
         access_group_id: values.access_group_id,
       }
       : {
         ...rest,
+        ...(!isEditing ? { expire: null, status: selectedRestrictedDuration > 0 ? "on_hold" : "active", on_hold_expire_duration: selectedRestrictedDuration > 0 ? selectedRestrictedDuration * 86400 : null, on_hold_timeout: null } : {}),
         concurrent_user_limit,
         data_limit: values.data_limit,
         proxies: mergeProxies(selected_proxies, values.proxies),
@@ -579,7 +571,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
           values.data_limit && values.data_limit > 0
             ? values.data_limit_reset_strategy
             : "no_reset",
-        status:
+        status: !isEditing ? (selectedRestrictedDuration > 0 ? "on_hold" : "active") :
           values.status === "active" ||
             values.status === "disabled" ||
             values.status === "on_hold"
@@ -587,6 +579,13 @@ export const UserDialog: FC<UserDialogProps> = () => {
             : "active",
       }) as UserCreate;
 
+    // A waiting, unlimited Owner service has no duration to submit; preserve its
+    // existing state on metadata edits without supplying an invalid on-hold payload.
+    if (isEditing && editingUser?.status === "on_hold" && !editingUser.on_hold_expire_duration
+        && values.status === "on_hold" && !values.on_hold_expire_duration && ownerUnlimited) {
+      delete (body as Partial<UserCreate>).status;
+      delete (body as Partial<UserCreate>).on_hold_expire_duration;
+    }
     const requestedOwner = owner_admin || userData.username;
     const currentOwner = editingUser?.admin?.username || userData.username;
     const shouldAssignOwner = userData.is_sudo &&
@@ -665,7 +664,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
     useDashboard.setState({ revokeSubscriptionUser: editingUser });
   };
 
-  const disabled = loading;
+  const disabled = loading || planCreation.create.isLoading;
   const isOnHold = userStatus === "on_hold";
 
   const [randomUsernameLoading, setrandomUsernameLoading] = useState(false);
@@ -685,8 +684,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
   };
 
   return (<>
-    <CreateUserFromPlan isOpen={planTarget !== null} onClose={() => setPlanTarget(null)} ownerAdmin={planTarget?.username} billingMode={planTarget?.policy.billing_mode} initialUsername={planUsername} />
-    <Modal isOpen={isOpen && customCreateAllowed} onClose={onClose} size="6xl" scrollBehavior="inside" isCentered>
+    <Modal isOpen={isOpen && customCreateAllowed} onClose={disabled ? () => undefined : onClose} size="6xl" scrollBehavior="inside" isCentered>
       <ModalOverlay bg="var(--panel-overlay)" />
       <FormProvider {...form}>
         <ModalContent
@@ -709,7 +707,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
             },
           }}
         >
-          <form onSubmit={form.handleSubmit(submit, () => { if (!creationDurationValid) notifyRequiredDuration(); })} style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, maxWidth: "100%", overflow: "hidden" }}>
+          <form onSubmit={planMode ? (event) => { event.preventDefault(); planCreation.submit(); } : form.handleSubmit(submit, () => { if (!creationDurationValid) notifyRequiredDuration(); })} style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, maxWidth: "100%", overflow: "hidden" }}>
             <ModalHeader
               px={{ base: 4, md: 6 }}
               py={{ base: 3, md: 3 }}
@@ -813,7 +811,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                             </FormHelperText>
                           )}
                         </FormControl>
-                        {!restrictedCreate && !targetPlanOnly && (
+                        {isEditing && (
                         <FormControl flex="0 1 9rem" w="auto" maxW="full">
                           <FormLabel whiteSpace="normal" lineHeight="1.7">
                             {isEditing ? t("usersTable.status") : "وضعیت"}
@@ -863,7 +861,8 @@ export const UserDialog: FC<UserDialogProps> = () => {
                         )}
                       </Flex>
                 </GridItem>
-                {targetPlanOnly ? <GridItem colSpan={{ base: 1, md: 2 }}><Text fontSize="sm" color="var(--panel-text-muted)">روش ساخت: پلن</Text></GridItem> : <GridItem minW={0} colSpan={{ base: 1, md: 2 }}>
+                {targetCanUsePlan && !targetPlanOnly && <GridItem colSpan={{ base: 1, md: 2 }}><HStack spacing={2}><Button size="sm" type="button" variant={planMode ? "outline" : "solid"} isDisabled={disabled} onClick={() => setChoosePlan(false)}>سفارشی</Button><Button size="sm" type="button" variant={planMode ? "solid" : "outline"} isDisabled={disabled} onClick={() => setChoosePlan(true)}>پلن</Button></HStack></GridItem>}
+                {planMode ? <GridItem minW={0} colSpan={{ base: 1, md: 2 }}><PlanCreationFields state={planCreation} /></GridItem> : <GridItem minW={0} colSpan={{ base: 1, md: 2 }}>
                   <VStack align="stretch" spacing={2}>
                     <Flex flexDirection="column" w="full" gap={1}>
                       {planOnlyEditLocked && (
@@ -996,23 +995,24 @@ export const UserDialog: FC<UserDialogProps> = () => {
                           />
                         </FormControl>}
 
-                      {restrictedCreate && (
-                        <FormControl flex="0 1 10rem" minW="8rem" isRequired>
-                          <FormLabel>مدت سرویس (روز)</FormLabel>
+                      {!isEditing && (
+                        <FormControl flex="0 1 10rem" minW="8rem" isRequired={!ownerUnlimited}>
+                          <FormLabel>مدت اعتبار (روز)</FormLabel>
                           <ChakraInput
                             type="number"
                             min={1}
                             step={1}
                             value={restrictedDurationDays}
-                            onChange={(event) => { setRestrictedDurationDays(event.target.value); if (!Number(event.target.value)) notifyRequiredDuration(); }}
+                            placeholder={ownerUnlimited ? "نامحدود" : "تعداد روز"}
+                            onChange={(event) => setRestrictedDurationDays(event.target.value)}
                             onBlur={() => { if (!creationDurationValid) notifyRequiredDuration(); }}
                             isDisabled={disabled || capabilitiesQuery.isLoading}
                             minH="44px"
                           />
-
+                          <Flex gap={1} wrap="wrap" mt={1}>{[30,60,90].map(days => <Button key={days} size="xs" type="button" variant={Number(restrictedDurationDays) === days ? "solid" : "outline"} isDisabled={disabled} onClick={() => setRestrictedDurationDays(String(days))}>{days} روز</Button>)}{ownerUnlimited && <Button size="xs" type="button" variant={!restrictedDurationDays ? "solid" : "outline"} isDisabled={disabled} onClick={() => setRestrictedDurationDays("")}>نامحدود</Button>}</Flex>
                         </FormControl>
                       )}
-                      <FormControl flex="0 1 17rem" minW={0} maxW="full" display={restrictedCreate ? "none" : "block"}>
+                      <FormControl flex="0 1 17rem" minW={0} maxW="full" display={!isEditing ? "none" : "block"}>
                         <FormLabel>
                           {isOnHold
                             ? t("userDialog.onHoldExpireDuration")
@@ -1184,7 +1184,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                     )}
                   </VStack>
                 </GridItem>}
-                {!restrictedCreate && !targetPlanOnly && <GridItem minW={0} colSpan={{ base: 1, md: 2 }} borderBlockStart="1px solid" borderColor="var(--panel-divider)" pt={3}>
+                {!restrictedCreate && !planMode && <GridItem minW={0} colSpan={{ base: 1, md: 2 }} borderBlockStart="1px solid" borderColor="var(--panel-divider)" pt={3}>
                   <Stack spacing={2} minW={0}>
                     <Text fontSize="sm" fontWeight="600">پروتکل‌ها</Text>
                     <FormControl
@@ -1338,14 +1338,13 @@ export const UserDialog: FC<UserDialogProps> = () => {
                   >
                     {t("cancel")}
                   </Button>
-                  {targetCanUsePlan && !targetPlanOnly && selectedOwner && <Button type="button" variant="outline" onClick={() => { setPlanUsername(form.getValues("username")); onClose(); setPlanTarget(selectedOwner); }}>ساخت از پلن</Button>}
-                  {targetPlanOnly && selectedOwner ? <Button type="button" colorScheme="primary" onClick={() => { setPlanUsername(form.getValues("username")); onClose(); setPlanTarget(selectedOwner); }}>ساخت از پلن</Button> : <Button
+                  {planMode ? <Button type="submit" colorScheme="primary" isLoading={planCreation.create.isLoading} isDisabled={!planCreation.ready}>ساخت کاربر</Button> : <Button
                     type="submit"
                     size="md"
                     px={4}
                     colorScheme="primary"
                     isLoading={loading}
-                    isDisabled={disabled || (restrictedCreate ? Number(dataLimit) <= 0 : (lacksCapacity || !modeAllowed || (finiteVolumeRequired && !Number(dataLimit))))}
+                    isDisabled={disabled || !creationDurationValid || (restrictedCreate ? Number(dataLimit) <= 0 : (lacksCapacity || !modeAllowed || (finiteVolumeRequired && !Number(dataLimit))))}
                     w="auto"
                   >
                     {isEditing ? t("userDialog.editUser") : t("createUser")}

@@ -1202,6 +1202,13 @@ def validate_update(
     expiration_changed = expire_requested and (
         _effective_expire(modify.expire) != _effective_expire(dbuser.expire)
     )
+    pending_duration_changed = (
+        dbuser.expire is None and bool(dbuser.on_hold_expire_duration)
+        and "on_hold_expire_duration" in fields_set
+        and modify.on_hold_expire_duration is not None
+        and modify.on_hold_expire_duration != dbuser.on_hold_expire_duration
+    )
+    expiration_changed = expiration_changed or pending_duration_changed
     allowance_operation = renewal or expiration_changed
     concurrent_limit_changed = (
         "concurrent_user_limit" in fields_set
@@ -1212,6 +1219,7 @@ def validate_update(
         renewal
         or modify.data_limit is not None
         or modify.expire is not None
+        or pending_duration_changed
         or modify.next_plan is not None
         or concurrent_limit_changed
         or inbound_changed
@@ -1312,9 +1320,16 @@ def validate_update(
         from app.utils import owner_pricing, money_billing
         from uuid import uuid4
 
+        quote_now = int(datetime.now(timezone.utc).timestamp())
+        quote_old_expire = dbuser.expire
+        quote_new_expire = expire
+        if dbuser.expire is None and dbuser.on_hold_expire_duration:
+            quote_old_expire = quote_now + int(dbuser.on_hold_expire_duration)
+            if expire is None and on_hold_duration:
+                quote_new_expire = quote_now + int(on_hold_duration)
         cost = owner_pricing.adjustment_price(
             db, old_limit=old_data_limit, new_limit=data_limit,
-            old_expire=dbuser.expire, new_expire=expire,
+            old_expire=quote_old_expire, new_expire=quote_new_expire,
             old_duration_days=dbuser.form_duration_days,
             old_multiplier_basis_points=dbuser.duration_multiplier_basis_points,
         )
@@ -1325,7 +1340,12 @@ def validate_update(
         )
     if dbuser.form_duration_days is not None and expiration_changed and not _is_effective_owner(db, actor):
         from app.utils import owner_pricing
-        delta_seconds = int(expire or 0) - int(dbuser.expire or 0)
+        if pending_duration_changed and expire is None:
+            delta_seconds = int(on_hold_duration or 0) - int(dbuser.on_hold_expire_duration or 0)
+        elif dbuser.expire is None and dbuser.on_hold_expire_duration and expire is not None:
+            delta_seconds = int(expire) - int(datetime.now(timezone.utc).timestamp()) - int(dbuser.on_hold_expire_duration)
+        else:
+            delta_seconds = int(expire or 0) - int(dbuser.expire or 0)
         delta_days = ((abs(delta_seconds) + 86399) // 86400) * (1 if delta_seconds > 0 else -1)
         duration = int(dbuser.form_duration_days) + delta_days
         preset = owner_pricing.duration_days_preset(db, duration)

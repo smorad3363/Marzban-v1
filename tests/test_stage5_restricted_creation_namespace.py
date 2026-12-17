@@ -552,6 +552,8 @@ def test_owner_delegated_form_billing_is_atomic(db, monkeypatch, mode, waive, ch
     result=_delegate_raw(session,owner,child,tag,group,waive)
     user=session.query(User).filter_by(username=result.username).one()
     assert user.admin_id==child.id and result.username==f"{child.user_namespace_prefix}_delegated"
+    assert user.status == UserStatus.on_hold and user.expire is None and user.on_hold_timeout is None
+    assert 30*86400-2 <= user.on_hold_expire_duration <= 30*86400
     assert settings.money_balance_toman==10000-charge
     assert settings.user_count_used==1 and settings.user_limit==4
     assert settings.provisioning_volume_used==2*1024**3

@@ -65,15 +65,15 @@ def add_user(
     Add a new user
 
     - **username**: 3 to 32 characters, can include a-z, 0-9, and underscores.
-    - **status**: User's status, defaults to `active`. Special rules if `on_hold`.
-    - **expire**: Future UTC expiration timestamp, or a positive on-hold duration. Owner may omit expiry for their own service.
+    - **status**: Legacy status input remains accepted; all new users wait for first recorded connection.
+    - **expire**: Future UTC timestamp is converted to a duration at creation, or supply a positive on-hold duration. Owner may omit duration for unlimited service.
     - **data_limit**: Max data usage in bytes (e.g., `1073741824` for 1GB). `0` means unlimited.
     - **data_limit_reset_strategy**: Defines how/if data limit resets. `no_reset` means it never resets.
     - **proxies**: Dictionary of protocol settings (e.g., `vmess`, `vless`).
     - **inbounds**: Dictionary of protocol tags to specify inbound connections.
     - **note**: Optional text field for additional user information or notes.
-    - **on_hold_timeout**: UTC timestamp when `on_hold` status should start or end.
-    - **on_hold_expire_duration**: Duration (in seconds) for how long the user should stay in `on_hold` status.
+    - **on_hold_timeout**: Legacy input; ignored for newly created services.
+    - **on_hold_expire_duration**: Service duration in seconds, starting at first recorded connection.
     - **next_plan**: Next user plan (resets after use).
     """
 
