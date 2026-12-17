@@ -618,11 +618,11 @@ const NodeEditor: FC<{
           </HStack>
         </HStack>
 
-        <form onSubmit={form.handleSubmit((value) => saveNode.mutate(value))}>
-          <VStack align="stretch" spacing={4}>
-            <FormSection title="مشخصات اتصال"><Stack spacing={3}>
-            <Grid templateColumns={{ base: "1fr", md: "repeat(2, minmax(0, 1fr))" }} gap={3} alignItems="end">
-              <HStack align="end" spacing={2}>
+        <form className="console-compact-form" onSubmit={form.handleSubmit((value) => saveNode.mutate(value))}>
+          <VStack align="stretch" spacing={2}>
+            <FormSection title="مشخصات اتصال">
+            <Box className="console-fields">
+              <HStack className="console-field-name" align="end" spacing={2}>
               <FormControl isInvalid={Boolean(form.formState.errors.name)}>
                 <FormLabel fontSize="sm">نام</FormLabel>
                 <Input size="sm" dir="auto" placeholder="node-203-0-113-42" {...form.register("name")} />
@@ -646,31 +646,28 @@ const NodeEditor: FC<{
               )}
             </HStack>
 
-            <FormControl isInvalid={Boolean(form.formState.errors.address)}>
+            <FormControl className="console-field-address" isInvalid={Boolean(form.formState.errors.address)}>
               <FormLabel fontSize="sm">آدرس</FormLabel>
               <Input size="sm" dir="ltr" textAlign="left" placeholder="51.20.12.13" {...form.register("address")} />
             </FormControl>
-            </Grid>
-
-            <Grid templateColumns={{ base: "1fr", sm: "repeat(3, 1fr)" }} gap={2}>
-              <FormControl>
+              <FormControl className="console-field-number">
                 <FormLabel fontSize="sm">پورت</FormLabel>
                 <Input size="sm" type="number" dir="ltr" {...form.register("port")} />
               </FormControl>
-              <FormControl>
+              <FormControl className="console-field-number">
                 <FormLabel fontSize="sm">پورت API</FormLabel>
                 <Input size="sm" type="number" dir="ltr" {...form.register("api_port")} />
               </FormControl>
-              <FormControl>
+              <FormControl className="console-field-number">
                 <FormLabel fontSize="sm">ضریب گره</FormLabel>
                 <Input size="sm" type="number" step="0.1" dir="ltr" {...form.register("usage_coefficient")} />
               </FormControl>
-            </Grid>
-            </Stack></FormSection>
+            </Box>
+            </FormSection>
 
             <FormSection title="شبکه و منبع IP">
-              <VStack align="stretch" spacing={3}>
-                <FormControl>
+              <Box className="console-fields">
+                <FormControl className="console-field-select">
                   <FormLabel fontSize="sm">منبع تشخیص IP کاربر</FormLabel>
                   <Controller
                     name="ip_source_mode"
@@ -689,7 +686,7 @@ const NodeEditor: FC<{
                 </FormControl>
 
                 {ipSourceMode === "trusted_xff" && (
-                  <FormControl>
+                  <FormControl className="console-field-select">
                     <FormLabel fontSize="sm">ارائه‌دهنده CDN</FormLabel>
                     <Controller
                       name="cdn_provider"
@@ -706,7 +703,7 @@ const NodeEditor: FC<{
                 )}
 
                 {(ipSourceMode === "proxy_protocol" || (ipSourceMode === "trusted_xff" && cdnProvider === "custom")) && (
-                  <FormControl>
+                  <FormControl className="console-field-wide">
                     <FormLabel fontSize="sm">CIDR پراکسی‌های مورد اعتماد</FormLabel>
                     <Controller
                       name="trusted_proxy_cidrs"
@@ -739,10 +736,10 @@ const NodeEditor: FC<{
                     <Text fontSize="xs">تنظیمات منبع IP فقط باید برای پراکسی‌های کاملاً مورد اعتماد فعال شود.</Text>
                   </Alert>
                 )}
-              </VStack>
+              </Box>
             </FormSection>
 
-            <FormSection title="پایش و تنظیمات تکمیلی"><Stack spacing={3}>
+            <FormSection title="پایش و تنظیمات تکمیلی"><Box className="console-option-row">
             {isNew && (
               <Checkbox {...form.register("add_as_new_host")}>برای همه inboundها هاست جدید ساخته شود</Checkbox>
             )}
@@ -751,7 +748,7 @@ const NodeEditor: FC<{
               name="watchdog_enabled"
               control={form.control}
               render={({ field }) => (
-                <HStack justify="space-between" gap={3}>
+                <HStack gap={2} align="center">
                   <Box>
                     <Text fontSize="sm" fontWeight="500">پایش این نود</Text>
                     <Text fontSize="xs" color="var(--panel-text-muted)">قطعی این نود توسط نگهبان بررسی شود.</Text>
@@ -760,7 +757,7 @@ const NodeEditor: FC<{
                 </HStack>
               )}
             />
-            </Stack></FormSection>
+            </Box></FormSection>
 
             <HStack className="console-node-actions" flexWrap="wrap">
               {!isNew && node && (
@@ -785,7 +782,7 @@ const NodeEditor: FC<{
                   </Button>
                 </>
               )}
-              <Button flex="1" minW="150px" type="submit" size="sm" colorScheme="primary" isLoading={saveNode.isLoading}>
+              <Button type="submit" size="sm" colorScheme="primary" isLoading={saveNode.isLoading}>
                 {isNew ? "افزودن نود" : "ذخیره تغییرات"}
               </Button>
             </HStack>
