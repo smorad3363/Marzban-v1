@@ -5,7 +5,7 @@ from datetime import datetime
 from operator import attrgetter
 from typing import Union
 
-from sqlalchemy import and_, bindparam, insert, select, update
+from sqlalchemy import and_, bindparam, case, func, insert, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.sql.dml import Insert
@@ -13,8 +13,10 @@ from sqlalchemy.sql.dml import Insert
 from app import scheduler, xray
 from app.db import GetDB
 from app.db.models import Admin, NodeUsage, NodeUserUsage, System, User
+from app.models.user import UserStatus
 from app.db.node_operations import record_traffic_bucket
-from app.utils import money_billing, usage_cursors
+from app.utils import money_billing, usage_cursors, marzhelp_policy
+from threading import RLock
 from app.utils.bandwidth import bandwidth_store
 from config import (
     DISABLE_RECORDING_NODE_USAGE,
@@ -206,7 +208,24 @@ def get_user_counter_snapshot(api: XRayAPI):
         return None
 
 
+_user_collection_lock = RLock()
+
+
 def record_user_usages():
+    with _user_collection_lock:
+        _record_user_usages()
+
+
+def flush_usage_without_restart():
+    """Collect available cumulative counters; older streams may still run."""
+    with _user_collection_lock:
+        try:
+            _record_user_usages(restart_suspended=False)
+        except Exception:
+            logger.exception("Refund usage collection failed; periodic collection will retry")
+
+
+def _record_user_usages(restart_suspended=True):
     api_instances = {None: xray.api} if XRAY_LOCAL_CORE_ENABLED else {}
     usage_coefficient = {None: 1}
 
@@ -243,16 +262,28 @@ def record_user_usages():
                     admin_usage = defaultdict(int)
                     weighted_usage = defaultdict(int)
                     for item in users_usage:
-                        admin_id = admin_by_user.get(int(item["uid"]))
+                        uid = int(item["uid"])
+                        admin_id = admin_by_user.get(uid)
+                        multiplier = coefficients.get(uid, 10000)
+                        if uid not in admin_by_user:
+                            archived = marzhelp_policy.capture_late_deleted_usage(db, uid, int(item["value"]))
+                            if archived is not None:
+                                admin_id = archived.admin_id
+                                multiplier = archived.duration_multiplier_basis_points or 10000
                         if admin_id is not None:
                             admin_usage[admin_id] += item["value"]
-                            weighted_usage[admin_id] += int(item["value"]) * int(coefficients[int(item["uid"])])
+                            weighted_usage[admin_id] += int(item["value"]) * int(multiplier)
 
                     user_stmt = update(User).where(
                         User.id == bindparam("uid")
                     ).values(
                         used_traffic=User.used_traffic + bindparam("value"),
-                        online_at=datetime.utcnow(),
+                        online_at=case(
+                            (and_(User.status == UserStatus.on_hold,
+                                  User.online_at >= func.coalesce(User.last_status_change, User.created_at)),
+                             User.online_at),
+                            else_=datetime.utcnow(),
+                        ),
                     )
                     db.connection().execute(user_stmt, users_usage)
                     if admin_usage:
@@ -283,7 +314,7 @@ def record_user_usages():
                     continue
                 raise
 
-    if suspended_admin_ids:
+    if suspended_admin_ids and restart_suspended:
         xray.operations.restart_all_cores()
 
 

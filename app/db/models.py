@@ -260,6 +260,7 @@ class AllocatedTrafficRefundRequest(Base):
     snapshot_user_expire_at = Column(DateTime, nullable=True)
     snapshot_pre_delete_status = Column(String(32), nullable=False)
     requested_refund_amount = Column(BigInteger, nullable=False)
+    approved_refund_amount = Column(BigInteger, nullable=True)
     request_reason = Column(String(512), nullable=False)
     request_note = Column(String(1024), nullable=True)
     correlation_id = Column(String(128), nullable=False, index=True)
@@ -898,6 +899,8 @@ class MarzhelpAdminSettings(Base):
     )
     admin_traffic_warning_percent = Column(Integer, nullable=False, default=80)
     sudo_traffic_warning_percent = Column(Integer, nullable=False, default=80)
+    # NULL inherits the parent's groups; [] explicitly denies all groups.
+    access_group_ids = Column(JSON(none_as_null=True), nullable=True)
     all_inbounds = Column(Boolean, nullable=False, default=True)
     all_user_limits = Column(Boolean, nullable=False, default=True)
     max_user_duration_days = Column(Integer, nullable=True)
@@ -1239,6 +1242,8 @@ class MarzhelpDeletedUser(Base):
     used_traffic_total = Column(BigInteger, nullable=False, default=0)
     allocated_traffic = Column(BigInteger, nullable=True)
     refunded_traffic = Column(BigInteger, nullable=False, default=0)
+    refund_recovered_traffic = Column(BigInteger, nullable=False, default=0)
+    duration_multiplier_basis_points = Column(Integer, nullable=False, default=10000)
     deleted_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
@@ -1389,6 +1394,9 @@ class User(Base):
     )
     status = Column(Enum(UserStatus), nullable=False, default=UserStatus.active)
     used_traffic = Column(BigInteger, default=0)
+    # Lifetime usage at the start of the current paid allocation. NULL marks
+    # historical rows whose baseline must be recovered conservatively.
+    allocated_usage_baseline = Column(BigInteger, nullable=True)
     node_usages = relationship("NodeUserUsage", back_populates="user", cascade="all, delete-orphan")
     notification_reminders = relationship("NotificationReminder", back_populates="user", cascade="all, delete-orphan")
     data_limit = Column(BigInteger, nullable=True)

@@ -222,6 +222,7 @@ class UserCreate(User):
 
 
 class UserModify(User):
+    access_group_id: Optional[int] = Field(default=None, gt=0)
     status: UserStatusModify = None
     data_limit_reset_strategy: UserDataLimitResetStrategy = None
     model_config = ConfigDict(json_schema_extra={
@@ -330,6 +331,8 @@ class UserUsageResetResponse(BaseModel):
 
 
 class UserResponse(User):
+    owner_billing_mode: Optional[str] = None
+    access_group_id: Optional[int] = None
     id: int
     form_duration_days: Optional[int] = None
     duration_multiplier_basis_points: int = 10000
@@ -392,6 +395,7 @@ class UserResponse(User):
 
 
 class SubscriptionUserResponse(UserResponse):
+    owner_billing_mode: Optional[str] = Field(None, exclude=True)
     admin: Admin | None = Field(default=None, exclude=True)
     excluded_inbounds: Dict[ProxyTypes, List[str]] | None = Field(None, exclude=True)
     note: str | None = Field(None, exclude=True)

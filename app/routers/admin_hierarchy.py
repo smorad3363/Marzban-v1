@@ -184,14 +184,21 @@ def request_allocated_traffic_refund(
     username: str,
     values: AllocatedTrafficRefundCreate,
     request: Request,
+    bg: BackgroundTasks,
     db: Session = Depends(get_db),
     admin: Admin = Depends(Admin.get_current),
 ):
     actor = _db_actor(db, admin)
-    user = crud.get_user(db, username)
-    if user is None:
-        raise HTTPException(status_code=404, detail="User not found")
     try:
+        replay = billing_service.refund_replay(
+            db, actor, username, values.requested_refund_amount, values.request_reason,
+            values.request_note, values.correlation_id, values.idempotency_key,
+        )
+        if replay is not None:
+            return replay
+        user = crud.get_user(db, username)
+        if user is None:
+            raise HTTPException(status_code=404, detail="User not found")
         row, created = billing_service.create_refund_request(
             db,
             actor=actor,
@@ -202,17 +209,23 @@ def request_allocated_traffic_refund(
             correlation_id=values.correlation_id,
             idempotency_key=values.idempotency_key,
         )
+    except HTTPException:
+        raise
     except Exception as exc:
         db.rollback()
         _raise_domain(exc)
+    if created and row.status == "APPROVED":
+        from app.jobs.record_usages import flush_usage_without_restart
+        bg.add_task(xray.operations.remove_user_credentials, row._runtime_removal_emails)
+        bg.add_task(flush_usage_without_restart)
     AuditLogService.log(
         db,
         actor,
         "refund.request_create",
         "allocated_traffic_refund",
-        f"Allocated-traffic refund requested for {user.username}",
+        f"Allocated-traffic refund requested for {row.target_username}",
         target_id=row.id,
-        target_name=user.username,
+        target_name=row.target_username,
         details={"created": created, "amount": row.requested_refund_amount, "correlation_id": row.correlation_id},
         request=request,
     )
@@ -236,7 +249,16 @@ def list_allocated_traffic_refunds(
         query = query.filter(AllocatedTrafficRefundRequest.status == status.upper())
     if before_id is not None:
         query = query.filter(AllocatedTrafficRefundRequest.id < before_id)
-    return query.order_by(AllocatedTrafficRefundRequest.id.desc()).limit(limit).all()
+    rows = query.order_by(AllocatedTrafficRefundRequest.id.desc()).limit(limit).all()
+    result = []
+    for row in rows:
+        response = AllocatedTrafficRefundResponse.model_validate(row)
+        if row.status == "PENDING":
+            account = db.get(Admin, row.account_admin_id)
+            if account is not None:
+                response.reviewer_admin_id = account.parent_admin_id or admin_hierarchy.owner_id(db)
+        result.append(response)
+    return result
 
 
 def _refund_decision_endpoint(
@@ -246,6 +268,7 @@ def _refund_decision_endpoint(
     request: Request,
     db: Session,
     admin: Admin,
+    bg: BackgroundTasks,
 ):
     actor = _db_actor(db, admin)
     try:
@@ -260,6 +283,10 @@ def _refund_decision_endpoint(
     except Exception as exc:
         db.rollback()
         _raise_domain(exc)
+    if created and decision == "APPROVED":
+        from app.jobs.record_usages import flush_usage_without_restart
+        bg.add_task(xray.operations.remove_user_credentials, row._runtime_removal_emails)
+        bg.add_task(flush_usage_without_restart)
     AuditLogService.log(
         db,
         actor,
@@ -275,18 +302,18 @@ def _refund_decision_endpoint(
 
 
 @router.post("/admin-management/allocated-traffic-refunds/{request_id}/approve", response_model=AllocatedTrafficRefundResponse)
-def approve_allocated_traffic_refund(request_id: int, values: AllocatedTrafficRefundDecision, request: Request, db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
-    return _refund_decision_endpoint(request_id, "APPROVED", values, request, db, admin)
+def approve_allocated_traffic_refund(request_id: int, values: AllocatedTrafficRefundDecision, request: Request, bg: BackgroundTasks, db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    return _refund_decision_endpoint(request_id, "APPROVED", values, request, db, admin, bg)
 
 
 @router.post("/admin-management/allocated-traffic-refunds/{request_id}/reject", response_model=AllocatedTrafficRefundResponse)
-def reject_allocated_traffic_refund(request_id: int, values: AllocatedTrafficRefundDecision, request: Request, db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
-    return _refund_decision_endpoint(request_id, "REJECTED", values, request, db, admin)
+def reject_allocated_traffic_refund(request_id: int, values: AllocatedTrafficRefundDecision, request: Request, bg: BackgroundTasks, db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    return _refund_decision_endpoint(request_id, "REJECTED", values, request, db, admin, bg)
 
 
 @router.post("/admin-management/allocated-traffic-refunds/{request_id}/cancel", response_model=AllocatedTrafficRefundResponse)
-def cancel_allocated_traffic_refund(request_id: int, values: AllocatedTrafficRefundDecision, request: Request, db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
-    return _refund_decision_endpoint(request_id, "CANCELLED", values, request, db, admin)
+def cancel_allocated_traffic_refund(request_id: int, values: AllocatedTrafficRefundDecision, request: Request, bg: BackgroundTasks, db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    return _refund_decision_endpoint(request_id, "CANCELLED", values, request, db, admin, bg)
 
 
 @router.get("/admin-management/allocated-traffic-refunds/{request_id}/events", response_model=list[AllocatedTrafficRefundEventResponse])
@@ -496,7 +523,7 @@ def create_child(
             ),
             commit=False,
         )
-        if values.billing_mode == admin_billing.BillingMode.LEGACY_COMPAT:
+        if values.billing_mode not in {admin_billing.BillingMode.USED_TRAFFIC, admin_billing.BillingMode.ALLOCATED_TRAFFIC, admin_billing.BillingMode.USER_CREDIT}:
             raise admin_hierarchy.HierarchyError(
                 "billing_mode_required", "Select a commercial billing mode"
             )
@@ -507,11 +534,10 @@ def create_child(
             )
         policy = MarzhelpAdminPolicy(
             billing_mode=values.billing_mode,
-            total_traffic=0,
-            max_users=0 if values.billing_mode == admin_billing.BillingMode.USER_CREDIT else None,
-            device_capacity_limit=(
-                0 if values.billing_mode == admin_billing.BillingMode.SEAT_CREDIT else None
-            ),
+            prevent_user_reset=True,
+            total_traffic=None if values.billing_mode == admin_billing.BillingMode.USER_CREDIT else 0,
+            max_users=None,
+            device_capacity_limit=None,
         )
         settings = crud.upsert_marzhelp_admin_policy(db, child.id, policy, commit=False)
         admin_hierarchy.configure_new_child_admin_creation(
@@ -2147,6 +2173,7 @@ def decide_user_deletion(request_id: int, values: DeletionDecision, request: Req
     actor = _db_actor(db, admin)
     try:
         row, deleted = user_deletion_finance.decide(db, actor, request_id, values.approve, values.refund_toman, values.note)
+        removal_emails = xray.operations.user_removal_emails(deleted) if deleted is not None else ()
         financial_controls.reconcile(db)
         AuditLogService.log(db, actor, "user.deletion_decision", "user_deletion_request", f"Deletion request {row.id}: {row.status}", target_id=row.id, details={"refund_toman": row.refund_toman, "decision_note": row.decision_note}, request=request, commit=False)
         db.commit()
@@ -2154,8 +2181,9 @@ def decide_user_deletion(request_id: int, values: DeletionDecision, request: Req
         db.rollback()
         _raise_domain(exc)
     if deleted is not None:
-        bg.add_task(xray.operations.remove_user, dbuser=deleted)
-        bg.add_task(xray.operations.restart_all_cores)
+        bg.add_task(xray.operations.remove_user_credentials, removal_emails)
+        from app.jobs.record_usages import flush_usage_without_restart
+        bg.add_task(flush_usage_without_restart)
     return row
 
 

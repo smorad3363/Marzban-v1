@@ -18,6 +18,7 @@ import { ArrowPathIcon } from "@heroicons/react/24/outline";
 import { Icon } from "./Icon";
 import { useDashboard } from "contexts/DashboardContext";
 import { useTranslation, Trans } from "react-i18next";
+import { localizedApiError } from "utils/apiError";
 
 export const ResetIcon = chakra(ArrowPathIcon, {
   baseStyle: {
@@ -49,9 +50,10 @@ export const ResetUserUsageModal: FC<DeleteUserModalProps> = () => {
             duration: 3000,
           });
         })
-        .catch(() => {
+        .catch((error) => {
           toast({
             title: t("resetUserUsage.error"),
+            description: localizedApiError(error),
             status: "error",
             isClosable: true,
             position: "top",

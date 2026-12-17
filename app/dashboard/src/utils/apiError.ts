@@ -49,6 +49,40 @@ const safeIdentifier = (value: unknown): string | null => {
 
 const fallbackCode = (status: number) => status ? `HTTP_${status}` : "REQUEST_FAILED";
 
+// Gateways and Cloudflare can return HTML rather than the API's JSON envelope.
+const httpMessages: Record<number, string> = {
+  400: "درخواست نامعتبر است؛ اطلاعات ورودی را بررسی کنید.",
+  401: "نشست شما معتبر نیست؛ دوباره وارد حساب شوید.",
+  403: "دسترسی لازم برای این عملیات وجود ندارد.",
+  404: "مسیر یا مورد درخواستی پیدا نشد.",
+  408: "زمان دریافت درخواست به پایان رسید؛ وضعیت عملیات را بررسی کنید.",
+  409: "درخواست با وضعیت فعلی داده‌ها تداخل دارد؛ اطلاعات را دوباره بررسی کنید.",
+  413: "حجم فایل یا درخواست بیشتر از حد مجاز است.",
+  415: "نوع فایل یا قالب درخواست پشتیبانی نمی‌شود.",
+  422: "اطلاعات واردشده معتبر نیست؛ فیلدهای فرم را بررسی کنید.",
+  429: "تعداد درخواست‌ها زیاد است؛ کمی بعد دوباره تلاش کنید.",
+  500: "خطای داخلی پنل؛ کد پیگیری را برای مدیر ارسال کنید.",
+  502: "درگاه ارتباطی از سرویس پشت پنل پاسخ معتبر دریافت نکرد.",
+  503: "سرویس موقتاً در دسترس نیست.",
+  504: "زمان پاسخ سرویس تمام شد؛ پیش از تکرار، نتیجه عملیات را بررسی کنید.",
+  520: "Cloudflare پاسخ غیرمنتظره‌ای از سرور اصلی دریافت کرد.",
+  521: "Cloudflare نتوانست به سرور اصلی متصل شود.",
+  522: "زمان برقراری ارتباط Cloudflare با سرور اصلی به پایان رسید.",
+  523: "سرور اصلی از مسیر Cloudflare قابل دسترسی نیست.",
+  524: "سرور اصلی به‌موقع پاسخ نداد؛ پیش از تکرار، نتیجه عملیات را بررسی کنید.",
+  525: "برقراری ارتباط SSL با سرور اصلی ناموفق بود.",
+  526: "گواهی SSL سرور اصلی معتبر نیست.",
+};
+const statusMessage = (status: number) => httpMessages[status] ||
+  (status ? i18n.t("errors.fallbackWithStatus", { status }) : i18n.t("errors.fallback"));
+const headerIdentifier = (candidate: any, name: string) => {
+  const headers = candidate?.response?.headers;
+  return safeIdentifier(typeof headers?.get === "function" ? headers.get(name) : headers?.[name]);
+};
+const transportRequestId = (candidate: any) =>
+  headerIdentifier(candidate, "x-request-id") || headerIdentifier(candidate, "cf-ray");
+
+
 const rawPayload = (candidate: any): any =>
   candidate?.response?.data ?? candidate?.response?._data ?? candidate?.data ?? candidate?._data;
 
@@ -72,18 +106,18 @@ export const apiErrorInfo = (error: unknown): ApiErrorInfo => {
     }
     return {
       code,
-      message: message || (status ? i18n.t("errors.fallbackWithStatus", { status }) : i18n.t("errors.fallback")),
+      message: message || statusMessage(status),
       field: safeIdentifier(detail.field),
-      requestId: safeIdentifier(detail.request_id) || safeIdentifier(detail.correlation_id) || safeIdentifier(detail.operation_id),
+      requestId: safeIdentifier(detail.request_id) || safeIdentifier(detail.correlation_id) || safeIdentifier(detail.operation_id) || transportRequestId(candidate),
       status,
     };
   }
 
   return {
     code: fallbackCode(status),
-    message: safeUserMessage(detail) || (status ? i18n.t("errors.fallbackWithStatus", { status }) : i18n.t("errors.fallback")),
+    message: safeUserMessage(detail) || (!status && candidate?.name === "FetchError" ? "ارتباط با پنل برقرار نشد؛ اتصال اینترنت و دسترسی به پنل را بررسی کنید." : statusMessage(status)),
     field: null,
-    requestId: safeIdentifier(candidate?.response?.headers?.["x-request-id"]),
+    requestId: transportRequestId(candidate),
     status,
   };
 };
@@ -93,7 +127,7 @@ export const localizedApiError = (error: unknown, fieldOverride?: string): strin
   const parts = [`[${info.code}] ${info.message}`];
   const field = safeIdentifier(fieldOverride) || info.field;
   if (field) parts.push(`فیلد: ${field}`);
-  if (info.status) parts.push(`HTTP ${info.status}`);
+  if (info.status && info.code !== `HTTP_${info.status}`) parts.push(`HTTP ${info.status}`);
   if (info.requestId) parts.push(`کد پیگیری: ${info.requestId}`);
   return parts.join(" • ");
 };

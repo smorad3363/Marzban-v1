@@ -59,6 +59,7 @@ export type UserPlanMeta = {
 };
 
 export type User = {
+  owner_billing_mode?: string | null;
   form_duration_days?: number | null;
   duration_multiplier_basis_points?: number;
   id: number;
@@ -85,6 +86,7 @@ export type User = {
   next_plan: NextPlan | null;
   reset_history: UsageReset[];
   concurrent_user_limit?: number | null;
+  access_group_id?: number | null;
   device_limit_state?: import("./DeviceLimit").DeviceLimitState | null;
 };
 

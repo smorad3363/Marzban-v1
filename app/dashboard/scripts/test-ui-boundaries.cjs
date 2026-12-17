@@ -59,14 +59,29 @@ if (process.argv.includes('--record')) {
     'src/components/FiltersCompact.tsx', 'src/components/UsersTablePro.tsx',
     'src/components/CreateUserFromPlan.tsx', 'src/components/AlertCenter.tsx',
   ]);
+  // Follow-up scope: group picker/query, explicit refund operations, and Owner duration control.
+  // Exact AST contract hashes from the reviewed delta against b2b9f829; other files
+  // continue to use the original immutable comparison. No wildcard exemptions.
+  const approvedFollowupUI = {
+  "src/components/AdminFormDrawer.tsx": "c00ed610451802c3acec304df686b7dec0c5846e3816d316fdb36aafa06ed235",
+  "src/components/DeleteUserModal.tsx": "f0b2c9719bf31ad7efac6d5b8c49a3f2a6fff35443e4ebcf8f0986c5b404460a",
+  "src/components/UserDialog.tsx": "595a5b73fec6dd119a383b1468518d542cf5a3e91f48d4ee9529748e77f78d4d",
+  "src/pages/admins/RequestsAlerts.tsx": "67ffadc3fa756edfdbdb70bdce62822df3f083c962a9c297af12057493ef3a58"
+};
   for (const [file, expected] of Object.entries(contracts)) {
     const actual = extract(file, fs.readFileSync(path.join(root, file), 'utf8'));
+    if (approvedFollowupUI[file]) {
+      assert.equal(crypto.createHash('sha256').update(JSON.stringify(actual)).digest('hex'),
+        approvedFollowupUI[file], file + ': approved follow-up UI contract changed');
+      continue;
+    }
     if (file === 'src/components/CreateUserFromPlan.tsx') {
       // Quick creation changes presentation callbacks and stores its retry key
       // with the request identity. Its effective Plan/network APIs and payload
       // remain the same; exercise retry behavior in test-workspace-ux.cjs.
       const calls = list => list.filter(x => x.startsWith('fetch(')).map(x => x.replace(/idempotency_key: request\.current(?:\.id)?/g, 'idempotency_key: REQUEST_KEY'));
-      assert.deepEqual(calls(actual.requests), calls(expected.requests), 'Quick creation API or payload changed');
+      // The only intentional payload change is first-use activation for new plans.
+      assert.deepEqual(calls(actual.requests), calls(expected.requests).map(x => x.includes('/users/from-plan') ? x.replace('status: "active"', 'status: "on_hold"') : x), 'Quick creation API or payload changed');
       assert.deepEqual(actual.requests.filter(x => x.startsWith('useQuery')), expected.requests.filter(x => x.startsWith('useQuery')), 'Effective Plan/network query guards changed');
     } else if (file === 'src/components/AlertCenter.tsx') {
       const isSummary = text => text.includes('api("/admin-management/alert-center")');
@@ -107,7 +122,7 @@ if (process.argv.includes('--record')) {
   const protectedNames = files.filter(file => !file.startsWith('app/dashboard/') || /^app\/dashboard\/src\/(service|contexts|types|hooks)\//.test(file));
   // Preserve all previously protected files, except the precise SS2022 feature.
   const ss2022Allowlist = new Set(
-    ['1.1.22', '1.1.23', '1.1.24', '1.1.25', '1.1.26'].includes(fs.readFileSync(path.join(repository, 'VERSION'), 'utf8').trim()) ? [
+    ['1.1.22', '1.1.23', '1.1.24', '1.1.25', '1.1.26', '1.1.27'].includes(fs.readFileSync(path.join(repository, 'VERSION'), 'utf8').trim()) ? [
       'VERSION', 'RELEASES.md', 'app/__init__.py', 'app/models/proxy.py',
       'app/subscription/share.py', 'app/subscription/v2ray.py',
       'app/utils/shadowsocks2022.py', 'app/xray/config.py', 'app/xray/operations.py', 'app/xray/node.py', 'docs/RELEASE_NOTES_v1.1.23.md',
@@ -121,7 +136,7 @@ if (process.argv.includes('--record')) {
   // runtime, image, documentation and test files. Keep every UI behavior check
   // and the immutable baseline; unknown backend additions still fail closed.
   const nodeMemoryAllowlist = new Set(
-    fs.readFileSync(path.join(repository, 'VERSION'), 'utf8').trim() === '1.1.24' || fs.readFileSync(path.join(repository, 'VERSION'), 'utf8').trim() === '1.1.25' || fs.readFileSync(path.join(repository, 'VERSION'), 'utf8').trim() === '1.1.26' ? [
+    fs.readFileSync(path.join(repository, 'VERSION'), 'utf8').trim() === '1.1.24' || fs.readFileSync(path.join(repository, 'VERSION'), 'utf8').trim() === '1.1.25' || fs.readFileSync(path.join(repository, 'VERSION'), 'utf8').trim() === '1.1.26' || fs.readFileSync(path.join(repository, 'VERSION'), 'utf8').trim() === '1.1.27' ? [
       'Dockerfile', 'README.md', 'docker-compose.node.yml',
       'node_runtime/config.py', 'node_runtime/core.py', 'node_runtime/memory.py',
       'scripts/Dockerfile.dev', 'scripts/install-xray.sh',
@@ -129,7 +144,7 @@ if (process.argv.includes('--record')) {
       'docs/RELEASE_NOTES_v1.1.24.md',
     ] : []
   );
-  const workspaceReleaseFiles = new Set(['docs/RELEASE_NOTES_v1.1.26.md', 'docs/RELEASE_NOTES_v1.1.25.md', 'tests/test_compatible_patch_rollback.py']);
+  const workspaceReleaseFiles = new Set(['docs/RELEASE_NOTES_v1.1.27.md', 'docs/RELEASE_NOTES_v1.1.26.md', 'docs/RELEASE_NOTES_v1.1.25.md', 'tests/test_compatible_patch_rollback.py']);
   const approvedRoleCleanup = {
     "app/models/admin.py": "bb118d7d9ca805259dbf283e2d75c74219f7fb65b87790b9ae74114efabbf640",
     "app/utils/admin_hierarchy.py": "bfda3c149e535e1924ae575e11b13f221bc8ccc8bf426999265b57d9e74486a2",
@@ -140,10 +155,44 @@ if (process.argv.includes('--record')) {
     "app/utils/marzhelp_policy.py": "e2e77e72baf264e21c08e29edeeed54ec9f18daa602bc0a29d6655df662977f2",
     "tests/test_mysql_stage8_bulk_jobs.py": "4b33a2ce4c5f2fcdb0ff18fee8309e6f61a8b40fbd5a54fbc4442ed1732a2500"
 };
-  const approvedFeatureFile = file => ss2022Allowlist.has(file) || nodeMemoryAllowlist.has(file) || workspaceReleaseFiles.has(file);
+  const approvedFollowupSources = {
+  "tests/test_installer_v1_contract.sh": "4c4162ddb35b15b3e153c39bc666819417d4d21c835db26161450766f620f3c2",
+  "app/db/crud.py": "163677a2adbb45f5ed484e43b4f67b80b4ad1741e33397edd0763890503d2988",
+  "app/db/migrations/versions/1f0c2e3a4b56_admin_access_group_inheritance.py": "6e67339e609e021498d5c111caf0b08f79fb51a2c864b3b914f64632c5bcbbfa",
+  "app/db/migrations/versions/2a1b3c4d5e60_refund_accounting_baseline.py": "62e12f24e184906c4035be2b386a67264a46c32e5c7afaba9270dcdae8e4579d",
+  "app/db/models.py": "65fe069220ce2d5172cd32e822cce6e2c54eddddcfbff5f9d1b09c20664065e6",
+  "app/jobs/record_usages.py": "78925f97e87f99dd637897d513071360d34d7480089a7f4aa93b2213b4e2f3f6",
+  "app/jobs/reset_user_data_usage.py": "85700bfc1a00d7a1adafb9902e8c6a7a6823856d5036773272b171862ffd7021",
+  "app/jobs/review_users.py": "cad9f4b7f369fe52d8ed2a23c2fbf5d7781722e5da0883bc902a3bac464b3fff",
+  "app/models/admin.py": "24c83d607d3b80fb6ee71173fb0ba103e51e1bfd7426f5c4eeed29b4552c2a00",
+  "app/models/admin_hierarchy.py": "2d47d2d3e357dcccb0be30b0af28013aca135053716ae135d17dff6b4941a56e",
+  "app/models/user.py": "dd2d85829ebf34a0dae3fba822994e695492da01dad0b8a13b90fe2940885653",
+  "app/routers/admin.py": "aaa8b56f7bafd3ec983430596fafbf288a51a3654e429e0881fa15c7f3e22b7f",
+  "app/routers/admin_hierarchy.py": "00942fac86c0abdca3ba1e1c5416e990d086ce973048539c55c33aa3002f069f",
+  "app/routers/user.py": "10d01a778500c2bc9702c301fde2e3289ad129ddc5f087c66e3b825dbc3fa613",
+  "app/utils/access_groups.py": "398e6a21f8f5ad6fc4387d5462893e54e231847fdf20e5ef6f60967817849f1f",
+  "app/utils/admin_hierarchy.py": "5414567ef41cf9517477169c7b280a6ce5f0461c27c0e2709f41d5c94fff3cc4",
+  "app/utils/admin_plans.py": "79ea36bc363138cedb7347138b339be3a41c7d4e25e8ae00557627d91ee0c307",
+  "app/utils/api_errors.py": "3e07fea1cba288e4b6dbd9b6e2235ae1bfc4cfce987f8207045e8273c4890981",
+  "app/utils/billing_service.py": "034aca4a9fed8a611b92dba53a09e8f3397ed331f8cc11c3ee4f08b35777de6c",
+  "app/utils/marzhelp_policy.py": "980006636a122c98427eaaa68578c2ab865a6172eb67e156847248c47aa5baab",
+  "app/utils/user_deletion_finance.py": "848fc9de7291e8d6955bb101ce48b9059c3e1c54b5138e9ce79a85503ed2a110",
+  "tests/test_access_group_admin_assignment_validation.py": "b802710c3ae50e3167152a92945e2289b13e104eddb310615dd8ba8e409ccf0f",
+  "tests/test_access_group_admin_permissions_contract.py": "5c30da38fdd925fb905442f7de094a63731f34ae436850274e45411e4ec49bb5",
+  "tests/test_admin_wallet_duration_trials.py": "caaed436f9b6e909b91939ae269522c5e80d7a1285d555ad29440f42b50ff2e3",
+  "tests/test_financial_controls.py": "6f606342ec9282b37fcb254e98d5beae5eb5e4e5da8c234eb39ffc09991e487e",
+  "tests/test_newmaster_followup.py": "dbd41b84f58bb00c5e9e442379d0d7ef3e26576921e81e5ed1f0357ee9a5161e",
+  "tests/test_node_operations_collector.py": "46d460c8b81746133ff13245679e0f7b1055d3183ed17f8fbf9cdaaf00d80ef4",
+  "tests/test_plan_account_renewal.py": "ed976d95432f4707acb2cc92980dba6793e56425c8048ffbdb84f1cafda79e41",
+  "tests/test_stage3_billing_modes.py": "7450b96d03501c0d87733a70a876038e6e16b10445d934063efb302fc0117141",
+  "app/dashboard/src/types/Admin.ts": "e67184b6a5a0ff8226d63b5e1c4d792d84d6f5ead891455b90981022bf0917a5",
+  "app/dashboard/src/types/User.ts": "3bf232b21ccef36e9256c207a3183c6ee0b9e1aeab4304dc27380bb9551e5e73",
+  "app/xray/operations.py": "8223cd3a8060836276f745f260150144a85b7762272689aff6bc97e678df5b7e"
+};
+  const approvedFeatureFile = file => file === 'docs/NEWMASTER_CHECKPOINT.md' || ss2022Allowlist.has(file) || nodeMemoryAllowlist.has(file) || workspaceReleaseFiles.has(file);
   assert.deepEqual(Object.keys(protectedFiles).filter(file => !protectedNames.includes(file)), [],
     'Previously protected files were removed');
-  assert.deepEqual(protectedNames.filter(file => !(file in protectedFiles) && !(file in approvedRoleCleanup) && !approvedFeatureFile(file)), [],
+  assert.deepEqual(protectedNames.filter(file => !(file in protectedFiles) && !(file in approvedRoleCleanup) && !(file in approvedFollowupSources) && !approvedFeatureFile(file)), [],
     'Unexpected files outside presentation scope were added');
   // Owner-reviewed CLI password correction: only these exact source digests are permitted.
   const approvedCliPasswordFix = {
@@ -181,7 +230,7 @@ if (process.argv.includes('--record')) {
   for (const file of protectedNames) {
     if (approvedFeatureFile(file)) continue;
     const digest = crypto.createHash('sha256').update(fs.readFileSync(path.join(repository, file))).digest('hex');
-    assert.equal(digest, approvedRoleCleanup[file] || approvedHierarchyAudit[file] || approvedNewMasterFix[file] || approvedCliPasswordFix[file] || protectedFiles[file], file + ': protected backend, API or policy source changed');
+    assert.equal(digest, approvedFollowupSources[file] || approvedRoleCleanup[file] || approvedHierarchyAudit[file] || approvedNewMasterFix[file] || approvedCliPasswordFix[file] || protectedFiles[file], file + ': protected backend, API or policy source changed');
   }
   console.log(`Preserved original API payloads, unaffected query/action contracts and protected backend sources across ${Object.keys(contracts).length} files; approved workspace interactions have behavioral coverage.`);
 }

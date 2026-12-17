@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy import and_, exists, func, or_, update
 from sqlalchemy.exc import IntegrityError
@@ -539,16 +539,19 @@ def _plan_user_payload(
         proxy_type = ProxyTypes(protocol)
         inbounds.setdefault(proxy_type, []).append(tag)
     proxies = {proxy_type: {} for proxy_type in inbounds}
-    expire = int((datetime.now(timezone.utc) + timedelta(days=version.duration_days)).timestamp())
+    # Keep accepting the legacy status argument for sales API compatibility.
+    # A new plan entitlement always starts on first recorded connection traffic.
     return UserCreate(
         username=username,
-        status=UserStatusCreate(status),
+        status=UserStatusCreate.on_hold,
         proxies=proxies,
         inbounds=inbounds,
         data_limit=version.data_limit,
         concurrent_user_limit=version.concurrent_user_limit,
         data_limit_reset_strategy=UserDataLimitResetStrategy(version.reset_strategy),
-        expire=expire,
+        expire=None,
+        on_hold_expire_duration=version.duration_days * 86400,
+        on_hold_timeout=None,
         note=note,
     )
 
@@ -646,6 +649,9 @@ def scoped_user_response(
         user,
         context={"host_scope": subscription_host_scope(db, user)},
     )
+    if actor is not None and user.admin_id is not None:
+        settings = db.get(MarzhelpAdminSettings, user.admin_id)
+        response.owner_billing_mode = settings.billing_mode if settings else None
     return _redact_usage(response, usage_is_visible(db, actor))
 
 
@@ -654,13 +660,15 @@ def scoped_user_responses(
 ) -> list[UserResponse]:
     scopes = subscription_host_scopes(db, users)
     visible = usage_is_visible(db, actor)
-    return [
-        _redact_usage(
-            UserResponse.model_validate(user, context={"host_scope": scopes[user.id]}),
-            visible,
-        )
-        for user in users
-    ]
+    modes = dict(db.query(MarzhelpAdminSettings.admin_id, MarzhelpAdminSettings.billing_mode).filter(
+        MarzhelpAdminSettings.admin_id.in_({u.admin_id for u in users if u.admin_id is not None})
+    ).all()) if actor is not None and users else {}
+    responses = []
+    for user in users:
+        response = UserResponse.model_validate(user, context={"host_scope": scopes[user.id]})
+        response.owner_billing_mode = modes.get(user.admin_id)
+        responses.append(_redact_usage(response, visible))
+    return responses
 
 
 def _assignment_replay(
@@ -918,20 +926,40 @@ def renew_user_from_plan(
     if plan.is_trial:
         from app.utils import trials
         trials.consume_quota(db, owner_account, settings)
+    # Renewing before first use must not start the subscription clock.
+    was_waiting = user.status == UserStatus.on_hold and not user.expire
+    first_use = user.online_at if was_waiting and user.online_at and user.online_at >= (user.last_status_change or user.created_at) else None
+    if was_waiting and (first_use is not None or int(user.used_traffic or 0) > 0):
+        first_use = first_use or datetime.now(timezone.utc).replace(tzinfo=None)
+        user.expire = int(first_use.replace(tzinfo=timezone.utc).timestamp()) + int(user.on_hold_expire_duration or 0)
+    waiting_for_activation = was_waiting and not user.expire
+    pending_duration = (
+        int(user.on_hold_expire_duration or 0) + version.duration_days * 86400
+        if waiting_for_activation else None
+    )
+    if waiting_for_activation:
+        marzhelp_policy._validate_expiration(settings, None, pending_duration)
     user.form_duration_days = None
     user.duration_multiplier_basis_points = 10000
     if user.used_traffic:
         db.add(UserUsageResetLogs(user_id=user.id, used_traffic_at_reset=user.used_traffic))
     user.used_traffic = 0
+    user.allocated_usage_baseline = money_billing.usage_total(db, user)
     user.data_limit = version.data_limit or None
-    user.status = UserStatus.active
+    user.status = UserStatus.on_hold if waiting_for_activation else UserStatus.active
     user.concurrent_user_limit = version.concurrent_user_limit
     user.data_limit_reset_strategy = UserDataLimitResetStrategy(version.reset_strategy)
     if change_access_group:
         access_groups.apply_to_user(db, user, access_group_id)
     sync_device_slots(db, user)
     now_ts = int(datetime.now(timezone.utc).timestamp())
-    user.expire = max(now_ts, int(user.expire or 0)) + version.duration_days * 86400
+    if waiting_for_activation:
+        user.expire = None
+        user.on_hold_expire_duration = pending_duration
+    else:
+        user.expire = max(now_ts, int(user.expire or 0)) + version.duration_days * 86400
+        user.on_hold_expire_duration = None
+    user.on_hold_timeout = None
     if mode == admin_billing.BillingMode.ALLOCATED_TRAFFIC:
         marzhelp_policy._validate_traffic_credit(
             db,

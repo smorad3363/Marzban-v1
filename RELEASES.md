@@ -1,3 +1,9 @@
+# v1.1.27
+
+Release target: v1.1.27
+
+NewMaster hierarchy, Access Group, first-use plan activation, billing/refund, reset authorization, node graph and Persian error fixes. Refunds revoke credentials without restarting Xray; already-open sessions may continue. [Notes](docs/RELEASE_NOTES_v1.1.27.md).
+
 # v1.1.26
 
 Release target: v1.1.26

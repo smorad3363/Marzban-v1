@@ -76,3 +76,13 @@ def test_node_operations_retention_is_configurable_and_bounded():
     assert "min(config(\"NODE_OPERATIONS_RETENTION_BATCH_SIZE\"" in config
     assert "max_instances=1" in job
     assert "purge_node_operations_before(" in job
+
+
+def test_node_bandwidth_is_raw_but_user_accounting_uses_node_coefficients():
+    from app.jobs.record_usages import _aggregate_link_bytes, aggregate_user_usages
+    source = Path("app/jobs/record_usages.py").read_text(encoding="utf-8")
+    node_collector = source.split("def record_node_usages():", 1)[1]
+    assert "usage_coefficient" not in node_collector
+    assert _aggregate_link_bytes([{"up": 100, "down": 200}]) == (100, 200)
+    assert aggregate_user_usages({1: [{"uid": 7, "value": 300}], 2: [{"uid": 7, "value": 300}]},
+                                 {1: 2, 2: 0.5}) == [{"uid": 7, "value": 750}]

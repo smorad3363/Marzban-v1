@@ -32,8 +32,8 @@ def paid(db,owner,child,user,price=1000):
     return row
 
 
-@pytest.mark.parametrize('used,status,automatic',[(0,'on_hold',True),(0,'active',True),(99,'active',True),(100,'active',True),(101,'active',False)])
-def test_exact_one_percent_boundary_and_onhold_refund(tree,used,status,automatic):
+@pytest.mark.parametrize('used,status,automatic',[(0,'on_hold',True),(0,'active',True),(99,'active',False),(100,'active',False),(101,'active',False)])
+def test_zero_use_boundary_and_onhold_refund(tree,used,status,automatic):
     db,owner,child,user,settings=tree
     paid(db,owner,child,user)
     user.used_traffic=used;user.status=UserStatus(status);db.commit()
@@ -97,13 +97,14 @@ def test_used_traffic_charges_are_never_refunded_and_reset_cannot_hide_usage(tre
     assert refunds.request_deletion(db,child,user).status=='PENDING'
 
 
-def test_bulk_delete_cannot_bypass_review(tree):
+def test_bulk_delete_consumed_does_not_refund(tree):
     db,owner,child,user,settings=tree
     paid(db,owner,child,user)
     user.used_traffic=200;db.commit()
-    with pytest.raises(admin_hierarchy.HierarchyError,match='approval'):
-        marzhelp_policy.capture_delete(db,user)
+    marzhelp_policy.capture_delete(db,user)
+    db.commit()
     assert settings.money_balance_toman==1000
+    assert db.query(UserDeletionRequest).filter_by(user_id=user.id).one().refund_toman==0
 
 
 @pytest.mark.parametrize('balance,expected',[(101,'normal'),(100,'low'),(0,'empty'),(-99,'empty'),(-100,'frozen'),(-399,'frozen'),(-400,'disabled')])

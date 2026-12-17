@@ -139,13 +139,17 @@ def add_user_by_id(user_id: int):
             add_user(dbuser)
 
 
-def remove_user(dbuser: "DBUser"):
-    emails = {f"{dbuser.id}.{dbuser.username}"}
-    emails.update(
-        slot_email(dbuser.id, dbuser.username, slot.slot_index)
-        for slot in dbuser.device_slots
-    )
+def user_removal_emails(dbuser: "DBUser") -> tuple[str, ...]:
+    """Capture immutable account identifiers before deleting ORM relationships."""
+    return tuple(sorted({
+        f"{dbuser.id}.{dbuser.username}",
+        *(slot_email(dbuser.id, dbuser.username, slot.slot_index)
+          for slot in dbuser.device_slots),
+    }))
 
+
+def remove_user_credentials(emails: tuple[str, ...]):
+    """Revoke authentication only; never restart an Xray core."""
     for inbound_tag in xray.config.inbounds_by_tag:
         for email in emails:
             if XRAY_LOCAL_CORE_ENABLED:
@@ -153,6 +157,10 @@ def remove_user(dbuser: "DBUser"):
             for node in list(xray.nodes.values()):
                 if node.connected and node.started:
                     _remove_user_from_inbound(node.api, inbound_tag, email)
+
+
+def remove_user(dbuser: "DBUser"):
+    remove_user_credentials(user_removal_emails(dbuser))
 
 
 def remove_user_by_id(user_id: int):

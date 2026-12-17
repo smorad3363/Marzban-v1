@@ -29,7 +29,7 @@ const fetch = (url, options) => {
   if (options?.method) return new Promise((resolve, reject) => requests.push({ url, options, resolve, reject }));
   if (url === "/admin/capabilities") return Promise.resolve(capabilities);
   if (url === "/account/summary") return Promise.resolve(account);
-  if (url === "/plan-categories") return Promise.resolve([]);
+  if (url === "/plan-categories" || url === "/access-groups") return Promise.resolve([]);
   throw new Error(`Unexpected request: ${url}`);
 };
 const originalLoad = Module._load;

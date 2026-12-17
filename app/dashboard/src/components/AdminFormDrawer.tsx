@@ -12,7 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "react-query";
 import { fetch } from "service/http";
 import {
   AccountSummary, AdminCapabilities, AdminPolicy, ManagedAdmin, ManagedAdminList, ManagedAdminPayload,
-  PlanCategory, SubscriptionMode,
+  AccessGroup, PlanCategory, SubscriptionMode,
 } from "types/Admin";
 import { localizedApiError } from "utils/apiError";
 type BillingMode = AdminPolicy["billing_mode"];
@@ -57,7 +57,7 @@ const emptyPolicy = (): AdminPolicy => ({
   ],
   view_full_client_ip: true, max_user_duration_days: null,
   calculate_volume: "used_traffic", prevent_user_creation: false,
-  prevent_user_deletion: false, prevent_user_reset: false,
+  prevent_user_deletion: false, prevent_user_reset: true,
   prevent_revoke_subscription: false, prevent_unlimited_traffic: false,
 });
 
@@ -108,6 +108,9 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
   const accountQuery = useQuery<AccountSummary, Error>(
     "account-summary", () => fetch("/account/summary"),
     { enabled: isOpen, staleTime: 15000 }
+  );
+  const groupsQuery = useQuery<AccessGroup[], Error>(
+    "access-groups", () => fetch("/access-groups"), { enabled: isOpen, staleTime: 15000 }
   );
   const categoriesQuery = useQuery<PlanCategory[], Error>(
     "plan-categories", () => fetch("/plan-categories"),
@@ -260,6 +263,7 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
     if (!isEditing && !form.password) return showWarning(t("admins.passwordRequired"));
     if (form.phone && !/^09\d{9}$/.test(form.phone)) return showWarning("شماره تلفن باید با فرمت 09xxxxxxxxx باشد");
     if (!isEditing && !billingMode) return showWarning("نوع حساب فرزند را انتخاب کنید");
+    if (!isEditing && mode === "USER_CREDIT" && (!Number.isInteger(form.policy.max_users) || Number(form.policy.max_users) <= 0)) return showWarning("تعداد اکانت مجاز را وارد کنید");
     if (!allowedCreationModes.includes(normalizedCreationMode)) return showWarning("روش ساخت کاربر با دسترسی والد سازگار نیست");
     if (normalizedCreationMode !== "FORM_ONLY" && !form.plan_category_ids.length) return showWarning("حداقل یک دسته‌بندی پلن برای این روش ساخت کاربر انتخاب کنید");
     if (mode === "USED_TRAFFIC" && form.policy.used_traffic_price_per_gib_toman === null) return showWarning("قیمت خرید هر گیگ را وارد کنید");
@@ -403,6 +407,21 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
                 </Box>
 
                 <Box mt={4} pt={4} borderTopWidth="1px" borderColor="var(--panel-border)">
+                  <Text fontSize="sm" fontWeight="700">گروه‌های دسترسی</Text>
+                  <Checkbox mt={2} isChecked={form.policy.access_group_ids == null} onChange={(e) => setPolicy("access_group_ids", e.target.checked ? null : [])}>
+                    دریافت خودکار گروه‌های مجاز بالادست
+                  </Checkbox>
+                  {form.policy.access_group_ids != null && (
+                    <SimpleGrid mt={2} columns={{ base: 1, md: 2 }} gap={2}>
+                      {(groupsQuery.data || []).map(group => (
+                        <Checkbox key={group.id} isChecked={form.policy.access_group_ids?.includes(group.id)} onChange={(e) => setPolicy("access_group_ids", e.target.checked ? [...new Set([...(form.policy.access_group_ids || []), group.id])] : (form.policy.access_group_ids || []).filter(id => id !== group.id))}>{group.name}</Checkbox>
+                      ))}
+                    </SimpleGrid>
+                  )}
+                  {groupsQuery.isError && <Text color="red.400" fontSize="xs">دریافت گروه‌های دسترسی ناموفق بود.</Text>}
+                </Box>
+
+                <Box mt={4} pt={4} borderTopWidth="1px" borderColor="var(--panel-border)">
                   <Text fontSize="sm" fontWeight="700">دسترسی پلن</Text>
                   <Text mt={1} color="var(--panel-text-muted)" fontSize="xs">دسته‌بندی‌هایی را انتخاب کنید که پلن‌هایشان برای این ادمین قابل مشاهده باشد. در حالت «فقط فرم دلخواه»، این دسترسی فقط فهرست پلن‌ها را فراهم می‌کند و اجازه ساخت کاربر از پلن را فعال نمی‌کند.</Text>
                     {categoriesQuery.isLoading ? <Skeleton mt={2} h="52px" borderRadius="10px" /> : categoriesQuery.isError ? (
@@ -457,7 +476,9 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
 
               <Section title="محدودیت‌های اختیاری" description="خالی‌گذاشتن سقف‌ها یعنی بدون سقف اضافی؛ تنظیم مدت مشخص برای خود اکانت همیشه الزامی است.">
                 <SimpleGrid columns={{ base: 1, md: 2, xl: 4 }} gap={3}>
-                  {mode !== "USER_CREDIT" && <FormControl><FormLabel>بیشترین تعداد کاربر</FormLabel><Input type="number" min={1} dir="ltr" value={form.policy.max_users ?? ""} onChange={(e) => setPolicy("max_users", nullableNumber(e))} /></FormControl>}
+                  {!isEditing && mode === "USER_CREDIT" && <FormControl><FormLabel>اعتبار اولیه تعداد اکانت</FormLabel><Input type="number" min={1} step={1} dir="ltr" value={form.policy.max_users ?? ""} onChange={(e) => setPolicy("max_users", nullableNumber(e))} /></FormControl>}
+                  {!isEditing && (mode === "ALLOCATED_TRAFFIC" || mode === "USED_TRAFFIC") && <FormControl><FormLabel>اعتبار اولیه حجم (گیگابایت)</FormLabel><Input type="number" min={0} step="any" dir="ltr" value={form.policy.total_traffic == null ? "" : form.policy.total_traffic / 1073741824} onChange={(e) => setPolicy("total_traffic", e.target.value === "" ? null : Math.round(Number(e.target.value) * 1073741824))} /></FormControl>}
+                  {isEditing && <Text fontSize="sm">تغییر اعتبار حجمی یا تعدادی از بخش انتقال اعتبار انجام می‌شود.</Text>}
                   <FormControl><FormLabel>بیشترین مدت اشتراک (روز)</FormLabel><Input type="number" min={1} dir="ltr" value={form.policy.max_user_duration_days ?? ""} onChange={(e) => setPolicy("max_user_duration_days", nullableNumber(e))} /></FormControl>
                   <FormControl><FormLabel>هشدار مصرف کاربر (درصد)</FormLabel><Input type="number" min={1} max={100} dir="ltr" value={form.policy.admin_traffic_warning_percent} onChange={(e) => setPolicy("admin_traffic_warning_percent", Number(e.target.value))} /></FormControl>
                   <FormControl><FormLabel>بدهی فریز (درصد آخرین شارژ)</FormLabel><Input type="number" min={1} max={1000} dir="ltr" value={form.policy.financial_freeze_percent ?? 10} onChange={(e) => setPolicy("financial_freeze_percent", Number(e.target.value))} /></FormControl>

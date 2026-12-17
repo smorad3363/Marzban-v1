@@ -29,6 +29,7 @@ export type AdminPolicy = {
   view_full_client_ip: boolean;
   max_user_duration_days: number | null;
   calculate_volume: "used_traffic" | "created_traffic";
+  access_group_ids?: number[] | null;
   prevent_user_creation: boolean;
   prevent_user_deletion: boolean;
   prevent_user_reset: boolean;

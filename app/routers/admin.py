@@ -681,7 +681,7 @@ def create_managed_admin(
     actor = crud.get_admin(db, admin.username)
     requested_mode = new_admin.policy.billing_mode
     hierarchy_on = actor is not None and admin_hierarchy.hierarchy_enabled(db)
-    if hierarchy_on and requested_mode == BillingMode.LEGACY_COMPAT:
+    if hierarchy_on and requested_mode not in {BillingMode.USED_TRAFFIC, BillingMode.ALLOCATED_TRAFFIC, BillingMode.USER_CREDIT}:
         raise HTTPException(
             status_code=400,
             detail={
@@ -705,51 +705,22 @@ def create_managed_admin(
                     parent=actor,
                     child_price_per_gib_toman=policy.used_traffic_price_per_gib_toman,
                 )
-        initial_credit = None if hierarchy_on and requested_mode in {
-            BillingMode.USED_TRAFFIC,
-            BillingMode.ALLOCATED_TRAFFIC,
-            BillingMode.USER_CREDIT,
-        } else (
-            policy.device_capacity_limit
-            if requested_mode == BillingMode.SEAT_CREDIT
-            else policy.max_users
-            if requested_mode == BillingMode.USER_CREDIT
+        initial_credit = (
+            policy.max_users if requested_mode == BillingMode.USER_CREDIT
             else policy.total_traffic
         ) if hierarchy_on else None
-        if (
-            hierarchy_on
-            and requested_mode not in {
-                BillingMode.USED_TRAFFIC,
-                BillingMode.ALLOCATED_TRAFFIC,
-                BillingMode.USER_CREDIT,
-            }
-            and actor is not None
-            and not admin_hierarchy.is_owner(db, actor)
-        ):
+        if hierarchy_on and actor is not None and not admin_hierarchy.is_owner(db, actor):
             parent_settings = db.get(MarzhelpAdminSettings, actor.id)
-            parent_available = (
-                admin_hierarchy.available_credit(db, parent_settings)
-                if parent_settings is not None
-                else 0
-            )
+            parent_available = admin_hierarchy.available_credit(db, parent_settings) if parent_settings else 0
             if initial_credit is None and parent_available is not None:
-                raise admin_hierarchy.HierarchyError(
-                    "unlimited_child_credit_forbidden",
-                    "A finite parent cannot create an unlimited-credit child",
-                )
+                raise admin_hierarchy.HierarchyError("unlimited_child_credit_forbidden", "A finite parent cannot create an unlimited-credit child")
         initial_transfer = None
         initial_money_result = None
         if hierarchy_on:
             policy = policy.model_copy(update={
-                "total_traffic": (
-                    None
-                    if requested_mode in {BillingMode.USED_TRAFFIC, BillingMode.ALLOCATED_TRAFFIC}
-                    else policy.total_traffic
-                ),
-                "device_capacity_limit": (
-                    0 if requested_mode == BillingMode.SEAT_CREDIT else policy.device_capacity_limit
-                ),
-                "max_users": None if requested_mode == BillingMode.USER_CREDIT else policy.max_users,
+                "total_traffic": 0 if initial_credit is not None and requested_mode != BillingMode.USER_CREDIT else None,
+                "device_capacity_limit": None,
+                "max_users": None,
             })
         settings = crud.upsert_marzhelp_admin_policy(
             db, dbadmin.id, policy, commit=False
@@ -950,6 +921,8 @@ def modify_managed_admin(
         )
 
     current_settings = db.get(MarzhelpAdminSettings, dbadmin.id)
+    if current_settings is not None and "access_group_ids" not in modified_admin.policy.model_fields_set:
+        modified_admin.policy = modified_admin.policy.model_copy(update={"access_group_ids": current_settings.access_group_ids})
     previous_delegation = admin_hierarchy.delegation_snapshot(current_settings)
     actual_parent = db.get(DBAdmin, dbadmin.parent_admin_id) if dbadmin.parent_admin_id else None
     if (
@@ -1043,11 +1016,7 @@ def modify_managed_admin(
         current_mode = BillingMode(current_settings.billing_mode or BillingMode.LEGACY_COMPAT.value)
         policy = policy.model_copy(
             update={
-                "total_traffic": (
-                    None
-                    if current_mode in {BillingMode.USED_TRAFFIC, BillingMode.ALLOCATED_TRAFFIC}
-                    else current_settings.total_traffic
-                ),
+                "total_traffic": current_settings.total_traffic,
                 "billing_mode": current_mode,
                 "money_balance_toman": int(current_settings.money_balance_toman or 0),
                 "money_billing_enabled": True,
@@ -1056,9 +1025,8 @@ def modify_managed_admin(
                     if current_mode == BillingMode.SEAT_CREDIT
                     else policy.device_capacity_limit
                 ),
-                "max_users": (
-                    None if current_mode == BillingMode.USER_CREDIT else policy.max_users
-                ),
+                # Credit changes must use the ledger, not the edit form.
+                "max_users": current_settings.max_users,
             }
         )
         if current_mode == BillingMode.USED_TRAFFIC and actor is not None and actor.id != dbadmin.id:

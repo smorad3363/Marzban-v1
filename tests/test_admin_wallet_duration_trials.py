@@ -117,8 +117,14 @@ def test_trial_can_renew_once_per_quota_and_cannot_convert_paid_user(trial_db):
     plan = admin_plans.create_plan(db, owner, PlanCreate(name="renewable trial", is_trial=True, version=PlanVersionInput(data_limit=1024**3, duration_days=1)))
     user, _, _ = admin_plans.create_user_from_plan(db, actor=owner, plan_id=plan.id, username="trial-renew", status="active", note=None, idempotency_key="trial-new-renew", access_group_id=group_id)
     settings = db.get(MarzhelpAdminSettings, owner.id)
-    before, expire = settings.trial_quota, user.expire
-    user.used_traffic = 123; db.commit()
+    from datetime import datetime
+    from app.db import crud
+    before = settings.trial_quota
+    user.used_traffic = 123
+    user.online_at = datetime.utcnow()
+    db.commit()
+    assert crud.activate_waiting_user(db, user, datetime.utcnow()) is not None
+    expire = user.expire
     _, assignment, changed = admin_plans.renew_user_from_plan(db, actor=owner, user=user, plan_id=plan.id, idempotency_key="trial-renew-once")
     assert changed and assignment.is_trial and settings.trial_quota == before - 1
     assert user.expire == expire + 86400 and user.used_traffic == 0

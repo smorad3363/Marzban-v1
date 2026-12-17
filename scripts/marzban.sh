@@ -23,7 +23,7 @@ LAST_XRAY_CORES=10
 # Fork configuration
 # Override at runtime, e.g. MARZBAN_GITHUB_REPO=another-user/Marzban marzban install
 # =============================================================================
-CLI_RELEASE_VERSION="v1.1.26"
+CLI_RELEASE_VERSION="v1.1.27"
 V1_LINEAGE_SOURCE_VERSION="5.2.0"
 V1_LINEAGE_SOURCE_IMAGE="ghcr.io/smorad3363/marzban-vnext:v5.2.0"
 V1_LINEAGE_TARGET_VERSION="v1.0.0"
@@ -342,6 +342,24 @@ ensure_marzban_image() {
     local requested_version="$1"
     local image expected_revision actual_revision
     image=$(marzban_docker_image "$requested_version")
+    # Explicit staging installs must pin a complete Git commit and verify its image.
+    if is_immutable_sha_image "$requested_version"; then
+        expected_revision="${requested_version#sha-}"
+        if [[ ! "$expected_revision" =~ ^[0-9a-f]{40}$ ]]; then
+            colorized_echo red "Staging install requires a full 40-character commit SHA."
+            return 1
+        fi
+        MARZBAN_VERIFIED_REVISION="$expected_revision"
+        if docker image inspect "$image" >/dev/null 2>&1 && [ "$(marzban_image_revision "$image")" = "$expected_revision" ]; then
+            return 0
+        fi
+        if docker pull "$image" >/dev/null 2>&1 && [ "$(marzban_image_revision "$image")" = "$expected_revision" ]; then
+            return 0
+        fi
+        build_marzban_image_from_source "$requested_version" "$expected_revision" || return 1
+        [ "$(marzban_image_revision "$image")" = "$expected_revision" ]
+        return
+    fi
     if ! is_release_version "$requested_version"; then
         if docker pull "$image"; then
             return 0
@@ -414,6 +432,9 @@ version_command() {
 
     local cli_version configured_image container_id runtime_version running_image digest revision
     cli_version="$CLI_RELEASE_VERSION"
+    if [ -f "$CLI_VERSION_FILE" ] && is_immutable_sha_image "$(cat "$CLI_VERSION_FILE")"; then
+        cli_version=$(cat "$CLI_VERSION_FILE")
+    fi
     configured_image=$(configured_service_image marzban)
     container_id=$(running_service_container marzban)
     runtime_version=$(runtime_app_version || echo "unavailable")
@@ -461,13 +482,19 @@ verify_version_integrity() {
 
     [ "$configured_image" = "$expected_image" ] || { colorized_echo red "Version integrity failed: configured image is ${configured_image}, expected ${expected_image}."; return 1; }
     [ "$running_image" = "$expected_image" ] || { colorized_echo red "Version integrity failed: running image is ${running_image}, expected ${expected_image}."; return 1; }
-    [ "$runtime_version" = "${expected_version#v}" ] || { colorized_echo red "Version integrity failed: runtime is ${runtime_version}, expected ${expected_version#v}."; return 1; }
+    local expected_runtime_version="${expected_version#v}" expected_cli_release="$expected_version"
+    if is_immutable_sha_image "$expected_version"; then
+        [ "${expected_version#sha-}" = "$expected_revision" ] || { colorized_echo red "Staging revision marker differs from requested commit."; return 1; }
+        expected_cli_release="$CLI_RELEASE_VERSION"
+        expected_runtime_version="${CLI_RELEASE_VERSION#v}"
+    fi
+    [ "$runtime_version" = "$expected_runtime_version" ] || { colorized_echo red "Version integrity failed: runtime is ${runtime_version}, expected ${expected_runtime_version}."; return 1; }
     [ "$cli_version" = "$expected_version" ] || { colorized_echo red "Version integrity failed: CLI is ${cli_version}, expected ${expected_version}."; return 1; }
     [[ "$expected_revision" =~ ^[0-9a-f]{40}$ ]] || { colorized_echo red "Version integrity failed: verified source revision is unavailable."; return 1; }
     [ "$running_revision" = "$expected_revision" ] || { colorized_echo red "Version integrity failed: running source revision is ${running_revision:-unavailable}, expected ${expected_revision}."; return 1; }
     local installed_cli_version mysql_id mysql_version
     installed_cli_version=$(sed -n 's/^CLI_RELEASE_VERSION="\([^"]*\)"$/\1/p' /usr/local/bin/marzban)
-    [ "$installed_cli_version" = "$expected_version" ] || { colorized_echo red "Version integrity failed: installed CLI content does not match ${expected_version}."; return 1; }
+    [ "$installed_cli_version" = "$expected_cli_release" ] || { colorized_echo red "Version integrity failed: installed CLI content does not match ${expected_version}."; return 1; }
     mysql_preflight || return 1
     mysql_id=$(running_service_container mysql)
     [ -n "$mysql_id" ] || { colorized_echo red "Version integrity failed: MySQL is not running."; return 1; }
@@ -1337,7 +1364,13 @@ install_command() {
         fi
     }
     # Check if the version is valid and exists
-    if [[ "$marzban_version" == "dev" ]] || is_release_version "$marzban_version"; then
+    if is_immutable_sha_image "$marzban_version"; then
+        ensure_marzban_image "$marzban_version" || exit 1
+        install_marzban "$marzban_version" "$database_type"
+        apply_runtime_resource_defaults
+        record_marzban_release_revision || exit 1
+        echo "Installing explicit staging revision $marzban_version"
+    elif [[ "$marzban_version" == "dev" ]] || is_release_version "$marzban_version"; then
         if check_version_exists "$marzban_version"; then
             ensure_marzban_image "$marzban_version" || exit 1
             install_marzban "$marzban_version" "$database_type"

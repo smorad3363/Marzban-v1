@@ -17,6 +17,7 @@ from app.db.models import (
     AccessGroupInbound,
     AccessGroupNode,
     Admin,
+    AdminHierarchy,
     MarzhelpAdminSettings,
     Node,
     ProxyHost,
@@ -64,14 +65,34 @@ def _require_group_access(db: Session, group: AccessGroup, admin_id: int) -> Non
         raise admin_hierarchy.HierarchyError("policy_missing", "Administrator is unavailable")
     if admin_hierarchy.is_owner(db, actor):
         return
-    persisted = _permission_admin_ids(db, group.id)
-    # Backward compatibility: legacy groups with zero persisted permission rows
-    # remain public. Once Owner saves policy, the Owner sentinel makes even an
-    # explicit empty allowlist durable and therefore deny-all for Admins.
-    if persisted and admin_id not in persisted:
-        raise admin_hierarchy.HierarchyError(
-            "access_group_forbidden", "Administrator is not allowed to use this Access Group"
-        )
+    persisted = set(_permission_admin_ids(db, group.id))
+    if not admin_hierarchy.hierarchy_enabled(db):
+        if not persisted or admin_id in persisted:
+            return
+        raise admin_hierarchy.HierarchyError("access_group_forbidden", "Administrator is not allowed to use this Access Group")
+
+    # The Owner sentinel is not a grant. Explicit Owner grants at any level
+    # remain valid and flow down that branch. Every ancestor's explicit group
+    # restriction and network ceiling still applies; delegated admins cannot
+    # manufacture a new grant by changing their own policy.
+    owner_id = admin_hierarchy.owner_id(db)
+    chain = [row[0] for row in db.query(AdminHierarchy.ancestor_id).filter(
+        AdminHierarchy.descendant_id == admin_id
+    ).order_by(AdminHierarchy.depth.desc()).all()]
+    if not chain or chain[0] != owner_id or chain[-1] != admin_id or len(chain) < 2:
+        raise admin_hierarchy.HierarchyError("access_group_forbidden", "Administrator is outside the active Access Group hierarchy")
+    branch = chain[1:]
+    if persisted and not persisted.intersection(branch):
+        raise admin_hierarchy.HierarchyError("access_group_forbidden", "Access Group is not granted to the parent branch")
+    inbounds, _, _ = _scope(db, group.id)
+    for member_id in branch:
+        settings = db.get(MarzhelpAdminSettings, member_id)
+        if settings is None:
+            raise admin_hierarchy.HierarchyError("policy_missing", "Ancestor network policy is missing")
+        allowed_groups = settings.access_group_ids
+        if allowed_groups is not None and group.id not in allowed_groups:
+            raise admin_hierarchy.HierarchyError("access_group_forbidden", "Access Group is restricted by an ancestor")
+        _require_admin_network_scope(db, inbounds, member_id)
 
 
 def _validate_allowed_admin_ids(db: Session, values: AccessGroupInput) -> set[int]:
@@ -375,6 +396,33 @@ def apply_to_user(db: Session, user: User, group_id: int) -> None:
 
     _apply_network_to_user(db, user, inbounds)
     user.access_group_id = group_id
+
+
+def sync_existing_user(db: Session, user: User) -> None:
+    """A bound user's network is defined by its group, not raw proxy edits."""
+    if user.access_group_id is None:
+        return
+    if user.admin_id is None:
+        raise admin_hierarchy.HierarchyError("access_group_owner_missing", "Access Group users require an administrator owner")
+    inbounds, _, _ = _validated_network_scope(db, user.access_group_id)
+    _require_admin_network_scope(db, inbounds, user.admin_id)
+    from app.utils.admin_plans import _apply_network_to_user
+    _apply_network_to_user(db, user, inbounds)
+
+
+def default_custom_group(db: Session, actor: Admin, requested_tags: set[str]) -> int | None:
+    """Resolve unambiguous groups for legacy form clients without changing their API schema."""
+    groups = list_groups(db, actor)
+    if len(groups) == 1:
+        return groups[0].id
+    matching = [group.id for group in groups if _scope(db, group.id)[0] == requested_tags]
+    if len(matching) == 1:
+        return matching[0]
+    if groups or db.query(AccessGroup.id).filter(AccessGroup.archived_at.is_(None)).first():
+        raise admin_hierarchy.HierarchyError("access_group_required", "Select an authorized Access Group; no unique default")
+    # Older standalone installations without any configured groups retain their
+    # raw creation contract until an Owner configures network groups.
+    return None
 
 
 def update(db: Session, actor: Admin, group: AccessGroup, values: AccessGroupInput) -> list[int]:

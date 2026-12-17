@@ -500,6 +500,7 @@ def create_user(
     dbuser = User(
         username=username,
         proxies=proxies,
+        allocated_usage_baseline=0,
         status=user.status,
         data_limit=(user.data_limit or None),
         concurrent_user_limit=user.concurrent_user_limit,
@@ -588,6 +589,11 @@ def update_user(
     # Requests may have loaded this user before another transaction committed.
     # Price and apply the modification against the same locked current state.
     db.refresh(dbuser, with_for_update=True)
+    # Re-enabling a waiting service cannot convert it to an unlimited one.
+    if (modify.status == UserStatus.active and dbuser.expire is None
+            and dbuser.on_hold_expire_duration and modify.expire in (None, 0)
+            and operation == marzhelp_policy.UserUpdateOperation.edit):
+        modify = modify.model_copy(update={"status": UserStatus.on_hold})
     fields = modify.model_fields_set
     changed_expire = "expire" in fields and modify.expire is not None and (modify.expire or None) != (dbuser.expire or None)
     changed_hold = "on_hold_expire_duration" in fields and modify.on_hold_expire_duration != dbuser.on_hold_expire_duration
@@ -606,6 +612,12 @@ def update_user(
         operation=operation,
         actor=actor,
     )
+    requested_group = getattr(modify, "access_group_id", None)
+    if requested_group is not None and requested_group != dbuser.access_group_id:
+        from app.utils import access_groups, admin_hierarchy
+        if actor is not None and not admin_hierarchy.is_owner(db, actor):
+            access_groups.validated_scope(db, requested_group, actor.id)
+        access_groups.validated_scope(db, requested_group, dbuser.admin_id)
     added_proxies: Dict[ProxyTypes, Proxy] = {}
     if modify.proxies:
         for proxy_type, settings in modify.proxies.items():
@@ -618,9 +630,10 @@ def update_user(
                 new_proxy = Proxy(type=proxy_type, settings=settings.dict(no_obj=True))
                 dbuser.proxies.append(new_proxy)
                 added_proxies.update({proxy_type: new_proxy})
-        for proxy in dbuser.proxies:
-            if proxy.type not in modify.proxies:
-                db.delete(proxy)
+        if dbuser.access_group_id is None and requested_group is None:
+            for proxy in dbuser.proxies:
+                if proxy.type not in modify.proxies:
+                    db.delete(proxy)
     if modify.inbounds:
         for proxy_type, tags in modify.excluded_inbounds.items():
             dbproxy = db.query(Proxy) \
@@ -632,8 +645,9 @@ def update_user(
     if modify.status is not None:
         from app.utils.financial_controls import mark_manual_status
         mark_manual_status(db, dbuser)
+        if dbuser.status != modify.status:
+            dbuser.last_status_change = datetime.utcnow()
         dbuser.status = modify.status
-        dbuser.last_status_change = datetime.utcnow()
         device_limit_state = dbuser.device_limit_state
         if (
             getattr(modify.status, "value", modify.status)
@@ -709,6 +723,11 @@ def update_user(
         dbuser.next_plan = None
 
     dbuser.edit_at = datetime.utcnow()
+    from app.utils import access_groups
+    if requested_group is not None and requested_group != dbuser.access_group_id:
+        access_groups.apply_to_user(db, dbuser, requested_group)
+    elif dbuser.access_group_id is not None and (modify.proxies or modify.inbounds):
+        access_groups.sync_existing_user(db, dbuser)
 
     sync_device_slots(db, dbuser)
 
@@ -733,7 +752,7 @@ def update_user(
     return dbuser
 
 
-def reset_user_data_usage(db: Session, dbuser: User, commit: bool = True) -> User:
+def reset_user_data_usage(db: Session, dbuser: User, commit: bool = True, *, actor: Admin | None = None, scheduled: bool = False) -> User:
     db.refresh(dbuser, with_for_update=True)
     """
     Resets the data usage of a user and logs the reset.
@@ -746,7 +765,8 @@ def reset_user_data_usage(db: Session, dbuser: User, commit: bool = True) -> Use
     Returns:
         User: The updated user object.
     """
-    marzhelp_policy.validate_reset(db, dbuser)
+    if not scheduled:
+        marzhelp_policy.validate_reset(db, dbuser, actor=actor)
     usage_log = UserUsageResetLogs(
         user=dbuser,
         used_traffic_at_reset=dbuser.used_traffic,
@@ -811,6 +831,8 @@ def reset_user_by_next(db: Session, dbuser: User) -> User:
     dbuser.next_plan = None
     db.add(dbuser)
     db.flush()
+    from app.utils.money_billing import usage_total
+    dbuser.allocated_usage_baseline = usage_total(db, dbuser)
     marzhelp_policy.record_renewal(db, dbuser, allowance_consumed)
 
     db.commit()
@@ -882,13 +904,15 @@ def reset_all_users_data_usage(db: Session, admin: Optional[Admin] = None):
 
     users = query.all()
     for dbuser in users:
-        marzhelp_policy.validate_reset(db, dbuser)
+        db.refresh(dbuser, with_for_update=True)
+        marzhelp_policy.validate_reset(db, dbuser, actor=admin)
 
     for dbuser in users:
+        # Reset the current allowance, not the lifetime accounting history.
+        db.add(UserUsageResetLogs(user_id=dbuser.id, used_traffic_at_reset=dbuser.used_traffic))
         dbuser.used_traffic = 0
         if dbuser.status not in [UserStatus.on_hold, UserStatus.expired, UserStatus.disabled]:
             dbuser.status = UserStatus.active
-        dbuser.usage_logs.clear()
         dbuser.node_usages.clear()
         if dbuser.next_plan:
             db.delete(dbuser.next_plan)
@@ -927,7 +951,7 @@ def activate_all_disabled_users(db: Session, admin: Optional[Admin] = None):
     query_for_on_hold_users = db.query(User).filter(
         and_(
             User.status == UserStatus.disabled, User.expire.is_(
-                None), User.on_hold_expire_duration.isnot(None), User.online_at.is_(None)
+                None), User.on_hold_expire_duration.isnot(None)
         )
     )
     active_penalty = exists().where(
@@ -1065,6 +1089,8 @@ def update_user_status(db: Session, dbuser: User, status: UserStatus) -> User:
     """
     if status == UserStatus.active:
         marzhelp_policy.validate_activation(db, dbuser)
+        if dbuser.expire is None and dbuser.on_hold_expire_duration:
+            status = UserStatus.on_hold
     dbuser.status = status
     dbuser.last_status_change = datetime.utcnow()
     db.commit()
@@ -1119,6 +1145,35 @@ def start_user_expire(db: Session, dbuser: User) -> User:
     dbuser.expire = expire
     dbuser.on_hold_expire_duration = None
     dbuser.on_hold_timeout = None
+    db.commit()
+    db.refresh(dbuser)
+    return dbuser
+
+
+def activate_waiting_user(db: Session, dbuser: User, now: datetime) -> Optional[User]:
+    """Start an on-hold user's clock and activate it in a single transaction."""
+    db.refresh(dbuser, with_for_update=True)
+    if dbuser.status != UserStatus.on_hold:
+        return None
+    base = dbuser.last_status_change or dbuser.created_at
+    observed_use = dbuser.online_at if dbuser.online_at and dbuser.online_at >= base else None
+    timeout_reached = dbuser.on_hold_timeout and dbuser.on_hold_timeout <= now
+    if observed_use is None and not timeout_reached:
+        return None
+    duration = int(dbuser.on_hold_expire_duration or 0)
+    if duration <= 0:
+        raise marzhelp_policy.MarzhelpPolicyError("duration_required", "Waiting user has no finite duration")
+    # online_at is recorded by the traffic collector, not subscription downloads.
+    # Preserve the legacy optional timeout for non-plan on-hold accounts.
+    from datetime import timezone
+    expire = int((observed_use or now).replace(tzinfo=timezone.utc).timestamp()) + duration
+    marzhelp_policy.validate_activation(db, dbuser)
+    marzhelp_policy.validate_start_expiration(db, dbuser, expire)
+    dbuser.expire = expire
+    dbuser.on_hold_expire_duration = None
+    dbuser.on_hold_timeout = None
+    dbuser.status = UserStatus.active
+    dbuser.last_status_change = now
     db.commit()
     db.refresh(dbuser)
     return dbuser
@@ -1202,7 +1257,7 @@ def create_admin(db: Session, admin: AdminCreate, commit: bool = True) -> Admin:
     db.add(dbadmin)
     db.flush()
     marzhelp_policy.ensure_admin_namespace_prefix(db, dbadmin)
-    settings = MarzhelpAdminSettings(admin_id=dbadmin.id)
+    settings = MarzhelpAdminSettings(admin_id=dbadmin.id, prevent_user_reset=True)
     settings.subscription_mode_permissions = [
         MarzhelpAdminSubscriptionModePermission(
             admin_id=dbadmin.id,
@@ -1347,6 +1402,9 @@ def upsert_marzhelp_admin_policy(
         prevent_user_creation=False,
         prevent_revoke_subscription=False,
     )
+    # Legacy clients omit the additive field; never clear a stored restriction.
+    if "access_group_ids" not in policy.model_fields_set:
+        values.pop("access_group_ids", None)
     for field, value in values.items():
         setattr(settings, field, value)
     if switching_to_allocated:

@@ -92,6 +92,17 @@ def add_user(
                 detail={"code": "plan_only", "message": "Use /api/users/from-plan for this administrator"},
             )
         if settings is not None:
+            if new_user.access_group_id is None and billing_mode in {
+                admin_billing.BillingMode.USED_TRAFFIC, admin_billing.BillingMode.ALLOCATED_TRAFFIC
+            }:
+                try:
+                    selected_group = access_groups.default_custom_group(
+                        db, dbadmin, {tag for tags in new_user.inbounds.values() for tag in tags}
+                    )
+                    if selected_group is not None:
+                        new_user = new_user.model_copy(update={"access_group_id": selected_group})
+                except admin_hierarchy.HierarchyError as exc:
+                    raise HTTPException(status_code=403, detail={"code": exc.code, "message": str(exc)}) from exc
             new_user = marzhelp_policy.restricted_create_payload(settings, new_user)
             if billing_mode in {
                 admin_billing.BillingMode.USED_TRAFFIC,
@@ -275,12 +286,13 @@ def remove_user(
     db: Session = Depends(get_db),
     dbuser: UserResponse = Depends(get_validated_user),
     admin: Admin = Depends(Admin.get_current),
+    request_refund: bool = False,
 ):
-    """Remove a user"""
+    """Remove a user; monetary review is explicit for used services."""
     from app.utils import user_deletion_finance
     actor = crud.get_admin(db, admin.username)
     try:
-        deletion = user_deletion_finance.request_deletion(db, actor, dbuser)
+        deletion = user_deletion_finance.request_deletion(db, actor, dbuser, refund_requested=request_refund)
         if deletion.status == "PENDING":
             AuditLogService.log(db, actor, "user.deletion_request", "user_deletion_request", f"Deletion requested for {dbuser.username}", target_id=deletion.id, details={"purchase_toman": deletion.purchase_toman}, request=request, commit=False)
             db.commit()
@@ -325,7 +337,7 @@ def reset_user_data_usage(
 ):
     """Reset user data usage"""
     previous_value = user_audit_state(dbuser)
-    dbuser = crud.reset_user_data_usage(db=db, dbuser=dbuser)
+    dbuser = crud.reset_user_data_usage(db=db, dbuser=dbuser, actor=crud.get_admin(db, admin.username))
     if dbuser.status in [UserStatus.active, UserStatus.on_hold]:
         bg.add_task(xray.operations.add_user, dbuser=dbuser)
 

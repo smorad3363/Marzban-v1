@@ -109,7 +109,8 @@ def validate_plan_only_direct_edit(
         if field in fields_set and getattr(modify, field, None) != getattr(dbuser, field, None):
             changed.add(field)
     if "status" in fields_set and getattr(modify, "status", None) == "on_hold" and dbuser.status != "on_hold":
-        changed.add("status")
+        if not (dbuser.status == "disabled" and dbuser.expire is None and dbuser.on_hold_expire_duration):
+            changed.add("status")
     if not changed:
         return
     target_settings = _settings(db, dbuser.admin_id)
@@ -1456,10 +1457,37 @@ def validate_next_plan_activation(db: Session, dbuser: User) -> bool:
     return True
 
 
-def validate_reset(db: Session, dbuser: User) -> None:
+def validate_reset(db: Session, dbuser: User, *, actor: Admin | None = None) -> None:
+    from app.utils import admin_hierarchy
+    if actor is not None:
+        if not admin_hierarchy.can_access_user(db, actor, dbuser):
+            raise MarzhelpPolicyError("user_scope_forbidden", "User is outside actor scope")
+        if admin_hierarchy.is_owner(db, actor):
+            return
     settings = _settings(db, dbuser.admin_id, lock=True)
     if settings is not None and settings.prevent_user_reset:
         raise MarzhelpPolicyError("reset_forbidden", "MarzHelp: resetting user traffic is disabled")
+    if settings is not None and dbuser.data_limit and int(dbuser.used_traffic or 0) > 0 and admin_billing.billing_mode(settings) in {
+        admin_billing.BillingMode.ALLOCATED_TRAFFIC, admin_billing.BillingMode.USER_CREDIT
+    }:
+        raise MarzhelpPolicyError("reset_forbidden", "Paid allocation reset requires a renewal")
+    if actor is None or not admin_hierarchy.hierarchy_enabled(db):
+        return
+    # A parent cannot use its own grant to bypass a descendant's restriction;
+    # neither can a child retain reset rights after an ancestor revokes them.
+    ancestor_ids = db.query(AdminHierarchy.ancestor_id).filter(
+        AdminHierarchy.descendant_id == dbuser.admin_id
+    )
+    owner_id = admin_hierarchy.owner_id(db)
+    if db.query(MarzhelpAdminSettings.admin_id).filter(
+        MarzhelpAdminSettings.admin_id.in_(ancestor_ids),
+        MarzhelpAdminSettings.admin_id != owner_id,
+        MarzhelpAdminSettings.prevent_user_reset.is_(True),
+    ).first() is not None:
+        raise MarzhelpPolicyError("reset_forbidden", "An administrator or ancestor prohibits manual traffic reset")
+    actor_policy = _settings(db, actor.id, lock=True)
+    if actor_policy is None or actor_policy.prevent_user_reset:
+        raise MarzhelpPolicyError("reset_forbidden", "Actor does not have manual traffic reset permission")
 
 
 def validate_revoke(db: Session, dbuser: User) -> None:
@@ -1583,11 +1611,15 @@ def validate_transfer(db: Session, dbuser: User, new_admin_id: int) -> None:
         )
 
 
-def capture_delete(db: Session, dbuser: User) -> int:
+def capture_delete(db: Session, dbuser: User, *, allocated_refund: int = 0) -> int:
     if dbuser.admin_id is None:
         return 0
+    # Serialize deletion with usage collection/reset and read authoritative
+    # reset logs, not a possibly cached relationship collection.
+    db.refresh(dbuser, with_for_update=True)
     from app.utils.user_deletion_finance import capture_financial_delete
-    capture_financial_delete(db, dbuser)
+    from app.utils.money_billing import usage_total
+    capture_financial_delete(db, dbuser, suppress_refund=allocated_refund > 0)
     settings = _settings(db, dbuser.admin_id, lock=True)
     if settings is not None and settings.prevent_user_deletion:
         raise MarzhelpPolicyError("deletion_forbidden", "MarzHelp: user deletion is disabled")
@@ -1609,8 +1641,8 @@ def capture_delete(db: Session, dbuser: User) -> int:
             ),
         )
 
-    used = max(int(dbuser.lifetime_used_traffic or 0), 0)
-    refund = 0
+    used = max(usage_total(db, dbuser), 0)
+    refund = max(int(allocated_refund), 0)
     ledger = MarzhelpDeletedUser(
         user_id=dbuser.id,
         admin_id=dbuser.admin_id,
@@ -1618,6 +1650,7 @@ def capture_delete(db: Session, dbuser: User) -> int:
         used_traffic_total=used,
         allocated_traffic=dbuser.data_limit,
         refunded_traffic=refund,
+        duration_multiplier_basis_points=int(dbuser.duration_multiplier_basis_points or 10000),
     )
     db.add(ledger)
     _record(
@@ -1632,9 +1665,10 @@ def capture_delete(db: Session, dbuser: User) -> int:
         details={
             "allocated_traffic": dbuser.data_limit,
             "actual_used_traffic": used,
-            "refundable_traffic": 0,
+            "refunded_traffic": refund,
+            "refundable_traffic": refund,
             "credit_retained": (
-                int(dbuser.data_limit or 0)
+                max(0, int(dbuser.data_limit or 0) - refund)
                 if settings is not None
                 and (
                     admin_billing.billing_mode(settings)
@@ -1650,3 +1684,24 @@ def capture_delete(db: Session, dbuser: User) -> int:
         },
     )
     return refund
+
+
+def capture_late_deleted_usage(db: Session, user_id: int, delta: int):
+    """Called in the same transaction as the cumulative Xray cursor."""
+    from uuid import uuid4
+    if delta <= 0:
+        return None
+    row = db.query(MarzhelpDeletedUser).filter_by(user_id=user_id).with_for_update().populate_existing().one_or_none()
+    if row is None:
+        return None
+    row.used_traffic_total = int(row.used_traffic_total or 0) + delta
+    recover = min(delta, max(0, int(row.refunded_traffic or 0) - int(row.refund_recovered_traffic or 0)))
+    if recover:
+        settings = _settings(db, row.admin_id, lock=True)
+        if settings is not None and admin_billing.billing_mode(settings) == admin_billing.BillingMode.ALLOCATED_TRAFFIC:
+            settings.used_traffic = int(settings.used_traffic or 0) + recover
+            row.refund_recovered_traffic = int(row.refund_recovered_traffic or 0) + recover
+            _record(db, f"refund-recovery:{uuid4().hex}", "allocated_refund_recovery",
+                    row.admin_id, row.user_id, row.username, traffic_delta=recover,
+                    volume_delta=0, details={"late_usage": delta, "recovered": recover})
+    return row

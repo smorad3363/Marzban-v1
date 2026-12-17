@@ -306,6 +306,7 @@ class MarzhelpAdminPolicy(BaseModel):
     view_full_client_ip: bool = True
     max_user_duration_days: Optional[int] = Field(default=None, ge=1)
     calculate_volume: Literal["used_traffic", "created_traffic"] = "used_traffic"
+    access_group_ids: Optional[list[int]] = None
     prevent_user_creation: bool = False
     prevent_user_deletion: bool = False
     prevent_user_reset: bool = False
@@ -318,6 +319,15 @@ class MarzhelpAdminPolicy(BaseModel):
         if self.financial_disable_percent <= self.financial_freeze_percent:
             raise ValueError("Disable percentage must exceed freeze percentage")
         return self
+
+    @field_validator("access_group_ids")
+    @classmethod
+    def normalize_access_group_ids(cls, value):
+        if value is None:
+            return None
+        if any(group_id <= 0 for group_id in value):
+            raise ValueError("Access Group IDs must be positive")
+        return sorted(set(value))
 
     @field_validator("allowed_inbounds")
     @classmethod
@@ -433,7 +443,15 @@ class ManagedAdminList(BaseModel):
 
 
 class ManagedAdminCreate(AdminCreate):
-    policy: MarzhelpAdminPolicy = Field(default_factory=MarzhelpAdminPolicy)
+    policy: MarzhelpAdminPolicy = Field(default_factory=lambda: MarzhelpAdminPolicy(prevent_user_reset=True))
+
+    @field_validator("policy")
+    @classmethod
+    def default_manual_reset_denied(cls, policy: MarzhelpAdminPolicy) -> MarzhelpAdminPolicy:
+        if "prevent_user_reset" not in policy.model_fields_set:
+            return policy.model_copy(update={"prevent_user_reset": True})
+        return policy
+
     plan_category_ids: list[int] = Field(default_factory=list)
     user_creation_mode: Literal["FORM_ONLY", "PLAN_ONLY", "BOTH", "FREE_FORM"] = "PLAN_ONLY"
     can_manage_plans: bool = False

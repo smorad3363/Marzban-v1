@@ -319,3 +319,42 @@ def test_retained_inactive_grant_does_not_block_network_maintenance(db):
     session.commit()
     assert access_groups._allowed_admin_ids(session, group.id) == [target.id]
     assert session.get(MarzhelpAdminSettings, target.id).account_status_id == 2
+
+
+def test_descendant_inherits_group_and_ancestor_can_narrow_or_revoke(db):
+    session, owner, parent, group = db
+    parent.parent_admin_id = owner.id
+    child = Admin(username="inherited-child", hashed_password="x", role_id=3, parent_admin_id=parent.id)
+    session.add(child)
+    session.flush()
+    session.add_all([
+        AdminHierarchy(ancestor_id=owner.id, descendant_id=child.id, depth=2),
+        AdminHierarchy(ancestor_id=parent.id, descendant_id=child.id, depth=1),
+        AdminHierarchy(ancestor_id=child.id, descendant_id=child.id, depth=0),
+        MarzhelpAdminSettings(admin_id=child.id, all_inbounds=True, account_status_id=1),
+    ])
+    session.commit()
+    access_groups._replace_admin_access(session, group, _values(group, [parent.id]))
+    session.commit()
+    access_groups._require_group_access(session, group, child.id)
+    policy = session.get(MarzhelpAdminSettings, child.id)
+    policy.access_group_ids = []
+    session.commit()
+    with pytest.raises(admin_hierarchy.HierarchyError, match="restricted by an ancestor"):
+        access_groups._require_group_access(session, group, child.id)
+    policy.access_group_ids = [group.id]
+    session.commit()
+    access_groups._require_group_access(session, group, child.id)
+    session.get(MarzhelpAdminSettings, parent.id).access_group_ids = []
+    session.commit()
+    with pytest.raises(admin_hierarchy.HierarchyError, match="restricted by an ancestor"):
+        access_groups._require_group_access(session, group, child.id)
+    session.get(MarzhelpAdminSettings, parent.id).access_group_ids = None
+    access_groups._replace_admin_access(session, group, _values(group, []))
+    session.commit()
+    with pytest.raises(admin_hierarchy.HierarchyError, match="parent branch"):
+        access_groups._require_group_access(session, group, child.id)
+    # Owner may still grant a leaf directly, including after an Owner transfer.
+    access_groups._replace_admin_access(session, group, _values(group, [child.id]))
+    session.commit()
+    access_groups._require_group_access(session, group, child.id)
