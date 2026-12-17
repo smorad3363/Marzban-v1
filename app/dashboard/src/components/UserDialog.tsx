@@ -374,7 +374,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
   const accessGroupsQuery = useQuery<AccessGroup[], Error>(
     ["access-groups", "free-form"],
     () => fetch("/access-groups"),
-    { enabled: isOpen && !isEditing, staleTime: 30000 }
+    { enabled: isOpen, staleTime: 30000 }
   );
   const isOwner = userData.role === "OWNER" || userData.is_sudo;
   const formModeAllowed = isOwner || (["FREE_FORM", "FORM_ONLY", "BOTH"].includes(accountQuery.data?.user_creation_mode || "") && accountQuery.data?.billing_mode !== "USER_CREDIT");
@@ -886,7 +886,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                           </FormHelperText>
                         </FormControl>
                       )}
-                      {!isEditing && (
+                      {(!isEditing || !planOnlyEditLocked) && (
                         <FormControl mb="10px" isInvalid={!!form.formState.errors.access_group_id}>
                           <FormLabel>Access Group</FormLabel>
                           <Controller
@@ -900,7 +900,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                                 onChange={(event) => field.onChange(event.target.value === "" ? null : Number(event.target.value))}
                                 isDisabled={disabled || accessGroupsQuery.isLoading}
                               >
-                                <option value="">بدون Access Group</option>
+                                <option value="">{isEditing && editingUser?.access_group_id ? "حفظ گروه فعلی" : "بدون Access Group"}</option>
                                 {visibleAccessGroups.map((group) => (
                                   <option key={group.id} value={group.id}>{group.name}</option>
                                 ))}
@@ -1171,6 +1171,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                                       />
                                     }
                                   />
+                                  {ownerUnlimited && field.value ? <Button mt={1} size="xs" type="button" variant="outline" onClick={() => field.onChange(0)}>زمان نامحدود</Button> : null}
                                   {field.value ? (
                                     <FormHelperText>
                                       {t(status, { time: time })}

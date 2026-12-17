@@ -5,7 +5,7 @@ from datetime import datetime
 from operator import attrgetter
 from typing import Union
 
-from sqlalchemy import and_, bindparam, insert, select, update
+from sqlalchemy import and_, bindparam, case, func, insert, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.sql.dml import Insert
@@ -13,6 +13,7 @@ from sqlalchemy.sql.dml import Insert
 from app import scheduler, xray
 from app.db import GetDB
 from app.db.models import Admin, NodeUsage, NodeUserUsage, System, User
+from app.models.user import UserStatus
 from app.db.node_operations import record_traffic_bucket
 from app.utils import money_billing, usage_cursors
 from app.utils.bandwidth import bandwidth_store
@@ -252,7 +253,12 @@ def record_user_usages():
                         User.id == bindparam("uid")
                     ).values(
                         used_traffic=User.used_traffic + bindparam("value"),
-                        online_at=datetime.utcnow(),
+                        online_at=case(
+                            (and_(User.status == UserStatus.on_hold,
+                                  User.online_at >= func.coalesce(User.last_status_change, User.created_at)),
+                             User.online_at),
+                            else_=datetime.utcnow(),
+                        ),
                     )
                     db.connection().execute(user_stmt, users_usage)
                     if admin_usage:

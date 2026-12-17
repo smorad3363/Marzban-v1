@@ -1,4 +1,7 @@
 import pytest
+from datetime import datetime
+from app.db import crud
+from app.models.user import UserStatus
 from app.db.models import Admin, AdminMoneyTransaction, MarzhelpAdminSettings, UserPlanAssignment
 from app.models.admin_hierarchy import AccessGroupInput, PlanCreate, PlanVersionInput
 from app.utils import access_groups, admin_hierarchy, admin_plans
@@ -16,10 +19,13 @@ def test_plan_only_user_credit_renewal_uses_plan_price_not_byte_credit(db,monkey
     plan=admin_plans.create_plan(session,owner,PlanCreate(name='paid-unlimited',version=PlanVersionInput(price_toman=200,data_limit=0,duration_days=30)))
     group=access_groups.create(session,owner,AccessGroupInput(name='renew-net',inbounds=[tag],hosts={tag:[host.id]}))
     user,_,_=admin_plans.create_user_from_plan(session,actor=child,plan_id=plan.id,access_group_id=group.id,username='renew-customer',status='active',note=None,idempotency_key='paid-create-renewal')
-    original_expire=user.expire
+    assert user.status == UserStatus.on_hold and user.expire is None
     assert user.lifetime_used_traffic==0
     user.used_traffic=1234
+    user.online_at=datetime.utcnow()
     session.commit()
+    assert crud.activate_waiting_user(session,user,datetime.utcnow()) is not None
+    original_expire=user.expire
     assert settings.money_balance_toman==800
     assert settings.user_count_used==1
     assert admin_hierarchy.available_credit(session,settings)==0

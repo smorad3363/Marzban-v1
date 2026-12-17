@@ -950,6 +950,8 @@ def modify_managed_admin(
         )
 
     current_settings = db.get(MarzhelpAdminSettings, dbadmin.id)
+    if current_settings is not None and "access_group_ids" not in modified_admin.policy.model_fields_set:
+        modified_admin.policy = modified_admin.policy.model_copy(update={"access_group_ids": current_settings.access_group_ids})
     previous_delegation = admin_hierarchy.delegation_snapshot(current_settings)
     actual_parent = db.get(DBAdmin, dbadmin.parent_admin_id) if dbadmin.parent_admin_id else None
     if (

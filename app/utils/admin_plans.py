@@ -922,7 +922,12 @@ def renew_user_from_plan(
         from app.utils import trials
         trials.consume_quota(db, owner_account, settings)
     # Renewing before first use must not start the subscription clock.
-    waiting_for_activation = user.status == UserStatus.on_hold and not user.expire
+    was_waiting = user.status == UserStatus.on_hold and not user.expire
+    first_use = user.online_at if was_waiting and user.online_at and user.online_at >= (user.last_status_change or user.created_at) else None
+    if was_waiting and (first_use is not None or int(user.used_traffic or 0) > 0):
+        first_use = first_use or datetime.now(timezone.utc).replace(tzinfo=None)
+        user.expire = int(first_use.replace(tzinfo=timezone.utc).timestamp()) + int(user.on_hold_expire_duration or 0)
+    waiting_for_activation = was_waiting and not user.expire
     pending_duration = (
         int(user.on_hold_expire_duration or 0) + version.duration_days * 86400
         if waiting_for_activation else None

@@ -606,6 +606,12 @@ def update_user(
         operation=operation,
         actor=actor,
     )
+    requested_group = getattr(modify, "access_group_id", None)
+    if requested_group is not None and requested_group != dbuser.access_group_id:
+        from app.utils import access_groups, admin_hierarchy
+        if actor is not None and not admin_hierarchy.is_owner(db, actor):
+            access_groups.validated_scope(db, requested_group, actor.id)
+        access_groups.validated_scope(db, requested_group, dbuser.admin_id)
     added_proxies: Dict[ProxyTypes, Proxy] = {}
     if modify.proxies:
         for proxy_type, settings in modify.proxies.items():
@@ -618,9 +624,10 @@ def update_user(
                 new_proxy = Proxy(type=proxy_type, settings=settings.dict(no_obj=True))
                 dbuser.proxies.append(new_proxy)
                 added_proxies.update({proxy_type: new_proxy})
-        for proxy in dbuser.proxies:
-            if proxy.type not in modify.proxies:
-                db.delete(proxy)
+        if dbuser.access_group_id is None and requested_group is None:
+            for proxy in dbuser.proxies:
+                if proxy.type not in modify.proxies:
+                    db.delete(proxy)
     if modify.inbounds:
         for proxy_type, tags in modify.excluded_inbounds.items():
             dbproxy = db.query(Proxy) \
@@ -709,6 +716,11 @@ def update_user(
         dbuser.next_plan = None
 
     dbuser.edit_at = datetime.utcnow()
+    from app.utils import access_groups
+    if requested_group is not None and requested_group != dbuser.access_group_id:
+        access_groups.apply_to_user(db, dbuser, requested_group)
+    elif dbuser.access_group_id is not None and (modify.proxies or modify.inbounds):
+        access_groups.sync_existing_user(db, dbuser)
 
     sync_device_slots(db, dbuser)
 
@@ -1132,7 +1144,7 @@ def activate_waiting_user(db: Session, dbuser: User, now: datetime) -> Optional[
     db.refresh(dbuser, with_for_update=True)
     if dbuser.status != UserStatus.on_hold:
         return None
-    base = dbuser.edit_at or dbuser.created_at
+    base = dbuser.last_status_change or dbuser.created_at
     observed_use = dbuser.online_at if dbuser.online_at and dbuser.online_at >= base else None
     timeout_reached = dbuser.on_hold_timeout and dbuser.on_hold_timeout <= now
     if observed_use is None and not timeout_reached:
@@ -1142,7 +1154,8 @@ def activate_waiting_user(db: Session, dbuser: User, now: datetime) -> Optional[
         raise marzhelp_policy.MarzhelpPolicyError("duration_required", "Waiting user has no finite duration")
     # online_at is recorded by the traffic collector, not subscription downloads.
     # Preserve the legacy optional timeout for non-plan on-hold accounts.
-    expire = int((observed_use or now).timestamp()) + duration
+    from datetime import timezone
+    expire = int((observed_use or now).replace(tzinfo=timezone.utc).timestamp()) + duration
     marzhelp_policy.validate_activation(db, dbuser)
     marzhelp_policy.validate_start_expiration(db, dbuser, expire)
     dbuser.expire = expire

@@ -85,6 +85,7 @@ export type User = {
   next_plan: NextPlan | null;
   reset_history: UsageReset[];
   concurrent_user_limit?: number | null;
+  access_group_id?: number | null;
   device_limit_state?: import("./DeviceLimit").DeviceLimitState | null;
 };
 

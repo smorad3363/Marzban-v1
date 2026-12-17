@@ -222,6 +222,7 @@ class UserCreate(User):
 
 
 class UserModify(User):
+    access_group_id: Optional[int] = Field(default=None, gt=0)
     status: UserStatusModify = None
     data_limit_reset_strategy: UserDataLimitResetStrategy = None
     model_config = ConfigDict(json_schema_extra={
@@ -330,6 +331,7 @@ class UserUsageResetResponse(BaseModel):
 
 
 class UserResponse(User):
+    access_group_id: Optional[int] = None
     id: int
     form_duration_days: Optional[int] = None
     duration_multiplier_basis_points: int = 10000

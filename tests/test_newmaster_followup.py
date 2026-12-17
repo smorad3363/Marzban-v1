@@ -98,6 +98,7 @@ def test_waiting_user_activation_is_deferred_and_atomic(tree):
     user.status = UserStatus.on_hold
     user.expire = None
     user.created_at = now - timedelta(minutes=5)
+    user.last_status_change = user.created_at
     user.edit_at = None
     user.online_at = None
     user.on_hold_timeout = None

@@ -92,6 +92,17 @@ def add_user(
                 detail={"code": "plan_only", "message": "Use /api/users/from-plan for this administrator"},
             )
         if settings is not None:
+            if new_user.access_group_id is None and billing_mode in {
+                admin_billing.BillingMode.USED_TRAFFIC, admin_billing.BillingMode.ALLOCATED_TRAFFIC
+            }:
+                try:
+                    selected_group = access_groups.default_custom_group(
+                        db, dbadmin, {tag for tags in new_user.inbounds.values() for tag in tags}
+                    )
+                    if selected_group is not None:
+                        new_user = new_user.model_copy(update={"access_group_id": selected_group})
+                except admin_hierarchy.HierarchyError as exc:
+                    raise HTTPException(status_code=403, detail={"code": exc.code, "message": str(exc)}) from exc
             new_user = marzhelp_policy.restricted_create_payload(settings, new_user)
             if billing_mode in {
                 admin_billing.BillingMode.USED_TRAFFIC,

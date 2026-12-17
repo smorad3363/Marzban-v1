@@ -397,6 +397,33 @@ def apply_to_user(db: Session, user: User, group_id: int) -> None:
     user.access_group_id = group_id
 
 
+def sync_existing_user(db: Session, user: User) -> None:
+    """A bound user's network is defined by its group, not raw proxy edits."""
+    if user.access_group_id is None:
+        return
+    if user.admin_id is None:
+        raise admin_hierarchy.HierarchyError("access_group_owner_missing", "Access Group users require an administrator owner")
+    inbounds, _, _ = _validated_network_scope(db, user.access_group_id)
+    _require_admin_network_scope(db, inbounds, user.admin_id)
+    from app.utils.admin_plans import _apply_network_to_user
+    _apply_network_to_user(db, user, inbounds)
+
+
+def default_custom_group(db: Session, actor: Admin, requested_tags: set[str]) -> int | None:
+    """Resolve unambiguous groups for legacy form clients without changing their API schema."""
+    groups = list_groups(db, actor)
+    if len(groups) == 1:
+        return groups[0].id
+    matching = [group.id for group in groups if _scope(db, group.id)[0] == requested_tags]
+    if len(matching) == 1:
+        return matching[0]
+    if groups or db.query(AccessGroup.id).filter(AccessGroup.archived_at.is_(None)).first():
+        raise admin_hierarchy.HierarchyError("access_group_required", "Select an authorized Access Group; no unique default")
+    # Older standalone installations without any configured groups retain their
+    # raw creation contract until an Owner configures network groups.
+    return None
+
+
 def update(db: Session, actor: Admin, group: AccessGroup, values: AccessGroupInput) -> list[int]:
     _require_owner(db, actor)
     _validate_scope(db, values)
