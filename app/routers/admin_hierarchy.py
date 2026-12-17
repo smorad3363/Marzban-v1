@@ -521,7 +521,7 @@ def create_child(
             ),
             commit=False,
         )
-        if values.billing_mode == admin_billing.BillingMode.LEGACY_COMPAT:
+        if values.billing_mode not in {admin_billing.BillingMode.USED_TRAFFIC, admin_billing.BillingMode.ALLOCATED_TRAFFIC, admin_billing.BillingMode.USER_CREDIT}:
             raise admin_hierarchy.HierarchyError(
                 "billing_mode_required", "Select a commercial billing mode"
             )
@@ -533,11 +533,9 @@ def create_child(
         policy = MarzhelpAdminPolicy(
             billing_mode=values.billing_mode,
             prevent_user_reset=True,
-            total_traffic=0,
-            max_users=0 if values.billing_mode == admin_billing.BillingMode.USER_CREDIT else None,
-            device_capacity_limit=(
-                0 if values.billing_mode == admin_billing.BillingMode.SEAT_CREDIT else None
-            ),
+            total_traffic=None if values.billing_mode == admin_billing.BillingMode.USER_CREDIT else 0,
+            max_users=None,
+            device_capacity_limit=None,
         )
         settings = crud.upsert_marzhelp_admin_policy(db, child.id, policy, commit=False)
         admin_hierarchy.configure_new_child_admin_creation(

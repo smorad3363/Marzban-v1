@@ -640,8 +640,9 @@ def update_user(
     if modify.status is not None:
         from app.utils.financial_controls import mark_manual_status
         mark_manual_status(db, dbuser)
+        if dbuser.status != modify.status:
+            dbuser.last_status_change = datetime.utcnow()
         dbuser.status = modify.status
-        dbuser.last_status_change = datetime.utcnow()
         device_limit_state = dbuser.device_limit_state
         if (
             getattr(modify.status, "value", modify.status)

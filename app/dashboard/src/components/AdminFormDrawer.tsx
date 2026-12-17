@@ -263,6 +263,7 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
     if (!isEditing && !form.password) return showWarning(t("admins.passwordRequired"));
     if (form.phone && !/^09\d{9}$/.test(form.phone)) return showWarning("شماره تلفن باید با فرمت 09xxxxxxxxx باشد");
     if (!isEditing && !billingMode) return showWarning("نوع حساب فرزند را انتخاب کنید");
+    if (!isEditing && mode === "USER_CREDIT" && (!Number.isInteger(form.policy.max_users) || Number(form.policy.max_users) <= 0)) return showWarning("تعداد اکانت مجاز را وارد کنید");
     if (!allowedCreationModes.includes(normalizedCreationMode)) return showWarning("روش ساخت کاربر با دسترسی والد سازگار نیست");
     if (normalizedCreationMode !== "FORM_ONLY" && !form.plan_category_ids.length) return showWarning("حداقل یک دسته‌بندی پلن برای این روش ساخت کاربر انتخاب کنید");
     if (mode === "USED_TRAFFIC" && form.policy.used_traffic_price_per_gib_toman === null) return showWarning("قیمت خرید هر گیگ را وارد کنید");
@@ -475,7 +476,9 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
 
               <Section title="محدودیت‌های اختیاری" description="خالی‌گذاشتن سقف‌ها یعنی بدون سقف اضافی؛ تنظیم مدت مشخص برای خود اکانت همیشه الزامی است.">
                 <SimpleGrid columns={{ base: 1, md: 2, xl: 4 }} gap={3}>
-                  {mode !== "USER_CREDIT" && <FormControl><FormLabel>بیشترین تعداد کاربر</FormLabel><Input type="number" min={1} dir="ltr" value={form.policy.max_users ?? ""} onChange={(e) => setPolicy("max_users", nullableNumber(e))} /></FormControl>}
+                  {!isEditing && mode === "USER_CREDIT" && <FormControl><FormLabel>اعتبار اولیه تعداد اکانت</FormLabel><Input type="number" min={1} step={1} dir="ltr" value={form.policy.max_users ?? ""} onChange={(e) => setPolicy("max_users", nullableNumber(e))} /></FormControl>}
+                  {!isEditing && (mode === "ALLOCATED_TRAFFIC" || mode === "USED_TRAFFIC") && <FormControl><FormLabel>اعتبار اولیه حجم (گیگابایت)</FormLabel><Input type="number" min={0} step="any" dir="ltr" value={form.policy.total_traffic == null ? "" : form.policy.total_traffic / 1073741824} onChange={(e) => setPolicy("total_traffic", e.target.value === "" ? null : Math.round(Number(e.target.value) * 1073741824))} /></FormControl>}
+                  {isEditing && <Text fontSize="sm">تغییر اعتبار حجمی یا تعدادی از بخش انتقال اعتبار انجام می‌شود.</Text>}
                   <FormControl><FormLabel>بیشترین مدت اشتراک (روز)</FormLabel><Input type="number" min={1} dir="ltr" value={form.policy.max_user_duration_days ?? ""} onChange={(e) => setPolicy("max_user_duration_days", nullableNumber(e))} /></FormControl>
                   <FormControl><FormLabel>هشدار مصرف کاربر (درصد)</FormLabel><Input type="number" min={1} max={100} dir="ltr" value={form.policy.admin_traffic_warning_percent} onChange={(e) => setPolicy("admin_traffic_warning_percent", Number(e.target.value))} /></FormControl>
                   <FormControl><FormLabel>بدهی فریز (درصد آخرین شارژ)</FormLabel><Input type="number" min={1} max={1000} dir="ltr" value={form.policy.financial_freeze_percent ?? 10} onChange={(e) => setPolicy("financial_freeze_percent", Number(e.target.value))} /></FormControl>

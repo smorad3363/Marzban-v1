@@ -199,9 +199,8 @@ def allowed_child_billing_modes(
         return [admin_billing.BillingMode.ALLOCATED_TRAFFIC]
     if mode == admin_billing.BillingMode.USER_CREDIT:
         return [admin_billing.BillingMode.USER_CREDIT]
-    if mode == admin_billing.BillingMode.SEAT_CREDIT:
-        return [admin_billing.BillingMode.SEAT_CREDIT]
-    return [admin_billing.BillingMode.LEGACY_COMPAT]
+    # Existing historical accounts remain readable; no new legacy-mode children.
+    return []
 
 
 def validate_delegated_policy(db: Session, parent: Admin, requested) -> None:
