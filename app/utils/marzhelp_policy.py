@@ -109,7 +109,8 @@ def validate_plan_only_direct_edit(
         if field in fields_set and getattr(modify, field, None) != getattr(dbuser, field, None):
             changed.add(field)
     if "status" in fields_set and getattr(modify, "status", None) == "on_hold" and dbuser.status != "on_hold":
-        changed.add("status")
+        if not (dbuser.status == "disabled" and dbuser.expire is None and dbuser.on_hold_expire_duration):
+            changed.add("status")
     if not changed:
         return
     target_settings = _settings(db, dbuser.admin_id)
@@ -1466,6 +1467,10 @@ def validate_reset(db: Session, dbuser: User, *, actor: Admin | None = None) -> 
     settings = _settings(db, dbuser.admin_id, lock=True)
     if settings is not None and settings.prevent_user_reset:
         raise MarzhelpPolicyError("reset_forbidden", "MarzHelp: resetting user traffic is disabled")
+    if settings is not None and dbuser.data_limit and int(dbuser.used_traffic or 0) > 0 and admin_billing.billing_mode(settings) in {
+        admin_billing.BillingMode.ALLOCATED_TRAFFIC, admin_billing.BillingMode.USER_CREDIT
+    }:
+        raise MarzhelpPolicyError("reset_forbidden", "Paid allocation reset requires a renewal")
     if actor is None or not admin_hierarchy.hierarchy_enabled(db):
         return
     # A parent cannot use its own grant to bypass a descendant's restriction;

@@ -589,6 +589,11 @@ def update_user(
     # Requests may have loaded this user before another transaction committed.
     # Price and apply the modification against the same locked current state.
     db.refresh(dbuser, with_for_update=True)
+    # Re-enabling a waiting service cannot convert it to an unlimited one.
+    if (modify.status == UserStatus.active and dbuser.expire is None
+            and dbuser.on_hold_expire_duration and modify.expire in (None, 0)
+            and operation == marzhelp_policy.UserUpdateOperation.edit):
+        modify = modify.model_copy(update={"status": UserStatus.on_hold})
     fields = modify.model_fields_set
     changed_expire = "expire" in fields and modify.expire is not None and (modify.expire or None) != (dbuser.expire or None)
     changed_hold = "on_hold_expire_duration" in fields and modify.on_hold_expire_duration != dbuser.on_hold_expire_duration
@@ -946,7 +951,7 @@ def activate_all_disabled_users(db: Session, admin: Optional[Admin] = None):
     query_for_on_hold_users = db.query(User).filter(
         and_(
             User.status == UserStatus.disabled, User.expire.is_(
-                None), User.on_hold_expire_duration.isnot(None), User.online_at.is_(None)
+                None), User.on_hold_expire_duration.isnot(None)
         )
     )
     active_penalty = exists().where(
@@ -1084,6 +1089,8 @@ def update_user_status(db: Session, dbuser: User, status: UserStatus) -> User:
     """
     if status == UserStatus.active:
         marzhelp_policy.validate_activation(db, dbuser)
+        if dbuser.expire is None and dbuser.on_hold_expire_duration:
+            status = UserStatus.on_hold
     dbuser.status = status
     dbuser.last_status_change = datetime.utcnow()
     db.commit()
