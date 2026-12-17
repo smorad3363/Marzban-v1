@@ -1,4 +1,4 @@
-import { EmptyState, PageHeader, SectionHeader, Surface, useChartPalette } from "design-system/Console";
+import { EmptyState, Metric, PageHeader, SectionHeader, Surface, useChartPalette } from "design-system/Console";
 import {
   Alert,
   AlertIcon,
@@ -100,7 +100,7 @@ const relativeTime = (value: string) => {
 };
 
 const Panel: FC<{ children: React.ReactNode; minH?: string | number }> = ({ children, minH }) => <Surface minH={minH} p={{ base: 4, md: 5 }}>{children}</Surface>;
-const MetricCard: FC<{ label: string; value: string; hint: string; icon: ReactElement; tone?: "gold" | "green" | "blue" | "red" }> = ({ tone = "gold", ...props }) => <Box minW={0} px={3} py={2} borderInlineStart="1px solid" borderColor="var(--panel-border)" sx={{ "&:first-of-type": { borderInlineStart: 0 } }}><Text fontSize="13px" color="var(--panel-text-muted)">{props.label}</Text><Text fontSize={{ base: "xl", md: "2xl" }} fontWeight="500" sx={{ fontVariantNumeric: "tabular-nums" }} color={tone === "red" ? "var(--panel-danger)" : "var(--panel-text)"}>{props.value}</Text><Text fontSize="13px" color="var(--panel-text-muted)">{props.hint}</Text></Box>;
+const MetricCard: FC<{ label: string; value: string; hint: string; icon: ReactElement; tone?: "gold" | "green" | "blue" | "red" }> = ({ tone = "gold", ...props }) => <Metric {...props} compact tone={tone === "red" ? "var(--panel-danger)" : "var(--panel-text)"} />;
 const SectionTitle = SectionHeader;
 
 const AttentionList: FC<{ items: DashboardAttentionUser[]; onOpen: (username: string) => void }> = ({ items, onOpen }) => (
@@ -297,7 +297,7 @@ export const DashboardOverview: FC<{ embedded?: boolean }> = ({ embedded = false
         <Box gridColumn={{ xl: "span 4" }}>
           <Panel>
             <SectionTitle title={isOwner ? "وضعیت کاربران" : "وضعیت کاربران من"} description="توزیع وضعیت‌های واقعی کاربران" />
-            <Box maxW="100%" mb={3}><HStack spacing={0} h="8px" overflow="hidden" borderRadius="4px" bg="var(--panel-nested)" aria-hidden="true">{statusItems.filter(item => item.value > 0).map(item => <Box key={item.label} flex={item.value} h="full" bg={item.color} />)}</HStack></Box>
+            <Box maxW="100%" mb={3}><HStack data-testid="status-distribution" spacing={0} h="8px" overflow="hidden" borderRadius="4px" bg="var(--panel-nested)" aria-hidden="true">{statusItems.filter(item => item.value > 0).map(item => <Box key={item.label} flex={item.value} h="full" bg={item.color} />)}</HStack></Box>
             <Stack spacing={1.5} mt={1}>
               {statusItems.map((item) => <HStack key={item.label} justify="space-between"><HStack><Box boxSize="7px" bg={item.color} borderRadius="full" /><Text fontSize="xs" color="var(--panel-text-muted)">{item.label}</Text></HStack><Text fontSize="xs" fontWeight="700">{fa(item.value)}</Text></HStack>)}
             </Stack>

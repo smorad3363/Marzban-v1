@@ -105,7 +105,9 @@ assert.ok(admins.includes("<FilterButton") && !admins.includes("filtersDisclosur
 
 // v1.1.21 uses explicit page actions; the earlier floating-launcher assertions were stale on the baseline.
 assert.ok(overview.includes("<PageHeader") && overview.includes("<Metric"), "dashboard must use shared presentation primitives");
-assert.ok(overview.includes('<Chart type="area"') && overview.includes('<Chart type="donut"'), "dashboard must preserve traffic and status charts");
+// The approved compact status distribution replaces the large donut; its underlying
+// actual status values and labels remain visible beside the traffic chart.
+assert.ok(overview.includes('<Chart type="area"') && overview.includes('data-testid="status-distribution"') && overview.includes('statusItems.filter(item => item.value > 0)') && overview.includes('statusItems.map((item) =>') && overview.includes('fa(item.value)'), "dashboard must preserve real traffic and all status values");
 assert.ok(overview.includes("useChartPalette") && overview.includes("traffic_range=${range}"), "charts must follow the theme without changing range requests");
 assert.ok(appShell.includes("{isOwner && ("), "infrastructure dialogs must remain Owner-only");
 assert.ok(nodesWorkspace.includes('fetch("/nodes/bandwidth")') && nodesWorkspace.includes("nodes-live-bandwidth"), "Node Management must retain its bounded bandwidth query");
