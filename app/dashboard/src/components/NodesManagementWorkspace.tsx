@@ -49,6 +49,7 @@ import {
   generateSuccessMessage,
 } from "utils/toastHandler";
 import { NodeModalStatusBadge } from "./NodeModalStatusBadge";
+import { FormSection } from "design-system/Console";
 
 type NodeBandwidthEntry = {
   node_id: number | null;
@@ -572,12 +573,13 @@ const NodeEditor: FC<{
 
   return (
     <Box
-      borderTopWidth="1px"
+      className="console-node-editor"
+      data-new={isNew ? "true" : undefined}
+      borderTopWidth={isNew ? 0 : "1px"}
       borderColor="var(--panel-border)"
-      bg="var(--panel-surface)"
       minW={0}
     >
-      <Box p={4} borderBottomWidth="1px" borderColor="var(--panel-border)">
+      {!isNew && <Box p={4} borderBottomWidth="1px" borderColor="var(--panel-border)">
         <HStack justify="space-between" align="start" gap={3}>
           <Box minW={0}>
             <HStack mt={1} spacing={2}>
@@ -594,7 +596,7 @@ const NodeEditor: FC<{
             <Badge colorScheme="primary" borderRadius="full" px={2} py={1}>Xray {node.xray_version}</Badge>
           )}
         </HStack>
-      </Box>
+      </Box>}
 
       <Box p={{ base: 3, md: 4 }}>
         {!isNew && nodeStatus === "error" && (
@@ -607,8 +609,8 @@ const NodeEditor: FC<{
           </Alert>
         )}
 
-        <HStack mb={4} flexWrap="wrap" spacing={2} justify="space-between">
-          <Text fontSize="13px" color="var(--panel-text-muted)">گواهی اتصال Master</Text>
+        <HStack className="console-certificate-row" flexWrap="wrap" spacing={2} justify="space-between">
+          <Text fontSize="sm" fontWeight="500">گواهی اتصال Master</Text>
           <HStack flexWrap="wrap">
             <Button size="sm" variant="outline" isDisabled={!publicCertificate} onClick={copyCertificate}>کپی گواهی</Button>
             {certificateUrl && <Button as="a" href={certificateUrl} download="ssl_client_cert.pem" size="sm" variant="outline">دانلود گواهی</Button>}
@@ -617,7 +619,8 @@ const NodeEditor: FC<{
         </HStack>
 
         <form onSubmit={form.handleSubmit((value) => saveNode.mutate(value))}>
-          <VStack align="stretch" spacing={3}>
+          <VStack align="stretch" spacing={4}>
+            <FormSection title="مشخصات اتصال"><Stack spacing={3}>
             <Grid templateColumns={{ base: "1fr", md: "repeat(2, minmax(0, 1fr))" }} gap={3} alignItems="end">
               <HStack align="end" spacing={2}>
               <FormControl isInvalid={Boolean(form.formState.errors.name)}>
@@ -663,8 +666,9 @@ const NodeEditor: FC<{
                 <Input size="sm" type="number" step="0.1" dir="ltr" {...form.register("usage_coefficient")} />
               </FormControl>
             </Grid>
+            </Stack></FormSection>
 
-            <Box borderWidth="1px" borderColor="var(--panel-border)" borderRadius="10px" p={3} bg="var(--panel-nested)">
+            <FormSection title="شبکه و منبع IP">
               <VStack align="stretch" spacing={3}>
                 <FormControl>
                   <FormLabel fontSize="sm">منبع تشخیص IP کاربر</FormLabel>
@@ -736,8 +740,9 @@ const NodeEditor: FC<{
                   </Alert>
                 )}
               </VStack>
-            </Box>
+            </FormSection>
 
+            <FormSection title="پایش و تنظیمات تکمیلی"><Stack spacing={3}>
             {isNew && (
               <Checkbox {...form.register("add_as_new_host")}>برای همه inboundها هاست جدید ساخته شود</Checkbox>
             )}
@@ -746,17 +751,18 @@ const NodeEditor: FC<{
               name="watchdog_enabled"
               control={form.control}
               render={({ field }) => (
-                <HStack justify="space-between" p={3} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="10px">
+                <HStack justify="space-between" gap={3}>
                   <Box>
-                    <Text fontSize="sm" fontWeight="700">پایش این نود</Text>
+                    <Text fontSize="sm" fontWeight="500">پایش این نود</Text>
                     <Text fontSize="xs" color="var(--panel-text-muted)">قطعی این نود توسط نگهبان بررسی شود.</Text>
                   </Box>
                   <Switch colorScheme="green" isChecked={field.value !== false} onChange={field.onChange} />
                 </HStack>
               )}
             />
+            </Stack></FormSection>
 
-            <HStack pt={1} flexWrap="wrap">
+            <HStack className="console-node-actions" flexWrap="wrap">
               {!isNew && node && (
                 <>
                   <Button
@@ -812,7 +818,7 @@ const NodeOperationalDetail: FC<{ row: NodeRow }> = ({ row }) => {
   const events = eventsQuery.data?.events || [];
 
   return (
-    <Box borderWidth="1px" borderColor="var(--panel-border)" borderRadius="14px" bg="var(--panel-surface)" p={4}>
+    <Box className="console-node-operations" borderWidth="1px" borderColor="var(--panel-border)" borderRadius="var(--radius-panel)" p={4}>
       <HStack justify="space-between" align="start" gap={3}>
         <Box minW={0}>
           <Text color="var(--panel-accent)" fontSize="xs" fontWeight="700">عملیات و تله‌متری</Text>
@@ -1063,12 +1069,12 @@ export const NodesManagementWorkspace: FC = () => {
   ];
 
   return (
-    <VStack align="stretch" spacing={4}>
+    <VStack align="stretch" spacing={6}>
       <Box
+        className="console-node-summary"
         borderWidth="1px"
         borderColor="var(--panel-border)"
         borderRadius="14px"
-        bg="var(--panel-surface)"
         p={{ base: 3, md: 4 }}
       >
         <HStack justify="space-between" align="start" gap={3} flexWrap="wrap">
@@ -1090,6 +1096,8 @@ export const NodesManagementWorkspace: FC = () => {
         </HStack>
       </Box>
 
+      {selectedKey === "new" && <Box as="section" className="console-create-region" aria-label="نود جدید"><HStack className="console-create-heading" justify="space-between"><Text as="h2" fontSize="lg" fontWeight="600">نود جدید</Text><Button size="sm" variant="ghost" onClick={() => setSelectedKey(null)}>انصراف</Button></HStack><NodeEditor key="new" node={null} isNew bandwidth={undefined} onSaved={() => setSelectedKey(null)} /></Box>}
+
       <Stack dir="rtl" spacing={4}>
         <Box dir="rtl" minW={0}>
           <Box
@@ -1099,18 +1107,19 @@ export const NodesManagementWorkspace: FC = () => {
             bg="var(--panel-surface)"
             overflow="hidden"
           >
-            <Box p={4} borderBottomWidth="1px" borderColor="var(--panel-border)">
+            <Box className="console-toolbar">
               <HStack justify="space-between" align="start" gap={3} flexWrap="wrap">
                 <Box>
-                  <Text fontSize="lg" fontWeight="700">لیست گره‌ها</Text>
+                  <Text as="h2" className="console-list-heading">لیست گره‌ها</Text>
                 </Box>
-                <HStack flexWrap="wrap" justify="flex-end">
+                <HStack className="console-status-filters" flexWrap="wrap" justify="flex-end">
                   {filterButtons.map((item) => (
                     <Button
                       key={item.key}
                       size="sm"
                       colorScheme={item.scheme}
                       variant={statusFilter === item.key ? "solid" : "outline"}
+                      aria-pressed={statusFilter === item.key}
                       onClick={() => setStatusFilter(item.key)}
                     >
                       {item.label} {new Intl.NumberFormat("fa-IR").format(item.count)}
@@ -1159,7 +1168,6 @@ export const NodesManagementWorkspace: FC = () => {
               </HStack>
             </Box>
 
-            {selectedKey === "new" && <Box borderBottomWidth="1px" borderColor="var(--panel-border)"><HStack px={3} pt={3} justify="end"><Button size="sm" variant="ghost" onClick={() => setSelectedKey(null)}>انصراف</Button></HStack><NodeEditor key="new" node={null} isNew bandwidth={undefined} onSaved={() => setSelectedKey(null)} /></Box>}
             <Box minW={0}>
               <Box minW={0}>
                 <Grid
@@ -1194,7 +1202,7 @@ export const NodesManagementWorkspace: FC = () => {
                     const selectedRow = selectedKey === row.key;
                     const color = row.status === "connected" ? "var(--panel-success)" : row.status === "connecting" ? "var(--panel-warning)" : row.status === "disabled" ? "gray.400" : "var(--panel-danger)";
                     return (
-                      <Box as="article" key={row.key} minW={0} borderBottomWidth="1px" borderColor="var(--panel-border)" bg={selectedRow ? "var(--panel-nested)" : "transparent"}>
+                      <Box as="article" key={row.key} className="console-node-row" data-expanded={selectedRow ? "true" : undefined} minW={0} borderBottomWidth="1px" borderColor="var(--panel-border)">
                       <Grid
                         templateColumns={{ base: "repeat(2, minmax(0, 1fr))", xl: "minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)) minmax(0, 1fr) 100px" }}
                         gap={2}

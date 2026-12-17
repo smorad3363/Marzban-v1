@@ -39,11 +39,12 @@ export const NodesDialog: FC = () => {
           borderWidth="1px"
           borderColor="var(--panel-border)"
           borderRadius={{ base: "12px", md: "16px" }}
-          bg="var(--panel-surface)"
+          bg="var(--panel-bg)"
           overflow="hidden"
         >
           <ModalHeader
-            px={{ base: 4, md: 5 }}
+            ps={{ base: 4, md: 5 }}
+            pe="64px"
             py={4}
             borderBottomWidth="1px"
             borderColor="var(--panel-border)"
@@ -58,7 +59,7 @@ export const NodesDialog: FC = () => {
             </HStack>
           </ModalHeader>
           <ModalCloseButton mt={2} />
-          <ModalBody px={{ base: 3, md: 4 }} py={4}>
+          <ModalBody px={{ base: 3, md: 6 }} py={{ base: 4, md: 5 }}>
             <NodesManagementWorkspace />
           </ModalBody>
         </ModalContent>

@@ -3,13 +3,19 @@
 @font-face { font-family: Inter; font-style: normal; font-weight: 100 900; font-display: swap; src: url('/statics/fonts/inter-latin.woff2') format('woff2'); }
 :root, .chakra-ui-light {
   color-scheme: light;
-  --panel-bg: #f5f5f6;
+  --panel-bg: #f1f1f3;
   --panel-surface: #ffffff;
   --panel-glass: #ffffff;
   --panel-sidebar: #fafafa;
-  --panel-nested: #f0f0f2;
+  --panel-nested: #e9e9ed;
+  --panel-editor: #f7f7f9;
+  --panel-toolbar: #f7f7f9;
+  --panel-divider: #d3d3d9;
+  --space-control: 8px;
+  --space-group: 16px;
+  --space-section: 24px;
   --panel-input: #ffffff;
-  --panel-border: #dedee2;
+  --panel-border: #d8d8dd;
   --panel-border-strong: #85858c;
   --panel-text: #19191b;
   --panel-text-body: #43434a;
@@ -37,8 +43,8 @@
   --panel-row-hover: rgba(40,40,48,.05);
   --panel-overlay: rgba(18,18,20,.35);
   --panel-glow: transparent;
-  --radius-panel: 18px;
-  --radius-control: 10px;
+  --radius-panel: 12px;
+  --radius-control: 8px;
   --shadow-panel: 0 1px 2px rgba(24,37,30,.025), 0 4px 20px rgba(24,37,30,.025);
   --shadow-elevated: 0 12px 48px rgba(24,37,30,.16), 0 2px 8px rgba(24,37,30,.05);
   --shadow-row: 0 1px 2px rgba(24,37,30,.025);
@@ -47,13 +53,16 @@
 .chakra-ui-dark {
   color-scheme: dark;
   --panel-bg: #141415;
-  --panel-surface: #19191b;
-  --panel-glass: #19191b;
+  --panel-surface: #202022;
+  --panel-glass: #202022;
   --panel-sidebar: #0f0f10;
-  --panel-nested: #232325;
-  --panel-input: #232325;
-  --panel-border: #323236;
-  --panel-border-strong: #77777f;
+  --panel-nested: #2b2b2e;
+  --panel-editor: #29292c;
+  --panel-toolbar: #242426;
+  --panel-divider: #3b3b40;
+  --panel-input: #19191b;
+  --panel-border: #38383d;
+  --panel-border-strong: #85858c;
   --panel-text: #ededed;
   --panel-text-body: #c7c7cc;
   --panel-text-muted: #a5a5ad;
@@ -80,7 +89,7 @@
   --panel-row-hover: rgba(199,199,204,.065);
   --panel-overlay: rgba(0,0,0,.64);
   --panel-glow: transparent;
-  --shadow-panel: 0 1px 2px rgba(0,0,0,.1);
+  --shadow-panel: none;
   --shadow-elevated: 0 20px 64px rgba(0,0,0,.4), 0 2px 8px rgba(0,0,0,.2);
   --shadow-row: none;
 }
@@ -336,6 +345,73 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
 @media (min-width: 80em) { .user-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 29.99em) { .user-card-grid { padding: 6px; gap: 10px; } .user-card { padding: 10px; gap: 8px; } }
 @media (prefers-reduced-motion: reduce) { .user-card-action:active { transform: none; } }
+
+
+/* Workspace hierarchy. Unslop by Damir Sokolovsky (@heydamir), CC BY 4.0. */
+.operations-shell .console-page-header { margin-block-end: 20px; padding-block: 4px 8px; }
+.operations-shell .console-workspace-bar { min-height: 56px; margin-block-end: 20px; }
+.operations-shell .console-page-header h1 { font-weight: 600; }
+.console-section-heading { font-size: 17px; font-weight: 600; line-height: 1.65; }
+.operations-shell .console-surface, .console-settings-section { border-radius: var(--radius-panel); }
+.console-form-section { min-width: 0; padding: var(--space-group); background: var(--panel-editor); border-radius: var(--radius-control); border: 1px solid var(--panel-border); }
+.console-form-section + .console-form-section { margin-block-start: 4px; }
+.console-form-section-heading { display: block; font-size: 16px; font-weight: 600; color: var(--panel-text); line-height: 1.65; }
+.console-form-section .console-form-section { background: transparent; padding: 12px 0 0; border: 0; border-block-start: 1px solid var(--panel-divider); border-radius: 0; }
+.console-form-section .console-form-section .console-form-section-heading { font-size: 14px; }
+.console-form-section .chakra-form__label { margin-block-end: 6px; font-weight: 500; }
+.console-form-section .chakra-form-control { min-width: 0; }
+.console-setting-group.chakra-card { border: 0; border-radius: var(--radius-control); box-shadow: none; }
+.console-toolbar { background: var(--panel-toolbar); padding: var(--space-group); border-block-end: 1px solid var(--panel-divider); }
+.console-create-region { background: var(--panel-editor); border: 1px solid var(--panel-divider); border-radius: var(--radius-panel); overflow: hidden; }
+.console-create-heading { padding: 12px 16px; border-block-end: 1px solid var(--panel-divider); }
+.console-node-editor { background: var(--panel-editor); }
+.console-node-editor[data-new="true"] { border: 0; }
+.console-node-editor .console-form-section { background: var(--panel-surface); }
+.console-node-editor .console-form-section + .console-form-section { margin-block-start: 0; }
+.console-node-operations { background: var(--panel-surface); }
+.console-node-row[data-expanded="true"] { background: var(--panel-editor); }
+.console-node-actions { padding-block-start: 12px; border-block-start: 1px solid var(--panel-divider); }
+.console-certificate-row { padding: 12px 16px; border-radius: var(--radius-control); background: var(--panel-toolbar); margin-block-end: var(--space-group); }
+.console-node-summary { background: var(--panel-toolbar); }
+.console-status-filters .chakra-button[aria-pressed="false"] { background: transparent; border-color: transparent; }
+.console-status-filters .chakra-button[aria-pressed="false"]:hover { background: var(--panel-row-hover); }
+.console-list-heading { font-size: 17px; font-weight: 600; }
+.console-users-workspace.chakra-card { background: var(--panel-toolbar); }
+.console-users-workspace .user-card-grid { background: var(--panel-bg); border-radius: 0; padding: 16px; gap: 16px; }
+.console-users-workspace .user-card { background: var(--panel-surface); border-color: var(--panel-border); padding: 16px; gap: 12px; }
+.console-users-workspace .user-card[data-selected] { border-color: var(--panel-accent); }
+.console-users-workspace .user-card-facts { gap: 12px; }
+.console-users-workspace .user-card-actions { padding-block-start: 12px; gap: 4px; }
+.console-users-workspace .user-card-action:not([data-named]) { border-color: transparent; background: transparent; }
+.console-users-workspace .user-card-action:not([data-named]):hover { background: var(--panel-nested); border-color: var(--panel-border); }
+.console-users-workspace .user-card-action[data-tone="green"] { background: var(--panel-success-soft); border-color: transparent; }
+.console-users-workspace .user-card-action[data-tone="red"] { background: transparent; border-color: transparent; }
+.console-users-workspace .user-card-action[data-tone="red"]:hover { background: var(--panel-danger-soft); }
+.console-alert-group + .console-alert-group { margin-block-start: 8px; }
+.console-alert-item { border-radius: var(--radius-control); background: var(--panel-surface); }
+.console-alert-item[data-unread="true"] { background: var(--panel-editor); border-inline-start: 3px solid var(--panel-accent-border); }
+.console-alert-item [id^="alert-details-"]:not([hidden]) { margin-block-start: 8px; padding: 12px; background: var(--panel-toolbar); border-radius: var(--radius-control); }
+.console-alert-filters { background: var(--panel-toolbar); }
+.console-detail-value { border: 0; background: var(--panel-toolbar); }
+.chakra-modal__content, .chakra-drawer__content { border-radius: var(--radius-panel); }
+.chakra-modal__content > .chakra-modal__header,
+.chakra-drawer__content > .chakra-drawer__header { background: var(--panel-toolbar); font-weight: 600; padding-inline-end: 64px; }
+.chakra-modal__content > .chakra-modal__body,
+.chakra-drawer__content > .chakra-drawer__body { background: var(--panel-bg); }
+.chakra-modal__content > .chakra-modal__footer,
+.chakra-drawer__content > .chakra-drawer__footer { background: var(--panel-toolbar); }
+.chakra-modal__content > .chakra-modal__close-btn,
+.chakra-drawer__content > .chakra-drawer__close-btn { left: auto; right: auto; inset-inline-end: 12px; inset-inline-start: auto; }
+@media (min-width: 62em) and (pointer: fine) {
+  .operations-sidebar nav .chakra-button { min-height: 36px; }
+}
+@media (max-width: 30em) {
+  .operations-shell .console-page-header { margin-block-end: 16px; }
+  .console-form-section, .console-toolbar { padding: 12px; }
+  .console-create-heading, .console-certificate-row { padding: 12px; }
+  .console-users-workspace .user-card-grid { padding: 10px; gap: 12px; }
+  .console-users-workspace .user-card { padding: 12px; }
+}
 
 /* Minimal ocean login: solid readable surface, quiet moving background. */
 @keyframes login-fluid-drift-a {
