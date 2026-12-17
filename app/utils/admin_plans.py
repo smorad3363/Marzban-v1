@@ -921,20 +921,34 @@ def renew_user_from_plan(
     if plan.is_trial:
         from app.utils import trials
         trials.consume_quota(db, owner_account, settings)
+    # Renewing before first use must not start the subscription clock.
+    waiting_for_activation = user.status == UserStatus.on_hold and not user.expire
+    pending_duration = (
+        int(user.on_hold_expire_duration or 0) + version.duration_days * 86400
+        if waiting_for_activation else None
+    )
+    if waiting_for_activation:
+        marzhelp_policy._validate_expiration(settings, None, pending_duration)
     user.form_duration_days = None
     user.duration_multiplier_basis_points = 10000
     if user.used_traffic:
         db.add(UserUsageResetLogs(user_id=user.id, used_traffic_at_reset=user.used_traffic))
     user.used_traffic = 0
     user.data_limit = version.data_limit or None
-    user.status = UserStatus.active
+    user.status = UserStatus.on_hold if waiting_for_activation else UserStatus.active
     user.concurrent_user_limit = version.concurrent_user_limit
     user.data_limit_reset_strategy = UserDataLimitResetStrategy(version.reset_strategy)
     if change_access_group:
         access_groups.apply_to_user(db, user, access_group_id)
     sync_device_slots(db, user)
     now_ts = int(datetime.now(timezone.utc).timestamp())
-    user.expire = max(now_ts, int(user.expire or 0)) + version.duration_days * 86400
+    if waiting_for_activation:
+        user.expire = None
+        user.on_hold_expire_duration = pending_duration
+    else:
+        user.expire = max(now_ts, int(user.expire or 0)) + version.duration_days * 86400
+        user.on_hold_expire_duration = None
+    user.on_hold_timeout = None
     if mode == admin_billing.BillingMode.ALLOCATED_TRAFFIC:
         marzhelp_policy._validate_traffic_credit(
             db,
