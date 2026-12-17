@@ -140,7 +140,8 @@ def _write_followup(db, actor, target, request_id=None, message=None, *, reply=F
         if elapsed < 300:
             if last.get('text') == value:
                 return {'sent': True, 'already_sent': True}
-            raise admin_hierarchy.HierarchyError('followup_cooldown', 'Follow-up cooldown')
+            if not reply:
+                raise admin_hierarchy.HierarchyError('followup_cooldown', 'Follow-up cooldown')
     if len(messages) >= 1000:
         raise admin_hierarchy.HierarchyError('followup_unavailable', 'Thread capacity reached')
     entry = {'id': uuid4().hex, 'sender': sender, 'text': value, 'at': now.isoformat()}
@@ -169,7 +170,7 @@ def _write_followup(db, actor, target, request_id=None, message=None, *, reply=F
     _receipt(db, actor.id, thread)
     # Append-only event history also preserves messages from earlier restriction episodes.
     db.add(AdminAccountAlert(admin_id=target.id, event_key='followup:'+uuid4().hex,
-                             kind='restriction_followup', details={'message': entry}))
+                             kind='restriction_followup', details={'reason': restriction['reason'], 'recipient_admin_id': target.parent_admin_id, 'message': entry}))
     db.flush()
     return {'sent': True, 'already_sent': False}
 
@@ -324,9 +325,10 @@ def center(db, actor, *, status='active', severity=None, username=None, before=N
     records = query.with_entities(AdminAlertIncident, Admin.username, Admin.parent_admin_id).order_by(AdminAlertIncident.id.desc()).limit(limit+1).all()
     more = len(records) > limit
     records = records[:limit]
+    related_ids = {r.admin_id for r,_,_ in records if r.resource == 'restriction_followup' or _restriction_incident(r)}
     related = db.query(AdminAlertIncident).filter(
-        AdminAlertIncident.admin_id.in_({r.admin_id for r,_,_ in records}),
-        AdminAlertIncident.resource.in_(['account','financial','expiry','restriction_followup'])).all() if records else []
+        AdminAlertIncident.admin_id.in_(related_ids),
+        AdminAlertIncident.resource.in_(['account','financial','expiry','restriction_followup'])).all() if related_ids else []
     threads = {r.admin_id: r for r in related if r.resource == 'restriction_followup'}
     primary_by_thread = {r.id: _matching_primary(r, related) for r in threads.values()}
     receipts = dict(db.query(AdminAlertReceipt.incident_id, AdminAlertReceipt.revision).filter(

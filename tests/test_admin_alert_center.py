@@ -274,3 +274,35 @@ def test_followup_single_card_receipts_reply_and_archive(tree):
     archived=admin_alerts.center(db,owner,status='resolved')['items']
     assert not any(i['resource']=='restriction_followup' for i in archived)
     assert len(next(i for i in archived if i['id']==item['id'])['details']['followup_messages'])==2
+
+
+def test_existing_legacy_request_combines_without_new_incident(tree):
+    db,owner,child,user,s=tree
+    s.account_status_id=2;s.suspended_reason_id=1
+    admin_alerts.collect(db);db.commit()
+    item=next(i for i in admin_alerts.center(db,owner)['items'] if i['resource']=='account')
+    admin_alerts.seen(db,owner,item['id'],item['revision']);db.commit()
+    old=datetime.utcnow()-timedelta(minutes=10)
+    db.add(AdminAlertIncident(admin_id=child.id, resource='restriction_followup',state='requested',
+           severity='warning',details={'request_id':'legacy-123'},revision=1,opened_at=old,updated_at=old))
+    db.commit()
+    result=admin_alerts.center(db,owner,username=child.username)
+    current=next(i for i in result['items'] if i['resource']=='account')
+    assert result['counts']['warning']==0 and not current['seen']
+    assert current['details']['followup_messages'][0]['request_id']=='legacy-123'
+    assert admin_alerts.request_restriction_followup(db,child,message='پیام جدید')['sent']
+    db.commit()
+    assert len(next(i for i in admin_alerts.center(db,owner)['items'] if i['id']==item['id'])['details']['followup_messages'])==2
+
+
+def test_financial_thread_uses_existing_financial_card(tree):
+    db,owner,child,user,s=tree
+    s.money_balance_toman=-100
+    financial_controls.reconcile(db);db.commit()
+    before=admin_alerts.center(db,owner)['counts'].copy()
+    assert admin_alerts.request_restriction_followup(db,child,message='پیگیری بدهی')['sent']
+    db.commit()
+    result=admin_alerts.center(db,owner)
+    assert result['counts']==before
+    assert not any(i['resource']=='restriction_followup' for i in result['items'])
+    assert any(i['details'].get('followup_messages') for i in result['items'])
