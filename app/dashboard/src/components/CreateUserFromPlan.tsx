@@ -36,7 +36,7 @@ export const CreateUserFromPlan = ({ isOpen, onClose, ownerAdmin, billingMode, i
   const group = groups.data?.find(i => i.id === Number(groupId));
   const valid = /^[a-zA-Z0-9_]{3,32}$/.test(username.trim());
   return <Modal isOpen={isOpen} onClose={create.isLoading ? () => undefined : onClose} isCentered scrollBehavior="inside"><ModalOverlay /><ModalContent dir="rtl" mx={3} as="form" onSubmit={event => { event.preventDefault(); if (plan && group && valid && !create.isLoading && !groups.isError && !plans.isError) create.mutate(); }}>
-    <ModalHeader>ساخت سریع از پلن{ownerAdmin ? ` · ${ownerAdmin}` : ""}</ModalHeader><ModalCloseButton aria-label="بستن ساخت کاربر" isDisabled={create.isLoading} />
+    <ModalHeader>ساخت از پلن{ownerAdmin ? ` · ${ownerAdmin}` : ""}{ownerAdmin && billingMode && <Text as="span" display="block" fontSize="xs" color="var(--panel-text-muted)" fontWeight="400">{({ USED_TRAFFIC: "مصرف واقعی", ALLOCATED_TRAFFIC: "حجم ساخته‌شده", USER_CREDIT: "سقف اکانت" } as Record<string, string>)[billingMode]}</Text>}</ModalHeader><ModalCloseButton aria-label="بستن ساخت کاربر" isDisabled={create.isLoading} />
     <ModalBody><Stack spacing={3}>
       {create.isError && <Alert status="error" alignItems="start"><AlertIcon/><Stack spacing={1}><Text fontWeight="600">ساخت کاربر انجام نشد</Text><CreationErrorDetails error={create.error}/></Stack></Alert>}
       {(plans.isError || groups.isError) && <Alert status="error"><AlertIcon />دریافت گزینه‌ها انجام نشد.<Button size="sm" onClick={() => { plans.refetch(); groups.refetch(); }}>تلاش مجدد</Button></Alert>}

@@ -67,6 +67,7 @@ def _normalize_new_owner_policy(session: OrmSession, new_owner_id: int) -> None:
     policy.expiry_date = None
     policy.renewal_enabled = True
     policy.total_traffic = None
+    policy.billing_mode = None
     policy.all_inbounds = True
     policy.all_user_limits = True
     policy.prevent_user_creation = False
@@ -84,6 +85,8 @@ def _bound_previous_owner_credit(session: OrmSession, old_owner_id: int) -> None
     policy = session.get(MarzhelpAdminSettings, old_owner_id)
     if policy is None:
         return
+    if policy.billing_mode is None:
+        policy.billing_mode = admin_billing.BillingMode.ALLOCATED_TRAFFIC.value
     mode = admin_billing.billing_mode(policy)
     if mode == admin_billing.BillingMode.SEAT_CREDIT:
         field = "device_capacity_limit"

@@ -16,7 +16,7 @@ import {
   AccessGroup, PlanCategory, SubscriptionMode,
 } from "types/Admin";
 import { localizedApiError } from "utils/apiError";
-type BillingMode = AdminPolicy["billing_mode"];
+type BillingMode = NonNullable<AdminPolicy["billing_mode"]>;
 type UserCreationMode = "FORM_ONLY" | "PLAN_ONLY" | "BOTH";
 
 const creationModeLabels: Record<UserCreationMode, { title: string; help: string }> = {
@@ -29,8 +29,6 @@ const billingLabels: Record<BillingMode, { title: string; help: string }> = {
   USED_TRAFFIC: { title: "بر اساس حجم مصرفی", help: "اعتبار با مصرف واقعی کاربران این شاخه کم می‌شود." },
   ALLOCATED_TRAFFIC: { title: "بر اساس حجم ساخته‌شده", help: "اعتبار هنگام اختصاص حجم به کاربر کم می‌شود." },
   USER_CREDIT: { title: "طبق پلن · سقف اکانت", help: "ساخت کاربر فقط از پلن انجام می‌شود؛ حجم نامحدود است و محدودیت با تعداد اکانت محاسبه می‌شود." },
-  LEGACY_COMPAT: { title: "حالت قدیمی", help: "فقط برای مشاهده ادمین‌های مهاجرت‌داده‌شده." },
-  SEAT_CREDIT: { title: "اعتبار دستگاه قدیمی", help: "فقط برای سازگاری رکوردهای قبلی." },
 };
 
 const canonicalOwnerBillingModes: BillingMode[] = [
@@ -130,7 +128,7 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
         can_create_allocated_children: admin.can_create_allocated_children,
         admin_creation_limit: admin.admin_creation_limit,
       });
-      setBillingMode(admin.policy.billing_mode);
+      setBillingMode(admin.policy.billing_mode || "");
     } else {
       setForm(emptyAdmin());
       setBillingMode("");
@@ -237,7 +235,7 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
     }));
   };
 
-  const mode = billingMode || form.policy.billing_mode;
+  const mode = billingMode || form.policy.billing_mode || "USED_TRAFFIC";
   const normalizedCreationMode: UserCreationMode = form.user_creation_mode === "FREE_FORM"
     ? "FORM_ONLY"
     : form.user_creation_mode;
@@ -322,9 +320,7 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
   };
   const displayedBalance = `${(creditBalance || 0).toLocaleString("fa-IR")} تومان`;
   const apiAllowedModes = capabilitiesQuery.data?.allowed_child_billing_modes || [];
-  const visibleApiModes = apiAllowedModes.filter(
-    (item) => item !== "LEGACY_COMPAT" && item !== "SEAT_CREDIT"
-  );
+  const visibleApiModes = apiAllowedModes.filter(item => canonicalOwnerBillingModes.includes(item));
   const allowedModes: BillingMode[] = visibleApiModes.length > 0
     ? visibleApiModes
     : accountQuery.data?.role === "OWNER"
@@ -444,7 +440,7 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
                 </SimpleGrid>
               </Section>
 
-              {isEditing && admin?.parent_admin_id !== null && mode !== "LEGACY_COMPAT" && (
+              {isEditing && admin?.parent_admin_id !== null && (
                 <Section title="تغییر سریع اعتبار" description={`اعتبار فعلی: ${displayedBalance}`}>
                   <Stack direction={{ base: "column", md: "row" }} align={{ md: "end" }} spacing={2}>
                     <FormControl maxW={{ md: "220px" }}><FormLabel>مقدار (تومان)</FormLabel><Input type="number" min={1} step={1} dir="ltr" value={creditAmount} onChange={(e) => setCreditAmount(e.target.value)} /></FormControl>

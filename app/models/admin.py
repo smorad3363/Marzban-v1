@@ -289,7 +289,7 @@ class AdminValidationResult(BaseModel):
 class MarzhelpAdminPolicy(BaseModel):
     """Editable MarzHelp limits exposed to sudo admins in the dashboard."""
 
-    billing_mode: BillingMode = BillingMode.LEGACY_COMPAT
+    billing_mode: Optional[BillingMode] = BillingMode.LEGACY_COMPAT
     money_billing_enabled: bool = False
     money_balance_toman: int = Field(default=0)
     last_positive_charge_toman: int = Field(default=0, ge=0)
@@ -379,7 +379,7 @@ class AdminQuotaSummary(BaseModel):
     credit_remaining: Optional[int] = None
     credit_usage_percent: Optional[float] = None
     credit_calculation_mode: Literal["used_traffic", "created_traffic"] = "used_traffic"
-    billing_mode: BillingMode = BillingMode.LEGACY_COMPAT
+    billing_mode: Optional[BillingMode] = BillingMode.LEGACY_COMPAT
     operation_allowance_remaining: Optional[int] = None
     admin_warning_percent: int = 80
     sudo_warning_percent: int = 80

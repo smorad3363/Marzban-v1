@@ -28,7 +28,7 @@ class HierarchyAdminNode(BaseModel):
     referral_referrer_admin_id: Optional[int] = None
     referral_rate_bps: Optional[int] = None
     active_owner_freeze_event_id: Optional[int] = None
-    billing_mode: BillingMode = BillingMode.LEGACY_COMPAT
+    billing_mode: Optional[BillingMode] = BillingMode.LEGACY_COMPAT
     can_create_admins: bool = False
     can_delegate_admin_creation: bool = False
     can_create_allocated_children: bool = True
@@ -254,7 +254,7 @@ class AccountSummary(BaseModel):
     available_traffic: Optional[int] = None
     renewal_enabled: bool = True
     renewal_remaining: Optional[int] = None
-    billing_mode: BillingMode = BillingMode.LEGACY_COMPAT
+    billing_mode: Optional[BillingMode] = BillingMode.LEGACY_COMPAT
     money_billing_enabled: bool = False
     money_balance_toman: int = 0
     used_traffic_price_per_gib_toman: Optional[int] = None

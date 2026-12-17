@@ -352,12 +352,14 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
   @container (min-width: 322px) {
     .console-users-workspace .user-card-actions:not([data-read-only]) {
       display: grid;
-      grid-template-columns: repeat(2, minmax(56px, 1fr)) repeat(8, 24px);
+      grid-template-columns: max-content max-content repeat(8, minmax(24px, 1fr));
       gap: 2px;
     }
     .console-users-workspace .user-card-actions:not([data-read-only]) .user-card-action {
       width: 100%; min-width: 0; padding-inline: 1px; margin: 0;
     }
+    .console-users-workspace .user-card-actions .user-card-action[data-named] { padding-inline: 7px; }
+    .console-users-workspace .user-card-actions .user-card-action[data-tone="red"] { margin-inline-start: 2px; }
   }
 }
 @media (max-width: 47.99em) {

@@ -105,6 +105,11 @@ def managed_admin_response(
             or "PLAN_ONLY"
         )
     owner_identity = admin_hierarchy.is_owner(db, dbadmin) if owner_identity is None else owner_identity
+    if owner_identity:
+        policy = policy.model_copy(update={"billing_mode": None})
+    resolved_quota = quota or AdminQuotaSummary.model_validate(marzhelp_policy.quota_summary(db, dbadmin.id))
+    if owner_identity:
+        resolved_quota = resolved_quota.model_copy(update={"billing_mode": None})
     return ManagedAdmin(
         id=dbadmin.id,
         username=dbadmin.username,
@@ -140,10 +145,7 @@ def managed_admin_response(
         user_count=user_count,
         capacity_used=capacity_used,
         policy=policy,
-        quota=quota
-        or AdminQuotaSummary.model_validate(
-            marzhelp_policy.quota_summary(db, dbadmin.id)
-        ),
+        quota=resolved_quota,
         plan_category_ids=(
             admin_plans.admin_category_ids(db, dbadmin.id)
             if plan_category_ids is None

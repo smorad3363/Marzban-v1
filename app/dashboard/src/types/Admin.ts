@@ -5,7 +5,7 @@ export type SubscriptionMode =
   | "unlimited_traffic_unlimited_devices";
 
 export type AdminPolicy = {
-  billing_mode: "LEGACY_COMPAT" | "SEAT_CREDIT" | "USED_TRAFFIC" | "ALLOCATED_TRAFFIC" | "USER_CREDIT";
+  billing_mode: "USED_TRAFFIC" | "ALLOCATED_TRAFFIC" | "USER_CREDIT" | null;
   money_billing_enabled: boolean;
   money_balance_toman: number;
   last_positive_charge_toman?: number;
@@ -153,7 +153,7 @@ export type AccountSummary = {
   available_traffic: number | null;
   renewal_enabled: boolean;
   renewal_remaining: number | null;
-  billing_mode: "LEGACY_COMPAT" | "SEAT_CREDIT" | "USED_TRAFFIC" | "ALLOCATED_TRAFFIC" | "USER_CREDIT";
+  billing_mode: "USED_TRAFFIC" | "ALLOCATED_TRAFFIC" | "USER_CREDIT" | null;
   money_billing_enabled: boolean;
   money_balance_toman: number;
   used_traffic_price_per_gib_toman: number | null;
@@ -257,7 +257,7 @@ export type AdminCapabilities = {
   delegated_admin_creation_limit: number;
   admin_creation_remaining: number | null;
   allowed_child_roles: Array<"ADMIN">;
-  allowed_child_billing_modes: AdminPolicy["billing_mode"][];
+  allowed_child_billing_modes: NonNullable<AdminPolicy["billing_mode"]>[];
   allowed_child_user_creation_modes: Array<"FREE_FORM" | "PLAN_ONLY">;
   can_delegate_plan_management: boolean;
 };

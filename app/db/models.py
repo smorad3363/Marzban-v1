@@ -817,9 +817,8 @@ class MarzhelpAdminSettings(Base):
     )
 
     admin_id = Column(Integer, ForeignKey("admins.id"), primary_key=True)
-    # Existing rows are deliberately kept in compatibility mode. Only Owner may
-    # assign one of the explicit commercial modes through the billing service.
-    billing_mode = Column(String(32), nullable=True, default="LEGACY_COMPAT")
+    # Owner has no commercial billing mode; administrators use one of three modes.
+    billing_mode = Column(String(32).evaluates_none(), nullable=True, default="ALLOCATED_TRAFFIC")
     # Monetary billing is opt-in for migrated accounts, and enabled for newly
     # configured commercial accounts. Values are stored as whole Toman.
     money_billing_enabled = Column(Boolean, nullable=False, default=False)

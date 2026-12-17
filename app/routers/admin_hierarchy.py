@@ -417,7 +417,7 @@ def _node_response(
         referral_referrer_admin_id=referral.referrer_admin_id if referral else None,
         referral_rate_bps=referral.rate_bps if referral else None,
         active_owner_freeze_event_id=active_owner_freeze_event_id,
-        billing_mode=admin_billing.billing_mode(settings) if settings else admin_billing.BillingMode.LEGACY_COMPAT,
+        billing_mode=None if owner_row else admin_billing.billing_mode(settings),
         can_create_admins=bool(settings.can_create_admins) if settings else False,
         can_delegate_admin_creation=(
             bool(settings.can_delegate_admin_creation) if settings else False
@@ -1599,7 +1599,7 @@ def account_summary(
         available_traffic=admin_hierarchy.available_credit(db, settings) if settings else None,
         renewal_enabled=bool(settings.renewal_enabled) if settings else True,
         renewal_remaining=settings.renewal_remaining if settings else None,
-        billing_mode=admin_billing.billing_mode(settings),
+        billing_mode=None if admin_hierarchy.is_owner(db, actor) else admin_billing.billing_mode(settings),
         money_billing_enabled=bool(settings.money_billing_enabled) if settings else False,
         money_balance_toman=int(settings.money_balance_toman or 0) if settings else 0,
         used_traffic_price_per_gib_toman=(

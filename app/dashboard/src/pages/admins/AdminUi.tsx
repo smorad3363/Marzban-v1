@@ -6,8 +6,6 @@ import { FC, ReactNode } from "react";
 export const AdminsIcon = chakra(UserGroupIcon, { baseStyle: { w: 5, h: 5 } });
 
 export const billingModeLabels: Record<string, string> = {
-  LEGACY_COMPAT: "قدیمی",
-  SEAT_CREDIT: "ظرفیت دستگاه",
   USED_TRAFFIC: "مصرف واقعی",
   ALLOCATED_TRAFFIC: "حجم ساخته‌شده",
   USER_CREDIT: "سقف اکانت",

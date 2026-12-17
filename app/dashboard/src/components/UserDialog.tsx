@@ -391,7 +391,10 @@ export const UserDialog: FC<UserDialogProps> = () => {
   const selectedOwner = adminsQuery.data?.find(
     (admin) => admin.username === ownerAdmin
   );
-  const targetPlanOnly = Boolean(!isEditing && selectedOwner && (selectedOwner.user_creation_mode === "PLAN_ONLY" || ["USER_CREDIT", "SEAT_CREDIT"].includes(selectedOwner.policy.billing_mode)));
+  const billingLabels: Record<string, string> = { USED_TRAFFIC: "مصرف واقعی", ALLOCATED_TRAFFIC: "حجم ساخته‌شده", USER_CREDIT: "سقف اکانت" };
+  const targetPlanOnly = Boolean(!isEditing && selectedOwner && (selectedOwner.user_creation_mode === "PLAN_ONLY" || selectedOwner.policy.billing_mode === "USER_CREDIT"));
+  const targetCanUsePlan = Boolean(!isEditing && selectedOwner && (targetPlanOnly || selectedOwner.user_creation_mode === "BOTH"));
+  const selectedBillingLabel = selectedOwner ? billingLabels[selectedOwner.policy.billing_mode || ""] : (!isOwner ? billingLabels[accountQuery.data?.billing_mode || ""] : undefined);
   useEffect(() => { setWaivePurchase(false); }, [ownerAdmin]);
   const visibleAccessGroups = (accessGroupsQuery.data || []).filter((group) => {
     if (!userData.is_sudo || !selectedOwner) return true;
@@ -422,10 +425,8 @@ export const UserDialog: FC<UserDialogProps> = () => {
       allowed_subscription_modes: selectedOwner.policy.allowed_subscription_modes,
       view_full_client_ip: selectedOwner.policy.view_full_client_ip,
       capacity_used: selectedOwner.capacity_used,
-      capacity_limit: selectedOwner.policy.device_capacity_limit,
-      capacity_remaining: selectedOwner.policy.device_capacity_limit === null
-        ? null
-        : Math.max(selectedOwner.policy.device_capacity_limit - selectedOwner.capacity_used, 0),
+      capacity_limit: null,
+      capacity_remaining: null,
       quota: selectedOwner.quota,
     }
     : capabilitiesQuery.data || unrestrictedCapabilities;
@@ -453,6 +454,20 @@ export const UserDialog: FC<UserDialogProps> = () => {
   const unlimitedDevicesAllowed = effectiveCapabilities.allowed_subscription_modes.some(
     (mode) => mode.endsWith("_unlimited_devices")
   );
+  const allowedModes = effectiveCapabilities.allowed_subscription_modes;
+  const finiteVolumeRequired = Boolean(!isEditing && (restrictedCreate || selectedOwner));
+  const canUseUnlimitedDevices = allowedModes.includes(Number(dataLimit) > 0 || finiteVolumeRequired ? "limited_traffic_unlimited_devices" : "unlimited_traffic_unlimited_devices");
+  useEffect(() => {
+    if (!isOpen || isEditing || !selectedOwner || targetPlanOnly) return;
+    const modes = selectedOwner.policy.allowed_subscription_modes;
+    if (modes.length && !modes.some(mode => mode.startsWith("limited_traffic_"))) form.setValue("data_limit", null);
+    const finite = Number(form.getValues("data_limit")) > 0 || finiteVolumeRequired;
+    const allowUnlimited = modes.includes(finite ? "limited_traffic_unlimited_devices" : "unlimited_traffic_unlimited_devices");
+    const allowFinite = modes.includes(finite ? "limited_traffic_limited_devices" : "unlimited_traffic_limited_devices");
+    if (!allowFinite && allowUnlimited) form.setValue("concurrent_user_limit", null);
+    else if (!allowUnlimited && allowFinite && !form.getValues("concurrent_user_limit")) form.setValue("concurrent_user_limit", selectedOwner.policy.all_user_limits ? 1 : selectedOwner.policy.allowed_user_limits[0] ?? null);
+  }, [isOpen, isEditing, selectedOwner?.id, targetPlanOnly, finiteVolumeRequired, Number(dataLimit) > 0]);
+
   const selectedRestrictedDuration = Number(restrictedDurationDays);
   const restrictedDurationValid = !restrictedCreate || (
     Number(dataLimit) > 0
@@ -740,7 +755,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                     <Flex align="start" wrap="wrap" w="full" gap={3}>
                       {userData.is_sudo && (
                         <FormControl flex="1 1 11rem" minW={0}>
-                          <FormLabel>ادمین مالک</FormLabel>
+                          <FormLabel>ادمین مالک{selectedBillingLabel && <Text as="span" color="var(--panel-text-muted)" fontWeight="400" ms={2}>· {selectedBillingLabel}</Text>}</FormLabel>
                           <Select
                             size="sm"
                             disabled={disabled || adminsQuery.isLoading}
@@ -752,7 +767,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                                 admin.quota.current_users >= admin.quota.max_users;
                               return (
                                 <option key={admin.username} value={admin.username} disabled={isFull || (!isEditing && admin.account_status !== "ACTIVE")}>
-                                  {admin.username} ({admin.quota.current_users} / {admin.quota.max_users ?? t("unlimited")})
+                                  {admin.username} — {billingLabels[admin.policy.billing_mode || ""] || "نامشخص"}{admin.quota.max_users !== null ? ` (${admin.quota.current_users}/${admin.quota.max_users})` : ""}
                                 </option>
                               );
                             })}
@@ -848,7 +863,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                         )}
                       </Flex>
                 </GridItem>
-                {targetPlanOnly ? <GridItem colSpan={{ base: 1, md: 2 }}><Alert status="info"><AlertIcon/><Text fontSize="sm">این ادمین فقط مجاز به ساخت از پلن است.</Text></Alert></GridItem> : <GridItem minW={0} colSpan={{ base: 1, md: 2 }}>
+                {targetPlanOnly ? <GridItem colSpan={{ base: 1, md: 2 }}><Text fontSize="sm" color="var(--panel-text-muted)">روش ساخت: پلن</Text></GridItem> : <GridItem minW={0} colSpan={{ base: 1, md: 2 }}>
                   <VStack align="stretch" spacing={2}>
                     <Flex flexDirection="column" w="full" gap={1}>
                       {planOnlyEditLocked && (
@@ -859,7 +874,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                       )}
                       <Flex wrap="wrap" align="start" gap={3}>
                       <FormControl mb={0} flex="0 1 9rem" minW="6rem">
-                        <FormLabel>حجم اشتراک</FormLabel>
+                        <FormLabel>حجم اشتراک{finiteVolumeRequired ? " *" : ""}</FormLabel>
                         <Controller
                           control={form.control}
                           name="data_limit"
@@ -867,7 +882,8 @@ export const UserDialog: FC<UserDialogProps> = () => {
                             return (
                               <Input
                                 endAdornment="GB"
-                                placeholder={selectedOwner || restrictedCreate ? "" : "نامحدود"}
+                                placeholder={finiteVolumeRequired ? "حجم" : "نامحدود"}
+                                min={finiteVolumeRequired ? 1 : 0}
                                 type="number"
                                 dir="ltr"
                                 size="sm"
@@ -892,7 +908,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                             render={({ field }) => effectiveCapabilities.all_user_limits ? (
                               <Input
                                 type="number"
-                                placeholder="نامحدود"
+                                placeholder={canUseUnlimitedDevices ? "نامحدود" : "تعداد"}
                                 dir="ltr"
                                 min={1}
                                 step={1}
@@ -914,8 +930,8 @@ export const UserDialog: FC<UserDialogProps> = () => {
                                 dir="ltr"
                                 minH="44px"
                               >
-                                <option value="" disabled={!unlimitedDevicesAllowed}>
-                                  {unlimitedDevicesAllowed
+                                <option value="" disabled={!canUseUnlimitedDevices}>
+                                  {canUseUnlimitedDevices
                                     ? t("unlimited")
                                     : t("userDialog.selectConnectionLimit")}
                                 </option>
@@ -939,15 +955,8 @@ export const UserDialog: FC<UserDialogProps> = () => {
                           </FormHelperText>}
                         </FormControl>
                       )}
-                      {!restrictedCreate && !modeAllowed && (
-                        <Alert status="warning" borderRadius="10px" mb={3} alignItems="start">
-                          <AlertIcon mt={0.5} />
-                          <Box>
-                            <Text fontWeight="700">{t("userDialog.subscriptionModeForbidden")}</Text>
-                            <Text fontSize="sm" mt={1}>{t(`admins.subscriptionMode.${subscriptionMode}`)}</Text>
-                          </Box>
-                        </Alert>
-                      )}
+                      {finiteVolumeRequired && !allowedModes.some(mode => mode.startsWith("limited_traffic_")) && <Text color="var(--panel-danger)" fontSize="xs" role="alert" flex="1 0 100%">ادمین مجوز ساخت اشتراک با حجم مشخص ندارد.</Text>}
+                      {!restrictedCreate && !modeAllowed && !(finiteVolumeRequired && !Number(dataLimit)) && <Text color="var(--panel-danger)" fontSize="xs" role="alert" flex="1 0 100%">{t("userDialog.subscriptionModeForbidden")}</Text>}
                       {!restrictedCreate && Number(dataLimit) > 0 && <FormControl flex="0 1 11rem" minW="8rem">
                           <FormLabel>
                             {t("userDialog.periodicUsageReset")}
@@ -1329,13 +1338,14 @@ export const UserDialog: FC<UserDialogProps> = () => {
                   >
                     {t("cancel")}
                   </Button>
+                  {targetCanUsePlan && !targetPlanOnly && selectedOwner && <Button type="button" variant="outline" onClick={() => { setPlanUsername(form.getValues("username")); onClose(); setPlanTarget(selectedOwner); }}>ساخت از پلن</Button>}
                   {targetPlanOnly && selectedOwner ? <Button type="button" colorScheme="primary" onClick={() => { setPlanUsername(form.getValues("username")); onClose(); setPlanTarget(selectedOwner); }}>ساخت از پلن</Button> : <Button
                     type="submit"
                     size="md"
                     px={4}
                     colorScheme="primary"
                     isLoading={loading}
-                    isDisabled={disabled || (restrictedCreate ? Number(dataLimit) <= 0 : (lacksCapacity || !modeAllowed))}
+                    isDisabled={disabled || (restrictedCreate ? Number(dataLimit) <= 0 : (lacksCapacity || !modeAllowed || (finiteVolumeRequired && !Number(dataLimit))))}
                     w="auto"
                   >
                     {isEditing ? t("userDialog.editUser") : t("createUser")}

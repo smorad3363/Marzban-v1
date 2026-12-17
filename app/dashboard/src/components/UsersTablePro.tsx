@@ -127,6 +127,15 @@ const relativeExpiry = (value: number | null) => {
   return `${days.toLocaleString("fa-IR")} روز مانده`;
 };
 
+const expiryPresentation = (user: User) => {
+  if (user.expire) return { label: "انقضا", value: relativeExpiry(user.expire), detail: fmtExpire(user.expire) };
+  if (user.on_hold_expire_duration && user.on_hold_expire_duration > 0) {
+    const days = Math.ceil(user.on_hold_expire_duration / 86400);
+    return { label: "مدت اعتبار", value: `${days.toLocaleString("fa-IR")} روز`, detail: "مدت سرویس پیش از اولین اتصال" };
+  }
+  return { label: "انقضا", value: "نامحدود", detail: "بدون تاریخ پایان" };
+};
+
 const UsageCell: FC<{ user: User }> = ({ user }) => {
   const used = user.used_traffic ?? 0;
   const unlimited = !user.data_limit;
@@ -159,7 +168,7 @@ const StatusPill: FC<{ status: User["status"] }> = ({ status }) => {
 
 const Action: FC<{ label: string; shortLabel: string; icon: React.ReactElement; onClick: () => void; tone?: "blue" | "green" | "red" | "gray"; disabled?: boolean; named?: boolean }> = ({ label, shortLabel, icon, onClick, tone = "gray", disabled, named }) => {
   const palettes = {
-    gray: { color: "var(--panel-text-body)", bg: "var(--panel-muted-soft)", border: "var(--panel-border)" },
+    gray: { color: "var(--panel-text-body)", bg: "transparent", border: "transparent" },
     blue: { color: "var(--panel-accent)", bg: "var(--panel-accent-soft)", border: "var(--panel-accent-border)" },
     green: { color: "var(--panel-success)", bg: "var(--panel-success-soft)", border: "var(--panel-success-border)" },
     red: { color: "var(--panel-danger)", bg: "var(--panel-danger-soft)", border: "var(--panel-danger-border)" },
@@ -404,12 +413,13 @@ export const UsersTablePro: FC = () => {
         {users.map((user) => {
           const busy = busyUsername === user.username;
           const planMeta = plan_meta[user.username] || null;
+          const expiry = expiryPresentation(user);
           const deviceWarned = Boolean(user.device_limit_state && user.device_limit_state.penalty_status !== "clear");
           return <Box as="article" role="listitem" key={user.username} aria-labelledby={`user-card-title-${user.id}`} className="user-card" data-username={user.username} data-selected={selectedMap.has(user.username) || undefined} data-status={user.status}>
             <HStack justify="space-between" align="center" spacing={2} minW={0}>
               <HStack spacing={2} minW={0} flex="1">
                 {!readOnly && <Checkbox aria-label={`انتخاب ${user.username}`} colorScheme="primary" isChecked={selectedMap.has(user.username)} onChange={(event) => setSelected(user, event.target.checked)} />}
-                <Box aria-hidden="true" boxSize="22px" display="grid" placeItems="center" borderRadius="full" bg="var(--panel-accent-soft)" color="var(--panel-accent)" fontSize="xs" fontWeight="700" flexShrink={0}>{user.username.slice(0, 1).toUpperCase()}</Box>
+
                 <Tooltip label={user.username} hasArrow openDelay={250}>
                   <Button id={`user-card-title-${user.id}`} flex="1" overflow="hidden" variant="link" color="var(--panel-text)" fontSize="sm" fontWeight="700" minW={0} maxW="full" h="auto" justifyContent="start" onClick={() => setDrawerUsername(user.username)}>
                     <Text as="bdi" dir="ltr" noOfLines={1} textAlign="start" sx={{ unicodeBidi: "isolate" }}>{user.username}</Text>
@@ -421,7 +431,7 @@ export const UsersTablePro: FC = () => {
             {user.note && <Text fontSize="xs" color="var(--panel-text-muted)" noOfLines={1} title={user.note} mt={-1}>{user.note}</Text>}
             <Box className="user-card-facts">
               <Box minW={0}><Text className="user-card-label">پلن</Text><HStack spacing={1} flexWrap="wrap" minW={0}><Text fontSize="xs" fontWeight="600" noOfLines={1} title={planMeta ? `${planMeta.plan_name} · نسخه ${planMeta.version_number.toLocaleString("fa-IR")}` : "ساخت سفارشی"}>{planMeta?.plan_name || "سفارشی"}</Text>{planMeta?.is_trial && <Badge colorScheme="yellow" fontSize="xs">آزمایشی</Badge>}</HStack></Box>
-              <Box minW={0}><Text className="user-card-label">انقضا</Text><Tooltip label={fmtExpire(user.expire)} hasArrow><Text fontSize="xs" fontWeight="600" color={user.status === "expired" ? "var(--panel-danger)" : undefined} tabIndex={0}>{relativeExpiry(user.expire)}</Text></Tooltip></Box>
+              <Box minW={0}><Text className="user-card-label">{expiry.label}</Text><Tooltip label={expiry.detail} hasArrow><Text fontSize="xs" fontWeight="600" color={user.status === "expired" ? "var(--panel-danger)" : undefined} tabIndex={0}>{expiry.value}</Text></Tooltip></Box>
               <Box minW={0}><Text className="user-card-label">دستگاه</Text><HStack spacing={1} flexWrap="wrap"><Text dir="ltr" fontSize="xs" fontWeight="600">{user.concurrent_user_limit ?? "∞"}</Text>{deviceWarned && <Badge colorScheme="orange" fontSize="xs">هشدار</Badge>}{!readOnly && isOwner && user.concurrent_user_limit != null && <UserDeviceLimit user={user} compact />}</HStack></Box>
             </Box>
             <UsageCell user={user} />

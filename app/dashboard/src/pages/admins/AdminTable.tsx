@@ -208,7 +208,7 @@ export const AdminTable: FC<Props> = ({
 
         {canAct(item) && (
           <>
-            {["ALLOCATED_TRAFFIC", "USER_CREDIT"].includes(item.policy.billing_mode) && <AdminTrialQuota admin={item} disabled={busy} />}
+            {["ALLOCATED_TRAFFIC", "USER_CREDIT"].includes(item.policy.billing_mode || "") && <AdminTrialQuota admin={item} disabled={busy} />}
             <Tooltip label={statusActionLabel(item)} hasArrow>
               <IconButton
                 aria-label={`${statusActionLabel(item)} ${item.username}`}
@@ -228,7 +228,7 @@ export const AdminTable: FC<Props> = ({
               />
             </Tooltip>
 
-            {item.trial_quota_limit > 0 && ["ALLOCATED_TRAFFIC", "USER_CREDIT"].includes(item.policy.billing_mode) && (
+            {item.trial_quota_limit > 0 && ["ALLOCATED_TRAFFIC", "USER_CREDIT"].includes(item.policy.billing_mode || "") && (
               <Tooltip label="بازنشانی سهمیه تست" hasArrow>
                 <IconButton
                   aria-label={`بازنشانی سهمیه تست ${item.username}`}
@@ -316,9 +316,9 @@ export const AdminTable: FC<Props> = ({
                         <Badge variant="outline" color={isItemOwner ? "var(--panel-accent)" : "var(--panel-text-body)"} borderColor={isItemOwner ? "var(--panel-accent-border)" : "var(--panel-border)"} bg={isItemOwner ? "var(--panel-accent-soft)" : "var(--panel-muted-soft)"} fontSize="xs" textTransform="none">
                           {t(`admins.role.${item.role}`)}
                         </Badge>
-                        <Badge variant="outline" color="var(--panel-text-body)" borderColor="var(--panel-border)" fontSize="xs" textTransform="none">
-                          {billingModeLabels[item.policy.billing_mode] || item.policy.billing_mode}
-                        </Badge>
+                        {!isItemOwner && <Badge variant="outline" color="var(--panel-text-body)" borderColor="var(--panel-border)" fontSize="xs" textTransform="none">
+                          {billingModeLabels[item.policy.billing_mode || ""] || "—"}
+                        </Badge>}
                       </HStack>
                     </Td>
                     <Td>
@@ -392,7 +392,7 @@ export const AdminTable: FC<Props> = ({
                   <Text color="var(--panel-text-muted)" fontSize="xs">نقش / اعتبار</Text>
                   <HStack mt={1.5} spacing={1} flexWrap="wrap">
                     <Badge colorScheme={isItemOwner ? "purple" : "blue"} fontSize="xs">{t(`admins.role.${item.role}`)}</Badge>
-                    <Badge variant="outline" borderColor="whiteAlpha.200" color="var(--panel-text-body)" fontSize="xs">{billingModeLabels[item.policy.billing_mode] || item.policy.billing_mode}</Badge>
+                    {!isItemOwner && <Badge variant="outline" borderColor="whiteAlpha.200" color="var(--panel-text-body)" fontSize="xs">{billingModeLabels[item.policy.billing_mode || ""] || "—"}</Badge>}
                   </HStack>
                 </Box>
                 <Box>

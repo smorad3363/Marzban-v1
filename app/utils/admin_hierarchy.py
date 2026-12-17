@@ -670,6 +670,7 @@ def set_owner(db: Session, username: str) -> dict:
             if policy is None:
                 policy = MarzhelpAdminSettings(
                     admin_id=item.id,
+                    billing_mode=admin_billing.BillingMode.ALLOCATED_TRAFFIC.value,
                     calculate_volume="created_traffic",
                     renewal_enabled=True,
                     user_creation_mode_id=USER_CREATION_MODE_IDS[FREE_FORM],
@@ -689,6 +690,10 @@ def set_owner(db: Session, username: str) -> dict:
 
             if item.id == selected.id:
                 policy.total_traffic = None
+                # Explicit SQL NULL, including when a policy is first inserted.
+                policy.billing_mode = None
+            elif policy.billing_mode is None:
+                policy.billing_mode = admin_billing.BillingMode.ALLOCATED_TRAFFIC.value
 
         settings.enabled = True
         settings.updated_at = utc_now_naive()
