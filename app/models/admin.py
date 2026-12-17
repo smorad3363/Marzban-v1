@@ -433,7 +433,15 @@ class ManagedAdminList(BaseModel):
 
 
 class ManagedAdminCreate(AdminCreate):
-    policy: MarzhelpAdminPolicy = Field(default_factory=MarzhelpAdminPolicy)
+    policy: MarzhelpAdminPolicy = Field(default_factory=lambda: MarzhelpAdminPolicy(prevent_user_reset=True))
+
+    @field_validator("policy")
+    @classmethod
+    def default_manual_reset_denied(cls, policy: MarzhelpAdminPolicy) -> MarzhelpAdminPolicy:
+        if "prevent_user_reset" not in policy.model_fields_set:
+            return policy.model_copy(update={"prevent_user_reset": True})
+        return policy
+
     plan_category_ids: list[int] = Field(default_factory=list)
     user_creation_mode: Literal["FORM_ONLY", "PLAN_ONLY", "BOTH", "FREE_FORM"] = "PLAN_ONLY"
     can_manage_plans: bool = False
