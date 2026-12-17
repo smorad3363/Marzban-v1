@@ -2187,6 +2187,20 @@ def decide_user_deletion(request_id: int, values: DeletionDecision, request: Req
     return row
 
 
+@router.post('/account/restriction-followup')
+def restriction_followup(request_id: str | None = Query(None, max_length=128),
+                         db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    from app.utils import admin_alerts
+    try:
+        result = admin_alerts.request_restriction_followup(db, _db_actor(db, admin), request_id)
+        db.commit()
+        return result
+    except admin_hierarchy.HierarchyError as exc:
+        db.rollback()
+        raise HTTPException(status_code=429 if exc.code == 'followup_cooldown' else 409,
+                            detail={'code': exc.code, 'message': str(exc)}) from exc
+
+
 @router.get('/admin-management/alert-center')
 def alert_center(status: str = Query('active', pattern='^(active|resolved|all)$'),
                  severity: str | None = Query(None, pattern='^(critical|warning)$'),

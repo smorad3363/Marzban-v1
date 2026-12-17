@@ -182,3 +182,28 @@ def test_crud_materializes_account_ceiling_in_same_transaction(tree):
     db.commit()
     crud.update_user(db,user,UserModify(note='test ceiling notification'),actor=child)
     assert db.query(AdminAlertIncident).filter_by(admin_id=child.id,resource='accounts',resolved_at=None).one().state=='exhausted'
+
+
+def test_manual_reason_debt_trial_and_followup(tree):
+    db,owner,child,user,s=tree
+    s.account_status_id=2
+    s.suspended_reason_id=1
+    s.suspended_at=datetime.utcnow()
+    s.trial_quota_limit=10
+    s.trials_used=8
+    s.money_balance_toman=-1
+    admin_alerts.collect(db); db.commit()
+    result=admin_alerts.center(db,child)
+    rows={i['resource']:i for i in result['items']}
+    assert result['own_restriction']['reason']=='MANUAL'
+    assert rows['account']['details']['reason']=='MANUAL'
+    assert rows['financial']['state']=='debt'
+    assert rows['trials']['details']['remaining']==2
+    assert admin_alerts.request_restriction_followup(db,child,'trace-123')['already_sent'] is False
+    db.commit()
+    assert admin_alerts.request_restriction_followup(db,child,'trace-123')['already_sent'] is True
+    db.commit()
+    assert any(i['resource']=='restriction_followup' for i in admin_alerts.center(db,owner)['items'])
+    s.account_status_id=1;s.suspended_reason_id=None;s.money_balance_toman=1000
+    admin_alerts.collect(db);db.commit()
+    assert not any(i['resource']=='restriction_followup' for i in admin_alerts.center(db,child)['items'])

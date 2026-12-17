@@ -3,8 +3,88 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import func, or_
-from app.db.models import Admin, AdminAccountAlert, AdminAlertIncident, AdminAlertReceipt, AdminAlertScanState, AdminHierarchy, MarzhelpAdminSettings
+from app.db.models import Admin, AdminAccountAlert, AdminAlertIncident, AdminAlertReceipt, AdminAlertScanState, AdminHierarchy, AdminSuspensionEvent, MarzhelpAdminSettings
 from app.utils import admin_hierarchy
+
+
+_REASON_CODES = {1: 'MANUAL', 2: 'CREDIT_EXHAUSTED', 3: 'ACCOUNT_EXPIRED'}
+
+
+def account_details(s):
+    return {'reason': _REASON_CODES.get(s.suspended_reason_id, 'UNKNOWN'),
+            'suspended_at': s.suspended_at.isoformat() if s.suspended_at else None}
+
+
+def restriction_for(db, actor_id, *, owner=None):
+    """Read effective restrictions without exposing another account's financial values."""
+    from app.utils.financial_controls import state
+    if owner is None:
+        owner = admin_hierarchy.owner_id(db)
+    if actor_id == owner:
+        return None
+    ids = {actor_id} | {r[0] for r in db.query(AdminHierarchy.ancestor_id).filter(
+        AdminHierarchy.descendant_id == actor_id).all()}
+    ids.discard(owner)
+    policies = db.query(MarzhelpAdminSettings).filter(MarzhelpAdminSettings.admin_id.in_(ids)).all()
+    today = datetime.now(timezone.utc).date()
+    restrictions = []
+    for policy in policies:
+        inherited = policy.admin_id != actor_id
+        financial = state(policy)
+        status = int(policy.account_status_id or 1)
+        if status != 1:
+            reason = _REASON_CODES.get(policy.suspended_reason_id, 'UNKNOWN')
+            level = 'disabled' if status == 3 else 'suspended'
+        elif financial in ('disabled', 'frozen'):
+            reason, level = 'FINANCIAL_DEBT', 'disabled' if financial == 'disabled' else 'suspended'
+        elif policy.expiry_date is not None and policy.expiry_date < today:
+            reason, level = 'ACCOUNT_EXPIRED', 'suspended'
+        else:
+            continue
+        restrictions.append((level == 'disabled', not inherited, reason, level, policy))
+    if not restrictions:
+        return None
+    _, local, reason, level, policy = max(restrictions, key=lambda x: (x[0], x[1], x[2]))
+    result = {'state': level, 'reason': reason if local else 'INHERITED', 'inherited': not local}
+    if local and policy.suspension_event_id:
+        event = db.get(AdminSuspensionEvent, policy.suspension_event_id)
+        note = (event.limits_snapshot or {}).get('note') if event else None
+        if note:
+            result['note'] = str(note)[:500]
+    return result
+
+
+def request_restriction_followup(db, actor, request_id=None):
+    """One outstanding fixed-message request per restricted account; no arbitrary recipients."""
+    policy = db.query(MarzhelpAdminSettings).filter(
+        MarzhelpAdminSettings.admin_id == actor.id).with_for_update().populate_existing().one_or_none()
+    if not policy or not actor.parent_admin_id or not db.get(Admin, actor.parent_admin_id):
+        raise admin_hierarchy.HierarchyError('followup_unavailable', 'No administrator is available')
+    restriction = restriction_for(db, actor.id)
+    if not restriction:
+        raise admin_hierarchy.HierarchyError('followup_unavailable', 'Account has no current restriction')
+    row = db.query(AdminAlertIncident).filter_by(admin_id=actor.id, resource='restriction_followup').with_for_update().one_or_none()
+    if row and row.resolved_at is None:
+        return {'sent': True, 'already_sent': True}
+    now = datetime.utcnow()
+    if row and (now - row.updated_at).total_seconds() < 900:
+        raise admin_hierarchy.HierarchyError('followup_cooldown', 'Follow-up cooldown')
+    details = {'reason': restriction['reason'], 'recipient_admin_id': actor.parent_admin_id}
+    if request_id and len(request_id) <= 128 and all(c.isascii() and (c.isalnum() or c in '-_.:') for c in request_id):
+        details['request_id'] = request_id
+    if row is None:
+        row = AdminAlertIncident(admin_id=actor.id, resource='restriction_followup', state='requested',
+                                 severity='warning', details=details, revision=1, opened_at=now, updated_at=now)
+        db.add(row)
+    else:
+        row.state, row.severity, row.details = 'requested', 'warning', details
+        row.revision += 1
+        row.opened_at = row.updated_at = now
+        row.resolved_at = None
+    db.add(AdminAccountAlert(admin_id=actor.id, event_key='followup:'+uuid4().hex,
+                             kind='restriction_followup', details=details))
+    db.flush()
+    return {'sent': True, 'already_sent': False}
 
 
 def conditions(s, *, today=None):
@@ -18,7 +98,7 @@ def conditions(s, *, today=None):
         balance = int(s.money_balance_toman or 0)
         freeze = basis * int(s.financial_freeze_percent or 10) // 100
         cutoff = basis * int(s.financial_disable_percent or 40) // 100
-        result['financial'] = (financial, 'critical' if financial in ('frozen','disabled') else 'warning', {
+        result['financial'] = ('debt' if financial == 'empty' and balance < 0 else financial, 'critical' if financial in ('frozen','disabled') else 'warning', {
             'balance_toman': balance, 'basis_toman': basis,
             'debt_percent': round(max(-balance, 0) * 100 / basis, 2) if basis else None,
             'freeze_percent': int(s.financial_freeze_percent or 10),
@@ -27,7 +107,7 @@ def conditions(s, *, today=None):
             'remaining_to_cutoff_toman': max(balance + cutoff, 0),
         })
     if int(s.account_status_id or 1) != 1:
-        result['account'] = ('suspended' if s.account_status_id == 2 else 'disabled', 'critical', {})
+        result['account'] = ('suspended' if s.account_status_id == 2 else 'disabled', 'critical', account_details(s))
     if s.expiry_date is not None:
         days = (s.expiry_date - today).days
         if days <= 7:
@@ -70,6 +150,13 @@ def sync_settings(db, settings):
     now = datetime.utcnow()
     for s in settings:
         desired = {} if s.admin_id == owner else conditions(s)
+        if 'account' in desired and s.suspension_event_id:
+            event = db.get(AdminSuspensionEvent, s.suspension_event_id)
+            note = (event.limits_snapshot or {}).get('note') if event else None
+            if note: desired['account'][2]['note'] = str(note)[:500]
+        followup = rows.get((s.admin_id, 'restriction_followup'))
+        if followup and followup.resolved_at is None and restriction_for(db, s.admin_id, owner=owner):
+            desired['restriction_followup'] = (followup.state, followup.severity, followup.details)
         resources = set(desired) | by_admin.get(s.admin_id,set())
         for resource in resources:
             row = rows.get((s.admin_id,resource))
@@ -87,7 +174,7 @@ def sync_settings(db, settings):
                         severity=severity, details=details, revision=1, opened_at=now, updated_at=now)
                     db.add(row); rows[(s.admin_id,resource)] = row
                     transition = 'incident_open'
-                elif row.resolved_at is not None or (row.state,row.severity) != (state,severity):
+                elif row.resolved_at is not None or (row.state,row.severity) != (state,severity) or (resource == 'account' and row.details != details):
                     transition = 'incident_change'
                     if row.resolved_at is not None: row.opened_at = now
                     row.revision += 1
@@ -151,7 +238,8 @@ def center(db, actor, *, status='active', severity=None, username=None, before=N
                     MarzhelpAdminSettings.expiry_date < datetime.now(timezone.utc).date())).first() is not None
     marker = db.get(AdminAlertScanState,1)
     return dict(items=items, inherited_restriction=inherited, counts={'critical':counts.get('critical',0),'warning':counts.get('warning',0)},
-                next_before=records[-1][0].id if more else None, checked_at=marker.checked_at if marker else None)
+                next_before=records[-1][0].id if more else None, checked_at=marker.checked_at if marker else None,
+                own_restriction=restriction_for(db, actor.id))
 
 
 def seen(db, actor, incident_id, revision):
