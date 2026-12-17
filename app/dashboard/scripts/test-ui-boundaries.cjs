@@ -175,9 +175,12 @@ if (process.argv.includes('--record')) {
 };
   const approvedFollowupSources = {
   "AGENTS.md": "8feed7e6356174db58b2ddb7ff52326e0538cd60ad7601cd63aae61a3c6479ab",
-  "scripts/install.sh": "390010d8a29bb3f7c28245e49f8a0c6fc90f97ecb8d99923f08b591c447256b8",
+  "scripts/install.sh": "fd2124fdbaf58ed165e5a89c3043e8b0e2124ac4f7979bdd513ed0ca3a55bf24",
   "scripts/marzban.sh": "6aa90d1b023414c9a6c3c2721b330bfbe45e7bdabb098dd787b42f3b1a578ebe",
-  "docs/NEWMASTER_NEXT_CHECKPOINT.md": "84786c0f40fa6b9aba2684c6b60f90f05aafbf7f518b30576b1596763da208ac",
+  "docs/NEWMASTER_NEXT_CHECKPOINT.md": "4ca0c8bbabfc4ad9b0706c09ca2131f6ba0285aedd54f415032d7e81aadc5f43",
+  "app/utils/node_provisioning_policy.py": "fd9e0a2fd8a1d9d62e4e21a57bfb68aa3b2315811169d03bf5ffcd8cbe96e0d2",
+  "tests/test_node_provisioning_policy.py": "91acbc9fccba7639eea29ba9d8284f15e59f6195f22e6dde2113eefaf9318043",
+  "tests/test_unified_node_entry.py": "283aa9c5ea161741dca05a80d62eb5dc65da3e2b8c80fab948ce6f5272088f86",
   "tests/test_admin_alert_center.py": "a4d317d55004effe55aac2b70364af09f9097fe5b874ea014273c8aeedbefe41",
   "app/utils/admin_alerts.py": "180c1c2a8744dd929046d96ecdb0959b1c9caffd690bc7f6ffb25873f27844d3",
   "tests/test_installer_v1_contract.sh": "099372b7fba269d3756fd36ea74fe7654ca1b13d3329427a3a8a25216bae6d97",
