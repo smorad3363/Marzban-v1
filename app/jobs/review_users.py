@@ -5,7 +5,8 @@ from sqlalchemy.orm import Session
 
 from app import logger, scheduler, xray
 from app.db import (GetDB, get_notification_reminder, get_users,
-                    start_user_expire, update_user_status, reset_user_by_next)
+                    update_user_status, reset_user_by_next)
+from app.db.crud import activate_waiting_user
 from app.models.user import ReminderType, UserResponse, UserStatus
 from app.utils import marzhelp_policy, report
 from app.utils.helpers import (calculate_expiration_days,
@@ -100,30 +101,17 @@ def review():
             logger.info(f"User \"{user.username}\" status changed to {status}")
 
         for user in get_users(db, status=UserStatus.on_hold):
-
-            if user.edit_at:
-                base_time = datetime.timestamp(user.edit_at)
-            else:
-                base_time = datetime.timestamp(user.created_at)
-
-            # Check if the user is online After or at 'base_time'
-            if user.online_at and base_time <= datetime.timestamp(user.online_at):
-                status = UserStatus.active
-
-            elif user.on_hold_timeout and (datetime.timestamp(user.on_hold_timeout) <= (now_ts)):
-                # If the user didn't connect within the timeout period, change status to "Active"
-                status = UserStatus.active
-
-            else:
+            try:
+                activated = activate_waiting_user(db, user, now)
+            except marzhelp_policy.MarzhelpPolicyError as exc:
+                db.rollback()
+                logger.warning("Skipped on-hold activation for user %s: %s", user.username, exc.code)
                 continue
-
-            update_user_status(db, user, status)
-            start_user_expire(db, user)
-
-            report.status_change(username=user.username, status=status,
-                                 user=UserResponse.model_validate(user), user_admin=user.admin)
-
-            logger.info(f"User \"{user.username}\" status changed to {status}")
+            if activated is None:
+                continue
+            report.status_change(username=activated.username, status=UserStatus.active,
+                                 user=UserResponse.model_validate(activated), user_admin=activated.admin)
+            logger.info("User %s activated after first use or configured timeout", activated.username)
 
 
 scheduler.add_job(review, 'interval',
