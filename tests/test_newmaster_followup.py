@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -5,7 +6,7 @@ import pytest
 from app.db import crud
 from app.db.models import UserUsageResetLogs
 from app.models.admin import ManagedAdminCreate
-from app.models.user import UserStatusCreate
+from app.models.user import UserStatus, UserStatusCreate
 from app.utils import admin_plans, marzhelp_policy
 from app.utils.api_errors import http_error_detail
 from app.utils.user_duration import validate_new_user
@@ -69,3 +70,45 @@ def test_commercial_errors_have_specific_safe_persian_messages(code):
     assert result["message_fa"] != "اجازه انجام این عملیات را ندارید."
     assert "SELECT" not in result["message_fa"]
     assert result["request_id"] == "req-test"
+
+
+def test_manual_reset_permission_does_not_block_owner_or_scheduled_reset(tree):
+    session, owner, child, user, settings = tree
+    settings.billing_mode = "USED_TRAFFIC"
+    settings.prevent_user_reset = True
+    user.used_traffic = 500
+    session.commit()
+    with pytest.raises(marzhelp_policy.MarzhelpPolicyError) as err:
+        crud.reset_user_data_usage(session, user, actor=child)
+    assert err.value.code == "reset_forbidden"
+    session.rollback()
+    crud.reset_user_data_usage(session, user, actor=owner)
+    assert user.used_traffic == 0
+    assert marzhelp_policy.used_traffic_spend(session, child.id) == 500
+    user.used_traffic = 100
+    session.commit()
+    crud.reset_user_data_usage(session, user, scheduled=True)
+    assert marzhelp_policy.used_traffic_spend(session, child.id) == 600
+
+
+def test_waiting_user_activation_is_deferred_and_atomic(tree):
+    session, owner, child, user, settings = tree
+    settings.billing_mode = "USED_TRAFFIC"
+    now = datetime.utcnow()
+    user.status = UserStatus.on_hold
+    user.expire = None
+    user.created_at = now - timedelta(minutes=5)
+    user.edit_at = None
+    user.online_at = None
+    user.on_hold_timeout = None
+    user.on_hold_expire_duration = 30 * 86400
+    session.commit()
+    assert crud.activate_waiting_user(session, user, now) is None
+    assert user.status == UserStatus.on_hold and user.expire is None
+    user.online_at = now - timedelta(seconds=5)
+    session.commit()
+    activated = crud.activate_waiting_user(session, user, now)
+    assert activated.status == UserStatus.active
+    assert activated.expire == int((now - timedelta(seconds=5)).timestamp()) + 30 * 86400
+    assert activated.on_hold_expire_duration is None
+    assert crud.activate_waiting_user(session, user, now) is None
