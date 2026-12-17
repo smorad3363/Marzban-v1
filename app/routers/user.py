@@ -286,12 +286,13 @@ def remove_user(
     db: Session = Depends(get_db),
     dbuser: UserResponse = Depends(get_validated_user),
     admin: Admin = Depends(Admin.get_current),
+    request_refund: bool = False,
 ):
-    """Remove a user"""
+    """Remove a user; monetary review is explicit for used services."""
     from app.utils import user_deletion_finance
     actor = crud.get_admin(db, admin.username)
     try:
-        deletion = user_deletion_finance.request_deletion(db, actor, dbuser)
+        deletion = user_deletion_finance.request_deletion(db, actor, dbuser, refund_requested=request_refund)
         if deletion.status == "PENDING":
             AuditLogService.log(db, actor, "user.deletion_request", "user_deletion_request", f"Deletion requested for {dbuser.username}", target_id=deletion.id, details={"purchase_toman": deletion.purchase_toman}, request=request, commit=False)
             db.commit()

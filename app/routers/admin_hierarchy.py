@@ -184,14 +184,21 @@ def request_allocated_traffic_refund(
     username: str,
     values: AllocatedTrafficRefundCreate,
     request: Request,
+    bg: BackgroundTasks,
     db: Session = Depends(get_db),
     admin: Admin = Depends(Admin.get_current),
 ):
     actor = _db_actor(db, admin)
-    user = crud.get_user(db, username)
-    if user is None:
-        raise HTTPException(status_code=404, detail="User not found")
     try:
+        replay = billing_service.refund_replay(
+            db, actor, username, values.requested_refund_amount, values.request_reason,
+            values.request_note, values.correlation_id, values.idempotency_key,
+        )
+        if replay is not None:
+            return replay
+        user = crud.get_user(db, username)
+        if user is None:
+            raise HTTPException(status_code=404, detail="User not found")
         row, created = billing_service.create_refund_request(
             db,
             actor=actor,
@@ -202,17 +209,21 @@ def request_allocated_traffic_refund(
             correlation_id=values.correlation_id,
             idempotency_key=values.idempotency_key,
         )
+    except HTTPException:
+        raise
     except Exception as exc:
         db.rollback()
         _raise_domain(exc)
+    if created and row.status == "APPROVED":
+        bg.add_task(xray.operations.restart_all_cores)
     AuditLogService.log(
         db,
         actor,
         "refund.request_create",
         "allocated_traffic_refund",
-        f"Allocated-traffic refund requested for {user.username}",
+        f"Allocated-traffic refund requested for {row.target_username}",
         target_id=row.id,
-        target_name=user.username,
+        target_name=row.target_username,
         details={"created": created, "amount": row.requested_refund_amount, "correlation_id": row.correlation_id},
         request=request,
     )
@@ -246,6 +257,7 @@ def _refund_decision_endpoint(
     request: Request,
     db: Session,
     admin: Admin,
+    bg: BackgroundTasks,
 ):
     actor = _db_actor(db, admin)
     try:
@@ -260,6 +272,8 @@ def _refund_decision_endpoint(
     except Exception as exc:
         db.rollback()
         _raise_domain(exc)
+    if created and decision == "APPROVED":
+        bg.add_task(xray.operations.restart_all_cores)
     AuditLogService.log(
         db,
         actor,
@@ -275,18 +289,18 @@ def _refund_decision_endpoint(
 
 
 @router.post("/admin-management/allocated-traffic-refunds/{request_id}/approve", response_model=AllocatedTrafficRefundResponse)
-def approve_allocated_traffic_refund(request_id: int, values: AllocatedTrafficRefundDecision, request: Request, db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
-    return _refund_decision_endpoint(request_id, "APPROVED", values, request, db, admin)
+def approve_allocated_traffic_refund(request_id: int, values: AllocatedTrafficRefundDecision, request: Request, bg: BackgroundTasks, db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    return _refund_decision_endpoint(request_id, "APPROVED", values, request, db, admin, bg)
 
 
 @router.post("/admin-management/allocated-traffic-refunds/{request_id}/reject", response_model=AllocatedTrafficRefundResponse)
-def reject_allocated_traffic_refund(request_id: int, values: AllocatedTrafficRefundDecision, request: Request, db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
-    return _refund_decision_endpoint(request_id, "REJECTED", values, request, db, admin)
+def reject_allocated_traffic_refund(request_id: int, values: AllocatedTrafficRefundDecision, request: Request, bg: BackgroundTasks, db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    return _refund_decision_endpoint(request_id, "REJECTED", values, request, db, admin, bg)
 
 
 @router.post("/admin-management/allocated-traffic-refunds/{request_id}/cancel", response_model=AllocatedTrafficRefundResponse)
-def cancel_allocated_traffic_refund(request_id: int, values: AllocatedTrafficRefundDecision, request: Request, db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
-    return _refund_decision_endpoint(request_id, "CANCELLED", values, request, db, admin)
+def cancel_allocated_traffic_refund(request_id: int, values: AllocatedTrafficRefundDecision, request: Request, bg: BackgroundTasks, db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    return _refund_decision_endpoint(request_id, "CANCELLED", values, request, db, admin, bg)
 
 
 @router.get("/admin-management/allocated-traffic-refunds/{request_id}/events", response_model=list[AllocatedTrafficRefundEventResponse])

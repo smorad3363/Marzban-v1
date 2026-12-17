@@ -130,7 +130,7 @@ class BillingModeUpdate(BaseModel):
 
 
 class AllocatedTrafficRefundCreate(BaseModel):
-    requested_refund_amount: int = Field(gt=0)
+    requested_refund_amount: Optional[int] = Field(default=None, gt=0)
     request_reason: str = Field(min_length=1, max_length=512)
     request_note: Optional[str] = Field(default=None, max_length=1024)
     correlation_id: str = Field(min_length=8, max_length=128)
@@ -161,6 +161,7 @@ class AllocatedTrafficRefundResponse(BaseModel):
     snapshot_user_expire_at: Optional[datetime] = None
     snapshot_pre_delete_status: str
     requested_refund_amount: int
+    approved_refund_amount: Optional[int] = None
     request_reason: str
     request_note: Optional[str] = None
     correlation_id: str

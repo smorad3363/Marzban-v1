@@ -939,6 +939,7 @@ def renew_user_from_plan(
     if user.used_traffic:
         db.add(UserUsageResetLogs(user_id=user.id, used_traffic_at_reset=user.used_traffic))
     user.used_traffic = 0
+    user.allocated_usage_baseline = money_billing.usage_total(db, user)
     user.data_limit = version.data_limit or None
     user.status = UserStatus.on_hold if waiting_for_activation else UserStatus.active
     user.concurrent_user_limit = version.concurrent_user_limit

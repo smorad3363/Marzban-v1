@@ -500,6 +500,7 @@ def create_user(
     dbuser = User(
         username=username,
         proxies=proxies,
+        allocated_usage_baseline=0,
         status=user.status,
         data_limit=(user.data_limit or None),
         concurrent_user_limit=user.concurrent_user_limit,
@@ -824,6 +825,8 @@ def reset_user_by_next(db: Session, dbuser: User) -> User:
     dbuser.next_plan = None
     db.add(dbuser)
     db.flush()
+    from app.utils.money_billing import usage_total
+    dbuser.allocated_usage_baseline = usage_total(db, dbuser)
     marzhelp_policy.record_renewal(db, dbuser, allowance_consumed)
 
     db.commit()

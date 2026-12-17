@@ -1,7 +1,7 @@
 """Deletion refunds reverse a recorded purchase, never metered usage charges."""
 from datetime import datetime
 from sqlalchemy import and_, or_
-from app.db.models import Admin, AdminMoneyTransaction, MarzhelpAdminSettings, User, UserDeletionRequest
+from app.db.models import Admin, AdminMoneyTransaction, AllocatedTrafficRefundRequest, MarzhelpAdminSettings, User, UserDeletionRequest
 from app.utils import admin_hierarchy, financial_controls
 from app.utils.money_billing import usage_total
 
@@ -40,18 +40,27 @@ def purchase(db,user):
 
 
 def low_usage(used,quota):
-    return used==0 or (quota>0 and used*100<=quota)
+    # Any positive consumption requires explicit monetary review.
+    return used == 0
 
 
-def request_deletion(db,actor,user):
+def request_deletion(db,actor,user,*,refund_requested=True,suppress_refund=False):
     user=db.query(User).filter(User.id==user.id).with_for_update().populate_existing().one()
     if not admin_hierarchy.can_access_user(db,actor,user):
         raise admin_hierarchy.HierarchyError('user_scope_forbidden','User is outside actor scope')
     settings=db.get(MarzhelpAdminSettings,user.admin_id)
     if settings is not None and settings.prevent_user_deletion:
         raise admin_hierarchy.HierarchyError('deletion_forbidden','User deletion is disabled')
+    if not suppress_refund and db.query(AllocatedTrafficRefundRequest.id).filter(
+        AllocatedTrafficRefundRequest.target_user_id==user.id,
+        AllocatedTrafficRefundRequest.status=="PENDING"
+    ).with_for_update().first():
+        raise admin_hierarchy.HierarchyError("refund_review_required","Resolve the pending volume refund first")
     existing=db.query(UserDeletionRequest).filter(UserDeletionRequest.user_id==user.id).order_by(UserDeletionRequest.id.desc()).with_for_update().first()
-    if existing is not None and existing.status != "REJECTED": return existing
+    if existing is not None and existing.status != "REJECTED":
+        if suppress_refund and (existing.status == "PENDING" or int(existing.refund_toman or 0) > 0):
+            raise admin_hierarchy.HierarchyError("refund_review_required","Resolve monetary refund before volume refund")
+        return existing
     amount,rows,used,quota=purchase(db,user)
     payer_id=next((entry["admin_id"] for entry in rows if entry["delta"]<0),user.admin_id)
     if not admin_hierarchy.admin_in_scope(db,actor,payer_id):
@@ -59,11 +68,12 @@ def request_deletion(db,actor,user):
     account=db.get(Admin,payer_id)
     if account is None: raise admin_hierarchy.HierarchyError('user_owner_missing','User owner is missing')
     reviewer=account.parent_admin_id or admin_hierarchy.owner_id(db)
-    automatic=amount==0 or low_usage(used,quota)
+    automatic = suppress_refund or not refund_requested or amount == 0 or low_usage(used,quota)
+    automatic_amount = amount if not suppress_refund and used == 0 else 0
     row=UserDeletionRequest(user_id=user.id,username=user.username,account_admin_id=account.id,requester_admin_id=actor.id,reviewer_admin_id=reviewer,status='PENDING',purchase_toman=amount,used_bytes=used,quota_bytes=quota,purchase_snapshot=rows)
     db.add(row);db.flush()
     if automatic:
-        apply_refund(db,row,actor,amount)
+        apply_refund(db,row,actor,automatic_amount)
     return row
 
 
@@ -120,7 +130,7 @@ def decide(db,actor,request_id,approve,amount,note):
     return row,user if approve else None
 
 
-def capture_financial_delete(db,user):
+def capture_financial_delete(db,user,*,suppress_refund=False):
     """Central guard also covers bulk, cleanup and retirement deletion paths."""
     policy=db.query(MarzhelpAdminSettings).filter(MarzhelpAdminSettings.admin_id==user.admin_id).with_for_update().one_or_none()
     if policy is not None:
@@ -128,10 +138,11 @@ def capture_financial_delete(db,user):
     amount,_,used,quota=purchase(db,user)
     if amount==0: return
     row=db.query(UserDeletionRequest).filter(UserDeletionRequest.user_id==user.id).order_by(UserDeletionRequest.id.desc()).with_for_update().first()
-    if row is not None and row.status=='APPROVED': return
-    if not low_usage(used,quota):
-        raise admin_hierarchy.HierarchyError('refund_review_required','Request deletion approval from the direct parent first')
+    if row is not None and row.status=='APPROVED':
+        if suppress_refund and int(row.refund_toman or 0)>0:
+            raise admin_hierarchy.HierarchyError("refund_already_finalized","Monetary refund already credited")
+        return
     if row is not None and row.status=='PENDING':
         raise admin_hierarchy.HierarchyError('refund_review_required','Resolve the existing deletion request first')
     actor=db.get(Admin,admin_hierarchy.owner_id(db)) or db.get(Admin,user.admin_id)
-    request_deletion(db,actor,user)
+    request_deletion(db,actor,user,refund_requested=False,suppress_refund=suppress_refund)

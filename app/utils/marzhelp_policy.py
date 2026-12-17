@@ -1606,7 +1606,7 @@ def validate_transfer(db: Session, dbuser: User, new_admin_id: int) -> None:
         )
 
 
-def capture_delete(db: Session, dbuser: User) -> int:
+def capture_delete(db: Session, dbuser: User, *, allocated_refund: int = 0) -> int:
     if dbuser.admin_id is None:
         return 0
     # Serialize deletion with usage collection/reset and read authoritative
@@ -1614,7 +1614,7 @@ def capture_delete(db: Session, dbuser: User) -> int:
     db.refresh(dbuser, with_for_update=True)
     from app.utils.user_deletion_finance import capture_financial_delete
     from app.utils.money_billing import usage_total
-    capture_financial_delete(db, dbuser)
+    capture_financial_delete(db, dbuser, suppress_refund=allocated_refund > 0)
     settings = _settings(db, dbuser.admin_id, lock=True)
     if settings is not None and settings.prevent_user_deletion:
         raise MarzhelpPolicyError("deletion_forbidden", "MarzHelp: user deletion is disabled")
@@ -1637,7 +1637,7 @@ def capture_delete(db: Session, dbuser: User) -> int:
         )
 
     used = max(usage_total(db, dbuser), 0)
-    refund = 0
+    refund = max(int(allocated_refund), 0)
     ledger = MarzhelpDeletedUser(
         user_id=dbuser.id,
         admin_id=dbuser.admin_id,
@@ -1645,6 +1645,7 @@ def capture_delete(db: Session, dbuser: User) -> int:
         used_traffic_total=used,
         allocated_traffic=dbuser.data_limit,
         refunded_traffic=refund,
+        duration_multiplier_basis_points=int(dbuser.duration_multiplier_basis_points or 10000),
     )
     db.add(ledger)
     _record(
@@ -1659,7 +1660,7 @@ def capture_delete(db: Session, dbuser: User) -> int:
         details={
             "allocated_traffic": dbuser.data_limit,
             "actual_used_traffic": used,
-            "refundable_traffic": 0,
+            "refunded_traffic": refund,
             "credit_retained": (
                 int(dbuser.data_limit or 0)
                 if settings is not None
