@@ -177,7 +177,7 @@ if (process.argv.includes('--record')) {
   "AGENTS.md": "8feed7e6356174db58b2ddb7ff52326e0538cd60ad7601cd63aae61a3c6479ab",
   "scripts/install.sh": "fd2124fdbaf58ed165e5a89c3043e8b0e2124ac4f7979bdd513ed0ca3a55bf24",
   "scripts/marzban.sh": "6aa90d1b023414c9a6c3c2721b330bfbe45e7bdabb098dd787b42f3b1a578ebe",
-  "docs/NEWMASTER_NEXT_CHECKPOINT.md": "4ca0c8bbabfc4ad9b0706c09ca2131f6ba0285aedd54f415032d7e81aadc5f43",
+  "docs/NEWMASTER_NEXT_CHECKPOINT.md": "28090d9be14c75313efc673a7e2bca4fc4feff785dbd63cb9533589b142fdd9e",
   "app/utils/node_provisioning_policy.py": "fd9e0a2fd8a1d9d62e4e21a57bfb68aa3b2315811169d03bf5ffcd8cbe96e0d2",
   "tests/test_node_provisioning_policy.py": "91acbc9fccba7639eea29ba9d8284f15e59f6195f22e6dde2113eefaf9318043",
   "tests/test_unified_node_entry.py": "283aa9c5ea161741dca05a80d62eb5dc65da3e2b8c80fab948ce6f5272088f86",
