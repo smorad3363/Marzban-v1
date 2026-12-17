@@ -46,6 +46,7 @@ Module._load = function (name, parent, ...rest) {
     if (name === '@chakra-ui/react') return mockChakra;
     if (name === 'service/http') return { fetch };
     if (name === 'hooks/useGetUser') return { default: () => ({ getUserIsPending: false }) };
+    if (name === 'components/RestrictionFollowup') return loadSource(path.join(root, 'components/RestrictionFollowup.tsx'));
     if (name === 'components/AppShell') return { AppShell: ({ children }) => children };
     if (name === 'design-system/Console') return Object.fromEntries(['PageHeader', 'Surface', 'SectionHeader', 'EmptyState'].map(n => [n, ({ children, title, description, text, actions }) => React.createElement('div', {}, title || text, description, actions, children)]));
     if (name === 'components/AccessGroupManager') return { AccessGroupManager: () => React.createElement('group-workspace') };
