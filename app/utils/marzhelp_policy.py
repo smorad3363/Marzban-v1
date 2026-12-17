@@ -1586,7 +1586,11 @@ def validate_transfer(db: Session, dbuser: User, new_admin_id: int) -> None:
 def capture_delete(db: Session, dbuser: User) -> int:
     if dbuser.admin_id is None:
         return 0
+    # Serialize deletion with usage collection/reset and read authoritative
+    # reset logs, not a possibly cached relationship collection.
+    db.refresh(dbuser, with_for_update=True)
     from app.utils.user_deletion_finance import capture_financial_delete
+    from app.utils.money_billing import usage_total
     capture_financial_delete(db, dbuser)
     settings = _settings(db, dbuser.admin_id, lock=True)
     if settings is not None and settings.prevent_user_deletion:
@@ -1609,7 +1613,7 @@ def capture_delete(db: Session, dbuser: User) -> int:
             ),
         )
 
-    used = max(int(dbuser.lifetime_used_traffic or 0), 0)
+    used = max(usage_total(db, dbuser), 0)
     refund = 0
     ledger = MarzhelpDeletedUser(
         user_id=dbuser.id,
