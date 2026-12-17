@@ -25,8 +25,6 @@ import {
 } from "@chakra-ui/react";
 import {
   ArrowPathIcon,
-  EyeIcon,
-  EyeSlashIcon,
   MagnifyingGlassIcon,
   PlusIcon,
   TrashIcon,
@@ -430,7 +428,6 @@ const NodeEditor: FC<{
   const toast = useToast();
   const queryClient = useQueryClient();
   const { addNode, updateNode, reconnectNode, setDeletingNode } = useNodes();
-  const [showCertificate, setShowCertificate] = useState(false);
   const form = useForm<NodeType>({
     resolver: zodResolver(NodeSchema),
     defaultValues: isNew
@@ -438,13 +435,15 @@ const NodeEditor: FC<{
       : node || getNodeDefaultValues(),
   });
 
+  const isDirty = form.formState.isDirty;
   useEffect(() => {
+    if (isDirty) return;
     form.reset(
       isNew
         ? { ...getNodeDefaultValues(), add_as_new_host: false }
         : node || getNodeDefaultValues()
     );
-  }, [form, isNew, node]);
+  }, [form, isNew, node, isDirty]);
 
   const nodeSettings = useQuery<{ min_node_version: string; certificate: string }>({
     queryKey: "node-settings",
@@ -506,29 +505,27 @@ const NodeEditor: FC<{
   const cdnProvider = form.watch("cdn_provider");
   const nodeStatus: Status = node?.status || bandwidthStateToStatus(bandwidth?.state);
 
-  const selectCertificate = (target: HTMLElement) => {
-    const selection = window.getSelection();
-    if (!selection) return;
-    const range = document.createRange();
-    range.selectNodeContents(target);
-    selection.removeAllRanges();
-    selection.addRange(range);
+  const copyCertificate = async () => {
+    const certificate = nodeSettings.data?.certificate;
+    if (!certificate) return;
+    try {
+      await navigator.clipboard.writeText(certificate);
+      toast({ status: "success", title: "گواهی کپی شد" });
+    } catch {
+      toast({ status: "error", title: "کپی گواهی امکان‌پذیر نیست", description: "از گزینه دانلود گواهی استفاده کنید." });
+    }
   };
 
   return (
     <Box
-      borderWidth="1px"
+      borderTopWidth="1px"
       borderColor="var(--panel-border)"
-      borderRadius="14px"
       bg="var(--panel-surface)"
-      overflow="hidden"
-      position={{ xl: "sticky" }}
-      top={{ xl: 0 }}
+      minW={0}
     >
       <Box p={4} borderBottomWidth="1px" borderColor="var(--panel-border)">
         <HStack justify="space-between" align="start" gap={3}>
           <Box minW={0}>
-            <Text fontSize="xs" color="var(--panel-accent)" fontWeight="700">جزئیات نود</Text>
             <HStack mt={1} spacing={2}>
               <Text fontSize="lg" fontWeight="700" noOfLines={1} dir="ltr">{isNew ? "نود جدید" : node?.name || "—"}</Text>
               {!isNew && <NodeModalStatusBadge status={nodeStatus} compact />}
@@ -545,7 +542,7 @@ const NodeEditor: FC<{
         </HStack>
       </Box>
 
-      <Box p={4} maxH={{ base: "none", xl: "calc(100vh - 245px)" }} overflowY={{ xl: "auto" }}>
+      <Box p={{ base: 3, md: 4 }}>
         {!isNew && nodeStatus === "error" && (
           <Alert status="error" mb={4} borderRadius="10px" alignItems="start">
             <AlertIcon mt={0.5} />
@@ -556,45 +553,14 @@ const NodeEditor: FC<{
           </Alert>
         )}
 
-        {nodeSettings.data?.certificate && (
-          <Alert status="info" mb={4} borderRadius="10px" alignItems="start">
-            <AlertDescription w="full" overflow="hidden">
-              <Text fontSize="sm" fontWeight="700">این گواهی را روی نود نصب کنید تا اتصال امن با سرور کنترل برقرار شود.</Text>
-              <HStack mt={2} justify="flex-end">
-                <Tooltip label={showCertificate ? "پنهان کردن گواهی" : "نمایش گواهی"}>
-                  <IconButton
-                    aria-label={showCertificate ? "پنهان کردن گواهی" : "نمایش گواهی"}
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => setShowCertificate((value) => !value)}
-                    icon={showCertificate ? <EyeSlashIcon width={16} /> : <EyeIcon width={16} />}
-                  />
-                </Tooltip>
-                {certificateUrl && (
-                  <Button as="a" href={certificateUrl} download="ssl_client_cert.pem" size="xs" colorScheme="primary">دانلود گواهی</Button>
-                )}
-              </HStack>
-              <Collapse in={showCertificate} animateOpacity>
-                <Text
-                  mt={2}
-                  p={2}
-                  borderRadius="8px"
-                  bg="var(--panel-nested)"
-                  fontFamily="mono"
-                  fontSize="xs"
-                  whiteSpace="pre"
-                  overflow="auto"
-                  dir="ltr"
-                  textAlign="left"
-                  cursor="text"
-                  onClick={(event) => selectCertificate(event.currentTarget)}
-                >
-                  {nodeSettings.data.certificate}
-                </Text>
-              </Collapse>
-            </AlertDescription>
-          </Alert>
-        )}
+        <HStack mb={4} flexWrap="wrap" spacing={2} justify="space-between">
+          <Text fontSize="13px" color="var(--panel-text-muted)">گواهی اتصال Master</Text>
+          <HStack flexWrap="wrap">
+            <Button size="sm" variant="outline" isDisabled={!nodeSettings.data?.certificate} onClick={copyCertificate}>کپی گواهی</Button>
+            {certificateUrl && <Button as="a" href={certificateUrl} download="ssl_client_cert.pem" size="sm" variant="outline">دانلود گواهی</Button>}
+            {nodeSettings.isError && <Button size="sm" variant="ghost" onClick={() => nodeSettings.refetch()}>دریافت مجدد</Button>}
+          </HStack>
+        </HStack>
 
         <form onSubmit={form.handleSubmit((value) => saveNode.mutate(value))}>
           <VStack align="stretch" spacing={3}>
@@ -980,10 +946,7 @@ export const NodesManagementWorkspace: FC = () => {
   }, [bandwidth.data?.nodes, nodes, operations.data?.nodes]);
 
   useEffect(() => {
-    if (selectedKey === "new") return;
-    if (selectedKey && rows.some((row) => row.key === selectedKey)) return;
-    const firstEditable = rows.find((row) => row.editable);
-    setSelectedKey(firstEditable?.key || rows[0]?.key || null);
+    if (selectedKey && selectedKey !== "new" && !rows.some((row) => row.key === selectedKey)) setSelectedKey(null);
   }, [rows, selectedKey]);
 
   const counts = useMemo(() => {
@@ -1034,7 +997,6 @@ export const NodesManagementWorkspace: FC = () => {
   const totalPages = Math.max(1, Math.ceil(sortedRows.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const visibleRows = sortedRows.slice((safePage - 1) * pageSize, safePage * pageSize);
-  const selected = selectedKey === "new" ? null : rows.find((row) => row.key === selectedKey) || null;
 
   const filterButtons: Array<{ key: StatusFilter; label: string; scheme: string; count: number }> = [
     { key: "all", label: "همه", scheme: "primary", count: counts.all },
@@ -1055,15 +1017,10 @@ export const NodesManagementWorkspace: FC = () => {
       >
         <HStack justify="space-between" align="start" gap={3} flexWrap="wrap">
           <Box>
-            <Text color="var(--panel-accent)" fontSize="xs" fontWeight="700">زیرساخت</Text>
-            <Text mt={1} fontSize={{ base: "xl", md: "2xl" }} fontWeight="700">مدیریت گره‌ها</Text>
-            <Text mt={1} fontSize="sm" color="var(--panel-text-muted)">
-              وضعیت عملیاتی، ترافیک زنده، میانگین‌های پایدار، تاریخچه رخداد و تنظیمات هر نود را از یک نما مدیریت کنید.
-            </Text>
+            <Text fontSize="md" fontWeight="500">وضعیت اتصال و ترافیک</Text>
           </Box>
           <Button
-            colorScheme="yellow"
-            color="gray.900"
+            colorScheme="primary"
             leftIcon={<PlusIcon width={18} />}
             onClick={() => setSelectedKey("new")}
           >
@@ -1081,12 +1038,7 @@ export const NodesManagementWorkspace: FC = () => {
         </Grid>
       </Box>
 
-      <Grid
-        dir="ltr"
-        templateColumns={{ base: "1fr", xl: "minmax(0, 1.8fr) minmax(370px, .8fr)" }}
-        gap={4}
-        alignItems="start"
-      >
+      <Stack dir="rtl" spacing={4}>
         <Box dir="rtl" minW={0}>
           <Box
             borderWidth="1px"
@@ -1099,7 +1051,6 @@ export const NodesManagementWorkspace: FC = () => {
               <HStack justify="space-between" align="start" gap={3} flexWrap="wrap">
                 <Box>
                   <Text fontSize="lg" fontWeight="700">لیست گره‌ها</Text>
-                  <Text mt={1} fontSize="xs" color="var(--panel-text-muted)">برای ویرایش، روی ردیف نود کلیک کنید.</Text>
                 </Box>
                 <HStack flexWrap="wrap" justify="flex-end">
                   {filterButtons.map((item) => (
@@ -1115,8 +1066,8 @@ export const NodesManagementWorkspace: FC = () => {
                   ))}
                 </HStack>
               </HStack>
-              <HStack mt={3} gap={2}>
-                <Box position="relative" flex="1" minW="190px">
+              <HStack mt={3} gap={2} flexWrap="wrap">
+                <Box position="relative" flex="1" minW={{ base: "100%", sm: "190px" }}>
                   <Box position="absolute" insetInlineStart="10px" top="50%" transform="translateY(-50%)" color="var(--panel-text-muted)" zIndex={1}>
                     <MagnifyingGlassIcon width={17} />
                   </Box>
@@ -1156,10 +1107,12 @@ export const NodesManagementWorkspace: FC = () => {
               </HStack>
             </Box>
 
-            <Box overflowX="auto">
-              <Box minW="790px">
+            {selectedKey === "new" && <Box borderBottomWidth="1px" borderColor="var(--panel-border)"><HStack px={3} pt={3} justify="end"><Button size="sm" variant="ghost" onClick={() => setSelectedKey(null)}>انصراف</Button></HStack><NodeEditor key="new" node={null} isNew bandwidth={undefined} onSaved={() => setSelectedKey(null)} /></Box>}
+            <Box minW={0}>
+              <Box minW={0}>
                 <Grid
-                  templateColumns="minmax(170px, 1.35fr) minmax(105px, .8fr) minmax(105px, .8fr) minmax(120px, .9fr) minmax(135px, 1fr) minmax(90px, .65fr)"
+                  display={{ base: "none", xl: "grid" }}
+                  templateColumns="minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)) minmax(0, 1fr) 100px"
                   gap={2}
                   px={3}
                   py={2}
@@ -1189,23 +1142,17 @@ export const NodesManagementWorkspace: FC = () => {
                     const selectedRow = selectedKey === row.key;
                     const color = row.status === "connected" ? "var(--panel-success)" : row.status === "connecting" ? "var(--panel-warning)" : row.status === "disabled" ? "gray.400" : "var(--panel-danger)";
                     return (
+                      <Box as="article" key={row.key} minW={0} borderBottomWidth="1px" borderColor="var(--panel-border)" bg={selectedRow ? "var(--panel-nested)" : "transparent"}>
                       <Grid
-                        key={row.key}
-                        templateColumns="minmax(170px, 1.35fr) minmax(105px, .8fr) minmax(105px, .8fr) minmax(120px, .9fr) minmax(135px, 1fr) minmax(90px, .65fr)"
+                        templateColumns={{ base: "repeat(2, minmax(0, 1fr))", xl: "minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)) minmax(0, 1fr) 100px" }}
                         gap={2}
                         px={3}
                         py={2.5}
                         alignItems="center"
-                        borderBottomWidth="1px"
-                        borderColor="var(--panel-border)"
-                        bg={selectedRow ? "rgba(59,130,246,.12)" : "transparent"}
-                        boxShadow={selectedRow ? "inset 3px 0 0 var(--panel-accent)" : "none"}
-                        cursor={row.editable ? "pointer" : "default"}
-                        _hover={row.editable ? { bg: selectedRow ? "rgba(59,130,246,.14)" : "whiteAlpha.50" } : undefined}
-                        onClick={() => row.editable && setSelectedKey(row.key)}
+                        minW={0}
                       >
-                        <Box minW={0}>
-                          <HStack spacing={2} minW={0}>
+                        <Box minW={0} gridColumn={{ base: "1 / -1", xl: "auto" }}>
+                          <HStack spacing={2} minW={0} flexWrap="wrap">
                             <Text fontWeight="700" noOfLines={1} dir="ltr">{row.name}</Text>
                             <NodeModalStatusBadge status={row.status} compact />
                             {row.operation && (
@@ -1218,27 +1165,36 @@ export const NodesManagementWorkspace: FC = () => {
                             {row.node?.address || (row.key === "master" ? "Local core" : "—")}
                           </Text>
                         </Box>
-                        <Text fontSize="sm" fontWeight="700" dir="ltr" textAlign="start">{formatRate(row.bandwidth?.downlink_bps)}</Text>
-                        <Text fontSize="sm" fontWeight="700" dir="ltr" textAlign="start">{formatRate(row.bandwidth?.uplink_bps)}</Text>
-                        <Box>
-                          <Text fontSize="xs" fontWeight="700">{sampleAgeLabel(row.bandwidth?.sample_age_seconds)}</Text>
+                        <Box minW={0}><Text display={{ base: "block", xl: "none" }} fontSize="xs" color="var(--panel-text-muted)">دانلود</Text><Text fontSize="sm" fontWeight="500" dir="ltr" textAlign="end">{formatRate(row.bandwidth?.downlink_bps)}</Text></Box>
+                        <Box minW={0}><Text display={{ base: "block", xl: "none" }} fontSize="xs" color="var(--panel-text-muted)">آپلود</Text><Text fontSize="sm" fontWeight="500" dir="ltr" textAlign="end">{formatRate(row.bandwidth?.uplink_bps)}</Text></Box>
+                        <Box minW={0}>
+                          <Text display={{ base: "block", xl: "none" }} fontSize="xs" color="var(--panel-text-muted)">آخرین نمونه</Text>
+                          <Text fontSize="xs" fontWeight="500">{sampleAgeLabel(row.bandwidth?.sample_age_seconds)}</Text>
                           <Text mt={1} fontSize="xs" color="var(--panel-text-muted)" dir="ltr" textAlign="start">{sampledAtLabel(row.bandwidth?.sampled_at)}</Text>
                         </Box>
                         <Box color={color} minW={0}>
+                          <Text display={{ base: "block", xl: "none" }} fontSize="xs" color="var(--panel-text-muted)">روند زنده</Text>
                           <Sparkline values={history[row.key] || []} />
                         </Box>
                         <Button
                           size="xs"
                           variant="outline"
                           isDisabled={!row.editable}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            if (row.editable) setSelectedKey(row.key);
-                          }}
+                          aria-expanded={selectedRow}
+                          aria-controls={`node-editor-${row.key}`}
+                          gridColumn={{ base: "1 / -1", xl: "auto" }}
+                          onClick={() => row.editable && setSelectedKey(selectedRow ? null : row.key)}
                         >
-                          {row.editable ? "ویرایش" : "سیستمی"}
+                          {row.editable ? selectedRow ? "بستن" : "ویرایش" : "سیستمی"}
                         </Button>
                       </Grid>
+                      {selectedRow && row.editable && row.node && (
+                        <Stack id={`node-editor-${row.key}`} spacing={3} p={{ base: 2, md: 3 }}>
+                          <NodeEditor key={row.key} node={row.node} bandwidth={row.bandwidth} isNew={false} onSaved={() => setSelectedKey(null)} />
+                          <NodeOperationalDetail row={row} />
+                        </Stack>
+                      )}
+                      </Box>
                     );
                   })
                 )}
@@ -1267,36 +1223,7 @@ export const NodesManagementWorkspace: FC = () => {
           <WatchdogPanel />
         </Box>
 
-        <Box dir="rtl" minW={0}>
-          {selectedKey === "new" ? (
-            <NodeEditor node={null} isNew bandwidth={undefined} onSaved={() => setSelectedKey(null)} />
-          ) : selected?.editable && selected.node ? (
-            <Stack spacing={3}>
-              <NodeEditor node={selected.node} bandwidth={selected.bandwidth} isNew={false} onSaved={() => undefined} />
-              <NodeOperationalDetail row={selected} />
-            </Stack>
-          ) : selected ? (
-            <Box borderWidth="1px" borderColor="var(--panel-border)" borderRadius="14px" bg="var(--panel-surface)" p={4}>
-              <Text color="var(--panel-accent)" fontSize="xs" fontWeight="700">جزئیات گره سیستمی</Text>
-              <HStack mt={1} spacing={2}>
-                <Text fontSize="lg" fontWeight="700" dir="ltr">{selected.name}</Text>
-                <NodeModalStatusBadge status={selected.status} compact />
-              </HStack>
-              <Text mt={2} fontSize="sm" color="var(--panel-text-muted)">
-                Master هسته محلی پنل است و از این بخش قابل ویرایش نیست.
-              </Text>
-              <Grid mt={4} templateColumns="repeat(2, minmax(0, 1fr))" gap={2}>
-                <SummaryCard label="دانلود" value={formatRate(selected.bandwidth?.downlink_bps)} />
-                <SummaryCard label="آپلود" value={formatRate(selected.bandwidth?.uplink_bps)} />
-              </Grid>
-            </Box>
-          ) : (
-            <Box borderWidth="1px" borderColor="var(--panel-border)" borderRadius="14px" bg="var(--panel-surface)" p={6} textAlign="center">
-              <Text fontWeight="700">یک نود را از لیست انتخاب کنید.</Text>
-            </Box>
-          )}
-        </Box>
-      </Grid>
+      </Stack>
     </VStack>
   );
 };

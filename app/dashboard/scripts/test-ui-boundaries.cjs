@@ -36,6 +36,14 @@ if (process.argv.includes('--record')) {
   const presentationReplacements = {
     'src/pages/Plans.tsx': [{ old: 'onClick={() => document.getElementById("access-groups")?.scrollIntoView({ behavior: "smooth", block: "start" })}', replacement: 'onChange={changeTab}', remaining: 1 }],
     'src/components/AccessGroupManager.tsx': [{ old: 'onClick={() => setDraft(emptyDraft())}', replacement: 'onClose={closeEditor}', remaining: 1 }],
+    // Inline node editor: only obsolete selection and raw-certificate gestures are replaced.
+    'src/components/NodesManagementWorkspace.tsx': [
+      { old: 'onClick={() => row.editable && setSelectedKey(row.key)}', replacement: 'onClick={() => row.editable && setSelectedKey(selectedRow ? null : row.key)}', remaining: 1 },
+      { old: 'onClick={(event) => {\n        event.stopPropagation();\n        if (row.editable)\n            setSelectedKey(row.key);\n    }}', replacement: 'onClick={() => row.editable && setSelectedKey(selectedRow ? null : row.key)}', remaining: 1 },
+      { old: 'onClick={() => setShowCertificate((value) => !value)}', replacement: 'onClick={copyCertificate}', remaining: 1 },
+      { old: 'onClick={(event) => selectCertificate(event.currentTarget)}', replacement: 'onClick={copyCertificate}', remaining: 1 },
+      { old: 'onSaved={() => undefined}', replacement: 'onSaved={() => setSelectedKey(null)}', remaining: 1 },
+    ],
   };
   // Owner-approved alert presentation changes only the summary query's toast callback.
   // Compare its exact request, key, enabled guard and polling options after removing
