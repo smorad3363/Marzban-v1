@@ -1661,8 +1661,9 @@ def capture_delete(db: Session, dbuser: User, *, allocated_refund: int = 0) -> i
             "allocated_traffic": dbuser.data_limit,
             "actual_used_traffic": used,
             "refunded_traffic": refund,
+            "refundable_traffic": refund,
             "credit_retained": (
-                int(dbuser.data_limit or 0)
+                max(0, int(dbuser.data_limit or 0) - refund)
                 if settings is not None
                 and (
                     admin_billing.billing_mode(settings)
@@ -1678,3 +1679,24 @@ def capture_delete(db: Session, dbuser: User, *, allocated_refund: int = 0) -> i
         },
     )
     return refund
+
+
+def capture_late_deleted_usage(db: Session, user_id: int, delta: int):
+    """Called in the same transaction as the cumulative Xray cursor."""
+    from uuid import uuid4
+    if delta <= 0:
+        return None
+    row = db.query(MarzhelpDeletedUser).filter_by(user_id=user_id).with_for_update().populate_existing().one_or_none()
+    if row is None:
+        return None
+    row.used_traffic_total = int(row.used_traffic_total or 0) + delta
+    recover = min(delta, max(0, int(row.refunded_traffic or 0) - int(row.refund_recovered_traffic or 0)))
+    if recover:
+        settings = _settings(db, row.admin_id, lock=True)
+        if settings is not None and admin_billing.billing_mode(settings) == admin_billing.BillingMode.ALLOCATED_TRAFFIC:
+            settings.used_traffic = int(settings.used_traffic or 0) + recover
+            row.refund_recovered_traffic = int(row.refund_recovered_traffic or 0) + recover
+            _record(db, f"refund-recovery:{uuid4().hex}", "allocated_refund_recovery",
+                    row.admin_id, row.user_id, row.username, traffic_delta=recover,
+                    volume_delta=0, details={"late_usage": delta, "recovered": recover})
+    return row

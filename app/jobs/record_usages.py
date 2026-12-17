@@ -15,7 +15,8 @@ from app.db import GetDB
 from app.db.models import Admin, NodeUsage, NodeUserUsage, System, User
 from app.models.user import UserStatus
 from app.db.node_operations import record_traffic_bucket
-from app.utils import money_billing, usage_cursors
+from app.utils import money_billing, usage_cursors, marzhelp_policy
+from threading import RLock
 from app.utils.bandwidth import bandwidth_store
 from config import (
     DISABLE_RECORDING_NODE_USAGE,
@@ -207,7 +208,25 @@ def get_user_counter_snapshot(api: XRayAPI):
         return None
 
 
+_user_collection_lock = RLock()
+
+
 def record_user_usages():
+    with _user_collection_lock:
+        _record_user_usages()
+
+
+def flush_usage_and_restart_cores():
+    """Best-effort final sample before terminating already established streams."""
+    with _user_collection_lock:
+        try:
+            _record_user_usages(restart_suspended=False)
+        except Exception:
+            logger.exception("Final usage collection failed before core reload")
+        xray.operations.restart_all_cores()
+
+
+def _record_user_usages(restart_suspended=True):
     api_instances = {None: xray.api} if XRAY_LOCAL_CORE_ENABLED else {}
     usage_coefficient = {None: 1}
 
@@ -244,10 +263,17 @@ def record_user_usages():
                     admin_usage = defaultdict(int)
                     weighted_usage = defaultdict(int)
                     for item in users_usage:
-                        admin_id = admin_by_user.get(int(item["uid"]))
+                        uid = int(item["uid"])
+                        admin_id = admin_by_user.get(uid)
+                        multiplier = coefficients.get(uid, 10000)
+                        if uid not in admin_by_user:
+                            archived = marzhelp_policy.capture_late_deleted_usage(db, uid, int(item["value"]))
+                            if archived is not None:
+                                admin_id = archived.admin_id
+                                multiplier = archived.duration_multiplier_basis_points or 10000
                         if admin_id is not None:
                             admin_usage[admin_id] += item["value"]
-                            weighted_usage[admin_id] += int(item["value"]) * int(coefficients[int(item["uid"])])
+                            weighted_usage[admin_id] += int(item["value"]) * int(multiplier)
 
                     user_stmt = update(User).where(
                         User.id == bindparam("uid")
@@ -289,7 +315,7 @@ def record_user_usages():
                     continue
                 raise
 
-    if suspended_admin_ids:
+    if suspended_admin_ids and restart_suspended:
         xray.operations.restart_all_cores()
 
 

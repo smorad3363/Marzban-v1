@@ -215,7 +215,7 @@ def request_allocated_traffic_refund(
         db.rollback()
         _raise_domain(exc)
     if created and row.status == "APPROVED":
-        bg.add_task(xray.operations.restart_all_cores)
+        bg.add_task(__import__('app.jobs.record_usages', fromlist=['flush_usage_and_restart_cores']).flush_usage_and_restart_cores)
     AuditLogService.log(
         db,
         actor,
@@ -273,7 +273,7 @@ def _refund_decision_endpoint(
         db.rollback()
         _raise_domain(exc)
     if created and decision == "APPROVED":
-        bg.add_task(xray.operations.restart_all_cores)
+        bg.add_task(__import__('app.jobs.record_usages', fromlist=['flush_usage_and_restart_cores']).flush_usage_and_restart_cores)
     AuditLogService.log(
         db,
         actor,
@@ -2170,7 +2170,7 @@ def decide_user_deletion(request_id: int, values: DeletionDecision, request: Req
         _raise_domain(exc)
     if deleted is not None:
         bg.add_task(xray.operations.remove_user, dbuser=deleted)
-        bg.add_task(xray.operations.restart_all_cores)
+        bg.add_task(__import__('app.jobs.record_usages', fromlist=['flush_usage_and_restart_cores']).flush_usage_and_restart_cores)
     return row
 
 

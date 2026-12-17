@@ -34,7 +34,8 @@ def purchase(db,user):
     if row is None: return 0,[],usage_total(db,user),int(user.data_limit or 0)
     rows=db.query(AdminMoneyTransaction).filter(AdminMoneyTransaction.operation_key==row.operation_key).order_by(AdminMoneyTransaction.admin_id).all()
     details=row.details or {}
-    used=max(0,usage_total(db,user)-int(details.get('usage_baseline',0)))
+    baseline = int(details.get('usage_baseline',0)) if row.operation_type != 'form_create' else 0
+    used=max(0,usage_total(db,user)-baseline)
     quota=int(details.get('quota_bytes',user.data_limit or 0))
     return -int(row.delta_toman),[{'admin_id':r.admin_id,'delta':int(r.delta_toman),'source_id':r.id} for r in rows],used,quota
 
@@ -135,6 +136,11 @@ def capture_financial_delete(db,user,*,suppress_refund=False):
     policy=db.query(MarzhelpAdminSettings).filter(MarzhelpAdminSettings.admin_id==user.admin_id).with_for_update().one_or_none()
     if policy is not None:
         policy.financial_runtime_revision=int(policy.financial_runtime_revision or 0)+1
+    if not suppress_refund and db.query(AllocatedTrafficRefundRequest.id).filter(
+        AllocatedTrafficRefundRequest.target_user_id==user.id,
+        AllocatedTrafficRefundRequest.status=="PENDING"
+    ).with_for_update().first():
+        raise admin_hierarchy.HierarchyError("refund_review_required","Resolve the pending volume refund first")
     amount,_,used,quota=purchase(db,user)
     if amount==0: return
     row=db.query(UserDeletionRequest).filter(UserDeletionRequest.user_id==user.id).order_by(UserDeletionRequest.id.desc()).with_for_update().first()

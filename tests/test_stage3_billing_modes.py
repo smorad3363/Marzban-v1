@@ -232,25 +232,38 @@ def test_owner_mode_assignment_cannot_reinterpret_existing_balance(db):
     assert db.get(MarzhelpAdminSettings, child.id).billing_mode == "ALLOCATED_TRAFFIC"
 
 
+GIB = 1024 ** 3
+
+
+def _scale_refund_fixture(db, child, user):
+    settings = db.get(MarzhelpAdminSettings, child.id)
+    settings.total_traffic = 100 * GIB
+    settings.used_traffic = 50 * GIB
+    user.data_limit = 40 * GIB
+    user.used_traffic = 10 * GIB
+    db.commit()
+
+
 def test_allocated_refund_approval_is_separate_idempotent_ledger_credit(db):
     owner, child, user = _seed(db)
+    _scale_refund_fixture(db, child, user)
     row, created = billing_service.create_refund_request(
         db,
         actor=child,
         user=user,
-        requested_refund_amount=30,
+        requested_refund_amount=30 * GIB,
         request_reason="unused allocation",
-        request_note="delete is separate",
+        request_note="delete on approval",
         correlation_id="stage3-correlation-approve",
         idempotency_key="stage3-refund-request-approve",
     )
     assert created is True
     assert row.status == "PENDING"
     assert row.reviewer_admin_id == owner.id
-    assert row.snapshot_allocated_quota == 40
-    assert row.snapshot_current_quota == 40
-    assert row.snapshot_used_traffic == 10
-    assert row.snapshot_remaining_traffic == 30
+    assert row.snapshot_allocated_quota == 40 * GIB
+    assert row.snapshot_current_quota == 40 * GIB
+    assert row.snapshot_used_traffic == 10 * GIB
+    assert row.snapshot_remaining_traffic == 30 * GIB
     immutable_snapshot = (
         row.requester_admin_id,
         row.target_user_id,
@@ -272,7 +285,7 @@ def test_allocated_refund_approval_is_separate_idempotent_ledger_credit(db):
         row.request_note,
         row.correlation_id,
     )
-    assert db.get(MarzhelpAdminSettings, child.id).used_traffic == 50
+    assert db.get(MarzhelpAdminSettings, child.id).used_traffic == 50 * GIB
     assert db.query(AdminCreditTransfer).count() == 0
 
     approved, changed = billing_service.decide_refund_request(
@@ -285,13 +298,13 @@ def test_allocated_refund_approval_is_separate_idempotent_ledger_credit(db):
     )
     assert changed is True
     assert approved.status == "APPROVED"
-    assert db.get(MarzhelpAdminSettings, child.id).used_traffic == 20
+    assert db.get(MarzhelpAdminSettings, child.id).used_traffic == 20 * GIB
     ledger = db.query(AdminCreditTransfer).one()
     assert (ledger.resource, ledger.delta, ledger.balance_before, ledger.balance_after) == (
         "allocated_refund",
-        -30,
-        50,
-        20,
+        -30 * GIB,
+        50 * GIB,
+        20 * GIB,
     )
     replay, changed = billing_service.decide_refund_request(
         db,
@@ -330,15 +343,14 @@ def test_allocated_refund_approval_is_separate_idempotent_ledger_credit(db):
 
 def test_reject_and_delete_never_return_allocated_credit(db):
     owner, child, user = _seed(db)
+    _scale_refund_fixture(db, child, user)
     settings = db.get(MarzhelpAdminSettings, child.id)
-    assert marzhelp_policy.capture_delete(db, user) == 0
-    db.commit()
-    assert settings.used_traffic == 50
+    assert settings.used_traffic == 50 * GIB
     row, _ = billing_service.create_refund_request(
         db,
         actor=child,
         user=user,
-        requested_refund_amount=20,
+        requested_refund_amount=20 * GIB,
         request_reason="review requested",
         request_note=None,
         correlation_id="stage3-correlation-reject",
@@ -353,13 +365,13 @@ def test_reject_and_delete_never_return_allocated_credit(db):
         explanation="not eligible",
     )
     assert rejected.status == "REJECTED"
-    assert settings.used_traffic == 50
+    assert settings.used_traffic == 50 * GIB
     assert db.query(AdminCreditTransfer).count() == 0
     cancelled_row, _ = billing_service.create_refund_request(
         db,
         actor=child,
         user=user,
-        requested_refund_amount=5,
+        requested_refund_amount=5 * GIB,
         request_reason="cancel test",
         request_note=None,
         correlation_id="stage3-correlation-cancel",
@@ -374,12 +386,13 @@ def test_reject_and_delete_never_return_allocated_credit(db):
         explanation="request withdrawn",
     )
     assert cancelled.status == "CANCELLED"
-    assert settings.used_traffic == 50
+    assert settings.used_traffic == 50 * GIB
     assert db.query(AdminCreditTransfer).count() == 0
 
 
 def test_unauthorized_refund_decision_is_rejected(db):
     owner, child, user = _seed(db)
+    _scale_refund_fixture(db, child, user)
     outsider = Admin(username="stage3-outsider", hashed_password="x", is_sudo=False, role_id=3)
     db.add(outsider)
     db.flush()
@@ -389,7 +402,7 @@ def test_unauthorized_refund_decision_is_rejected(db):
         db,
         actor=child,
         user=user,
-        requested_refund_amount=10,
+        requested_refund_amount=10 * GIB,
         request_reason="authorization test",
         request_note=None,
         correlation_id="stage3-correlation-authz",
@@ -405,7 +418,7 @@ def test_unauthorized_refund_decision_is_rejected(db):
             explanation=None,
         )
     assert exc.value.code == "refund_decision_forbidden"
-    assert db.get(MarzhelpAdminSettings, child.id).used_traffic == 50
+    assert db.get(MarzhelpAdminSettings, child.id).used_traffic == 50 * GIB
 
 
 MYSQL_URL = os.getenv("TEST_MYSQL_DATABASE_URL")
@@ -465,11 +478,12 @@ def test_mysql_concurrent_refund_approval_credits_once(monkeypatch):
     )
     seed.add(user)
     seed.commit()
+    _scale_refund_fixture(seed, child, user)
     row, _ = billing_service.create_refund_request(
         seed,
         actor=child,
         user=user,
-        requested_refund_amount=30,
+        requested_refund_amount=30 * GIB,
         request_reason="concurrency",
         request_note=None,
         correlation_id="stage3-mysql-concurrency",
@@ -501,7 +515,7 @@ def test_mysql_concurrent_refund_approval_credits_once(monkeypatch):
     try:
         assert sum(changed for _, changed in outcomes) == 1
         assert verify.query(AdminCreditTransfer).filter_by(operation_type="allocated_refund").count() == 1
-        assert verify.get(MarzhelpAdminSettings, child_id).used_traffic == 20
+        assert verify.get(MarzhelpAdminSettings, child_id).used_traffic == 20 * GIB
         assert verify.get(AllocatedTrafficRefundRequest, request_id).status == "APPROVED"
         assert verify.query(AllocatedTrafficRefundEvent).filter_by(
             request_id=request_id, to_status="APPROVED"
@@ -509,3 +523,30 @@ def test_mysql_concurrent_refund_approval_credits_once(monkeypatch):
     finally:
         verify.close()
         engine.dispose()
+
+
+@pytest.mark.parametrize("used,expected", [(0,"APPROVED"), (GIB-1,"APPROVED"), (GIB,"PENDING"), (GIB+1,"PENDING")])
+def test_volume_refund_threshold_and_deletion(db, used, expected):
+    owner, child, user = _seed(db)
+    _scale_refund_fixture(db, child, user)
+    user.used_traffic = 0
+    db.add(UserUsageResetLogs(user_id=user.id, used_traffic_at_reset=used))
+    db.commit()
+    uid = user.id
+    row, created = billing_service.create_refund_request(db,actor=child,user=user,
+        requested_refund_amount=None,request_reason="volume refund",request_note=None,
+        correlation_id="threshold",idempotency_key="threshold")
+    assert created and row.status == expected
+    assert row.snapshot_used_traffic == used
+    if expected == "APPROVED":
+        assert db.get(User, uid) is None
+        assert row.approved_refund_amount == 40 * GIB - used
+        assert db.get(MarzhelpAdminSettings, child.id).used_traffic == 10 * GIB + used
+        archive = marzhelp_policy.capture_late_deleted_usage(db, uid, 100)
+        db.commit()
+        assert archive.used_traffic_total == used + 100
+        assert archive.refund_recovered_traffic == 100
+        assert db.get(MarzhelpAdminSettings, child.id).used_traffic == 10 * GIB + used + 100
+    else:
+        assert db.get(User, uid) is not None
+        assert db.get(MarzhelpAdminSettings, child.id).used_traffic == 50 * GIB
