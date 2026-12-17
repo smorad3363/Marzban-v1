@@ -368,7 +368,7 @@ export const FiltersCompact: FC = () => {
     onFilterChange({ status: value, offset: 0 });
 
   return (
-    <Stack dir={i18n.dir()} spacing={2.5} px={{ base: 3, md: 3 }} pt={3} pb={3} minW={0}>
+    <Stack dir={i18n.dir()} spacing={2} px={2} pt={2} pb={2} minW={0}>
       <Flex align="center" gap={2} wrap="wrap" w="full" minW={0}>
         <InputGroup
           flex="1 1 300px"
@@ -395,9 +395,9 @@ export const FiltersCompact: FC = () => {
           spacing={1.5}
           w={{ base: "full", md: "auto" }}
           minW={0}
-          overflowX={{ base: "auto", md: "visible" }}
-          flexWrap="nowrap"
-          flexShrink={0}
+          overflowX="visible"
+          flexWrap="wrap"
+          flexShrink={1}
           pb={{ base: 1, md: 0 }}
           sx={{ scrollbarWidth: "thin" }}
         >
