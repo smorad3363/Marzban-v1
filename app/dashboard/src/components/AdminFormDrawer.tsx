@@ -57,7 +57,7 @@ const emptyPolicy = (): AdminPolicy => ({
   ],
   view_full_client_ip: true, max_user_duration_days: null,
   calculate_volume: "used_traffic", prevent_user_creation: false,
-  prevent_user_deletion: false, prevent_user_reset: false,
+  prevent_user_deletion: false, prevent_user_reset: true,
   prevent_revoke_subscription: false, prevent_unlimited_traffic: false,
 });
 
