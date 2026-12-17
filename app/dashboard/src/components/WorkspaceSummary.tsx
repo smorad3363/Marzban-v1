@@ -26,7 +26,7 @@ export function WorkspaceSummary() {
   const data = query.data;
   const items = [
     { label: "کل کاربران", value: fa(data?.total_users), active: !filters.status && !filters.attention, onClick: () => onFilterChange({ status: undefined, attention: undefined, offset: 0 }) },
-    { label: "آنلاین الآن", value: fa(data?.online_users), hint: `فعالیت در ${fa(data?.online_window_seconds)} ثانیهٔ اخیر` },
+    { label: "فعالیت اخیر", value: fa(data?.online_users), hint: `فعالیت در ${fa(data?.online_window_seconds)} ثانیهٔ اخیر` },
     { label: "فعال", value: fa(data?.active_users), active: filters.status === "active", onClick: () => onFilterChange({ status: "active", attention: undefined, offset: 0 }) },
     { label: "نیازمند توجه", value: fa(data?.attention_count), active: filters.attention, onClick: () => onFilterChange({ attention: filters.attention ? undefined : true, status: undefined, offset: 0 }) },
     { label: isOwner ? "مصرف امروز" : "مانده اعتبار", value: isOwner ? data ? String(formatBytes(data.today_traffic)) : "—" : account.data ? `${fa(account.data.money_balance_toman)} تومان` : "—" },
@@ -54,7 +54,7 @@ export function WorkspaceStatus() {
       {query.isLoading && <Text role="status">در حال دریافت…</Text>}
       {query.isError && <Alert status="error"><AlertIcon /><Button size="sm" onClick={() => query.refetch()}>دریافت دوباره</Button></Alert>}
       {query.data && <Stack spacing={3} fontSize="sm">
-        <HStack justify="space-between"><Text>کاربران آنلاین</Text><Text fontWeight="700">{fa(query.data.online_users)}</Text></HStack>
+        <HStack justify="space-between"><Text>کاربران با فعالیت اخیر</Text><Text fontWeight="700">{fa(query.data.online_users)}</Text></HStack>
         {nodes && <><Text fontWeight="600">نودها</Text><SimpleGrid columns={2} gap={2}><Text>سالم: {fa(nodes.healthy)}</Text><Text>در اتصال: {fa(nodes.reconnecting)}</Text><Text color={nodes.error ? "var(--panel-danger)" : undefined}>خطا: {fa(nodes.error)}</Text><Text>غیرفعال: {fa(nodes.disabled)}</Text></SimpleGrid></>}
         {admins && <HStack justify="space-between"><Text>ادمین‌ها</Text><Text>{fa(admins.active)} فعال · {fa(admins.suspended)} فریز</Text></HStack>}
         <Button size="sm" variant="outline" onClick={() => { setOpen(false); navigate("/users/"); }}>بازکردن کاربران</Button>

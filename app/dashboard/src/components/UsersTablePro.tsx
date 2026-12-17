@@ -166,7 +166,7 @@ const Action: FC<{ label: string; shortLabel: string; icon: React.ReactElement; 
   } as const;
   const palette = palettes[tone];
   return <Tooltip label={label} hasArrow placement="top" openDelay={250}>
-    <Button aria-label={label} className="user-card-action" data-named={named || undefined} size="sm" minW={0} w="full" h="36px" px={1} gap={1} borderRadius="8px" color={palette.color} bg={palette.bg} borderWidth="1px" borderColor={palette.border} isDisabled={disabled} onClick={onClick} _hover={{ borderColor: "var(--panel-border-strong)", bg: palette.bg }}>
+    <Button aria-label={label} className="user-card-action" data-tone={tone} data-named={named || undefined} size="sm" minW={0} w="full" h="36px" px={1} gap={1} borderRadius="8px" color={palette.color} bg={palette.bg} borderWidth="1px" borderColor={palette.border} isDisabled={disabled} onClick={onClick} _hover={{ borderColor: "var(--panel-border-strong)", bg: palette.bg }}>
       <Box as="span" display="inline-flex" aria-hidden="true">{icon}</Box><Text as="span" className="user-card-action-label" fontSize="xs">{shortLabel}</Text>
     </Button>
   </Tooltip>;

@@ -1,4 +1,4 @@
-import { PageHeader } from "design-system/Console";
+import { PageHeader, SectionHeader } from "design-system/Console";
 import {
   Alert,
   AlertIcon,
@@ -95,6 +95,7 @@ const Section: FC<{
   children: ReactNode;
 }> = ({ id, title, description, children }) => (
   <Card
+    className="console-settings-section"
     id={id}
     tabIndex={-1}
     scrollMarginTop="24px"
@@ -105,13 +106,8 @@ const Section: FC<{
     boxShadow="var(--shadow-panel)"
     bg="var(--panel-surface)"
   >
-    <Stack spacing={1}>
-      <Heading size="md">{title}</Heading>
-      <Text color="var(--panel-text-muted)" _dark={{ color: "var(--panel-text-muted)" }} fontSize="sm" lineHeight="1.9">
-        {description}
-      </Text>
-    </Stack>
-    <Box mt={5}>{children}</Box>
+    <SectionHeader title={title} description={description} />
+    <Box mt={3}>{children}</Box>
   </Card>
 );
 
@@ -360,7 +356,7 @@ export const Settings: FC = () => {
             >
               {backup && (
                 <Stack spacing={5}>
-                  <Card p={4} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="12px" bg="var(--panel-nested)">
+                  <Card className="console-setting-group" p={4} bg="var(--panel-editor)">
                     <HStack justify="space-between" align="start" gap={4}>
                       <Box>
                         <Text fontWeight="700">پشتیبان‌گیری خودکار</Text>
@@ -412,7 +408,7 @@ export const Settings: FC = () => {
                   </SimpleGrid>
 
                   {backup.destination.includes("TELEGRAM") && (
-                    <Card p={4} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="12px" bg="var(--panel-nested)">
+                    <Card className="console-setting-group" p={4} bg="var(--panel-editor)">
                       <Text fontWeight="700" mb={3}>ارسال به تلگرام</Text>
                       <SimpleGrid columns={{ base: 1, md: 2 }} gap={3}>
                         <FormControl>
@@ -436,7 +432,7 @@ export const Settings: FC = () => {
                   )}
 
                   {backup.destination.includes("EMAIL") && (
-                    <Card p={4} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="12px" bg="var(--panel-nested)">
+                    <Card className="console-setting-group" p={4} bg="var(--panel-editor)">
                       <Text fontWeight="700" mb={3}>ارسال به ایمیل</Text>
                       <SimpleGrid columns={{ base: 1, md: 2 }} gap={3}>
                         <FormControl>

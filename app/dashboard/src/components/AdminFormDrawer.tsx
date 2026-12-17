@@ -1,3 +1,4 @@
+import { FormSection } from "design-system/Console";
 import {
   Alert, AlertIcon, Badge, Box, Button, Checkbox, Code,
   Flex, FormControl, FormHelperText, FormLabel, HStack, Input,
@@ -71,13 +72,7 @@ const emptyAdmin = (): ManagedAdminPayload => ({
   admin_creation_limit: 0,
 });
 
-const Section: FC<{ title: string; description?: string; children: ReactNode }> = ({ title, description, children }) => (
-  <Box p={{ base: 3, md: 4 }} bg="var(--panel-nested)" borderWidth="1px" borderColor="var(--panel-border)" borderRadius="12px">
-    <Text as="h3" fontWeight="700" fontSize="sm">{title}</Text>
-    {description && <Text color="var(--panel-text-muted)" fontSize="xs" mt={1}>{description}</Text>}
-    <Box mt={4}>{children}</Box>
-  </Box>
-);
+const Section = FormSection;
 
 type Props = { isOpen: boolean; admin: ManagedAdmin | null; onClose: () => void };
 
