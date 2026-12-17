@@ -133,7 +133,7 @@ const UsageCell: FC<{ user: User }> = ({ user }) => {
   const percent = unlimited ? 0 : Math.min(100, Math.max(0, (used / Math.max(user.data_limit || 1, 1)) * 100));
   const color = percent >= 95 ? "var(--panel-danger)" : percent >= 80 ? "var(--panel-warning)" : "var(--panel-success)";
   return (
-    <Stack spacing={1.25} minW={0} w="full">
+    <Stack spacing={1} minW={0} w="full">
       <HStack justify="space-between" spacing={2} minW={0}>
         <Text dir="ltr" textAlign="start" fontSize="xs" fontWeight="700" noOfLines={1} sx={{ unicodeBidi: "isolate" }}>
           {String(formatBytes(used))} / {user.data_limit ? String(formatBytes(user.data_limit)) : "∞"}
@@ -150,7 +150,7 @@ const UsageCell: FC<{ user: User }> = ({ user }) => {
 const StatusPill: FC<{ status: User["status"] }> = ({ status }) => {
   const meta = statusMeta[status];
   return (
-    <HStack w="fit-content" flexShrink={0} spacing={1.5} px={2.5} py={1} borderRadius="full" bg={meta.bg} borderWidth="1px" borderColor={meta.border}>
+    <HStack w="fit-content" flexShrink={0} spacing={1.5} px={2} py={0.5} borderRadius="md" bg={meta.bg} borderWidth="1px" borderColor={meta.border}>
       <Box boxSize="6px" borderRadius="full" bg={meta.dot} />
       <Text color={meta.color} fontSize="xs" fontWeight="700">{meta.label}</Text>
     </HStack>
@@ -409,7 +409,7 @@ export const UsersTablePro: FC = () => {
             <HStack justify="space-between" align="center" spacing={2} minW={0}>
               <HStack spacing={2} minW={0} flex="1">
                 {!readOnly && <Checkbox aria-label={`انتخاب ${user.username}`} colorScheme="primary" isChecked={selectedMap.has(user.username)} onChange={(event) => setSelected(user, event.target.checked)} />}
-                <Box aria-hidden="true" boxSize="30px" display="grid" placeItems="center" borderRadius="full" bg="var(--panel-accent-soft)" color="var(--panel-accent)" fontSize="xs" fontWeight="700" flexShrink={0}>{user.username.slice(0, 1).toUpperCase()}</Box>
+                <Box aria-hidden="true" boxSize="22px" display="grid" placeItems="center" borderRadius="full" bg="var(--panel-accent-soft)" color="var(--panel-accent)" fontSize="xs" fontWeight="700" flexShrink={0}>{user.username.slice(0, 1).toUpperCase()}</Box>
                 <Tooltip label={user.username} hasArrow openDelay={250}>
                   <Button id={`user-card-title-${user.id}`} flex="1" overflow="hidden" variant="link" color="var(--panel-text)" fontSize="sm" fontWeight="700" minW={0} maxW="full" h="auto" justifyContent="start" onClick={() => setDrawerUsername(user.username)}>
                     <Text as="bdi" dir="ltr" noOfLines={1} textAlign="start" sx={{ unicodeBidi: "isolate" }}>{user.username}</Text>
