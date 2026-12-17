@@ -157,7 +157,9 @@ if (process.argv.includes('--record')) {
     "tests/test_mysql_stage8_bulk_jobs.py": "4b33a2ce4c5f2fcdb0ff18fee8309e6f61a8b40fbd5a54fbc4442ed1732a2500"
 };
   const approvedFollowupSources = {
-  "docs/NEWMASTER_NEXT_CHECKPOINT.md": "5699b02bae40243b2bdb0baf7890c53b064b334a7436050e08ec6924902d0d81",
+  "scripts/install.sh": "390010d8a29bb3f7c28245e49f8a0c6fc90f97ecb8d99923f08b591c447256b8",
+  "scripts/marzban.sh": "3c40fccc1564489325d029b0ed4a8d82defb2f99cae0cab33863d13c8ef644df",
+  "docs/NEWMASTER_NEXT_CHECKPOINT.md": "c4821f434c42148c6b38645dbe11f273b83273d24000aeba459bf5a52a740bda",
   "tests/test_admin_alert_center.py": "b79b8ab235f76658786cad28796f63a825a62372446146c7b2c05f8d1ddd0791",
   "app/utils/admin_alerts.py": "309ad853c95b9062d245400f33d1d5c380967d8c4a697ef9632fbe5e82fc0e1e",
   "tests/test_installer_v1_contract.sh": "4c4162ddb35b15b3e153c39bc666819417d4d21c835db26161450766f620f3c2",
@@ -232,7 +234,7 @@ if (process.argv.includes('--record')) {
     "tests/test_capped_duration_policy.py": "9602dca6123db0d1ab34d516b730a214cf06ae3acc699422073ceeea52f5af52"
 };
   for (const file of protectedNames) {
-    if (approvedFeatureFile(file)) continue;
+    if (approvedFeatureFile(file) && !approvedFollowupSources[file]) continue;
     const digest = crypto.createHash('sha256').update(fs.readFileSync(path.join(repository, file))).digest('hex');
     assert.equal(digest, approvedFollowupSources[file] || approvedRoleCleanup[file] || approvedHierarchyAudit[file] || approvedNewMasterFix[file] || approvedCliPasswordFix[file] || protectedFiles[file], file + ': protected backend, API or policy source changed');
   }

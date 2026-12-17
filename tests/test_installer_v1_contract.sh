@@ -121,7 +121,7 @@ grep -Fq 'update_command --version "$1"' scripts/marzban.sh
 update_body="$(sed -n '/^update_command() {/,/^rollback_command() {/p' scripts/marzban.sh)"
 ! grep -Eq '^    down_marzban
  <<< "$update_body"
-grep -Fq 'up -d --no-deps marzban' <<< "$update_body"
+grep -Fq -- 'up -d --no-deps marzban' <<< "$update_body"
 grep -Fq 'sha256sum -c SHA256SUMS' <<< "$update_body"
 grep -Fq 'Already current and healthy:' <<< "$update_body"
 
@@ -131,6 +131,24 @@ DATA_DIR="$test_root/data"
 COMPOSE_FILE="$APP_DIR/docker-compose.yml"
 ENV_FILE="$APP_DIR/.env"
 export MARZBAN_INSTALL_LOCK="$test_root/installer.lock"
+# Exact current-version check must finish before image download or Compose writes.
+mkdir -p "$APP_DIR"
+printf '%040d\n' 1 > "$RELEASE_REVISION_FILE"
+release_commit_for_version() { printf '%040d\n' 1; }
+verify_version_integrity() { [ "$1" = "$expected_release" ]; }
+verify_marzban_health() { :; }
+ensure_marzban_image() { echo 'Unexpected image download for no-op' >&2; return 1; }
+runtime_app_version() { printf '%s\n' "$expected_runtime"; }
+( update_command --version "$expected_release" )
+runtime_app_version() { printf '999.0.0\n'; }
+if ( MARZBAN_UNIFIED_INSTALL=1 update_command --version "$expected_release" ); then
+    echo 'Automatic downgrade unexpectedly accepted' >&2; exit 1
+fi
+# Independent routing fixtures must start with neither directory present.
+APP_DIR="$test_root/fresh-app"
+DATA_DIR="$test_root/fresh-data"
+COMPOSE_FILE="$APP_DIR/docker-compose.yml"
+ENV_FILE="$APP_DIR/.env"
 install_command() { printf '%s\n' "INSTALL:$*" > "$CALL_FILE"; }
 update_command() { printf '%s\n' "UPDATE:$*:${MARZBAN_UNIFIED_INSTALL:-0}" > "$CALL_FILE"; }
 unified_install_command

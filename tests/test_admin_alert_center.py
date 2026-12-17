@@ -207,3 +207,31 @@ def test_manual_reason_debt_trial_and_followup(tree):
     s.account_status_id=1;s.suspended_reason_id=None;s.money_balance_toman=1000
     admin_alerts.collect(db);db.commit()
     assert not any(i['resource']=='restriction_followup' for i in admin_alerts.center(db,child)['items'])
+
+
+@pytest.mark.parametrize('status_id', [2,3])
+def test_restricted_identity_can_only_use_scoped_followup_and_seen(tree, monkeypatch, status_id):
+    from app.models.admin import Admin as APIAdmin
+    from starlette.requests import Request
+    from fastapi import HTTPException
+    db,owner,child,user,s=tree
+    s.account_status_id=status_id
+    s.suspended_reason_id=1
+    db.commit()
+    authenticated=APIAdmin(id=child.id,username=child.username,is_sudo=False)
+    monkeypatch.setattr(APIAdmin,'get_admin',classmethod(lambda cls,token,session:authenticated))
+    def auth(method,path):
+        return APIAdmin.get_current(Request({'type':'http','method':method,'path':path,'headers':[]}),db,'token')
+    assert auth('POST','/api/account/restriction-followup').username==child.username
+    assert auth('POST','/api/admin-management/alert-center/123/seen').username==child.username
+    assert auth('GET','/api/admin-management/alert-center').username==child.username
+    with pytest.raises(HTTPException) as exc:
+        auth('POST','/api/user')
+    assert exc.value.status_code==403
+    with pytest.raises(HTTPException):
+        auth('POST','/api/admin-management/owner/money/grant')
+    assert admin_alerts.request_restriction_followup(db,child)['sent']
+    db.commit()
+    s.account_status_id=1;s.suspended_reason_id=None;db.commit()
+    with pytest.raises(Exception,match='Account has no current restriction'):
+        admin_alerts.request_restriction_followup(db,child)
