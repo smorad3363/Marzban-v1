@@ -63,6 +63,7 @@ if (process.argv.includes('--record')) {
   // Exact AST contract hashes from the reviewed delta against b2b9f829; other files
   // continue to use the original immutable comparison. No wildcard exemptions.
   const approvedFollowupUI = {
+  "src/pages/Plans.tsx": "f152222e8e18898d10ba0df621284bcda4fe1476d3951a1ddbc3986a9ecf685f",
   "src/components/AdminFormDrawer.tsx": "c00ed610451802c3acec304df686b7dec0c5846e3816d316fdb36aafa06ed235",
   "src/components/DeleteUserModal.tsx": "f0b2c9719bf31ad7efac6d5b8c49a3f2a6fff35443e4ebcf8f0986c5b404460a",
   "src/components/UserDialog.tsx": "595a5b73fec6dd119a383b1468518d542cf5a3e91f48d4ee9529748e77f78d4d",
@@ -167,7 +168,7 @@ if (process.argv.includes('--record')) {
   "app/jobs/record_usages.py": "78925f97e87f99dd637897d513071360d34d7480089a7f4aa93b2213b4e2f3f6",
   "app/jobs/reset_user_data_usage.py": "85700bfc1a00d7a1adafb9902e8c6a7a6823856d5036773272b171862ffd7021",
   "app/jobs/review_users.py": "cad9f4b7f369fe52d8ed2a23c2fbf5d7781722e5da0883bc902a3bac464b3fff",
-  "app/models/admin.py": "24c83d607d3b80fb6ee71173fb0ba103e51e1bfd7426f5c4eeed29b4552c2a00",
+  "app/models/admin.py": "9089772d596a709d65203350af4de938a4dab1809b34f05db01207f05cddc46e",
   "app/models/admin_hierarchy.py": "2d47d2d3e357dcccb0be30b0af28013aca135053716ae135d17dff6b4941a56e",
   "app/models/user.py": "dd2d85829ebf34a0dae3fba822994e695492da01dad0b8a13b90fe2940885653",
   "app/routers/admin.py": "aaa8b56f7bafd3ec983430596fafbf288a51a3654e429e0881fa15c7f3e22b7f",

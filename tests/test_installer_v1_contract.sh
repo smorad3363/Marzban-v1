@@ -119,5 +119,29 @@ printf '%s\n' "INSTALLER_V1_CONTRACT_OK"
 grep -Fq 'Unable to read the running Marzban version.' scripts/marzban.sh
 grep -Fq 'update_command --version "$1"' scripts/marzban.sh
 update_body="$(sed -n '/^update_command() {/,/^rollback_command() {/p' scripts/marzban.sh)"
-grep -Fq 'down_marzban' <<< "$update_body"
-grep -Fq 'up_marzban' <<< "$update_body"
+! grep -Eq '^    down_marzban
+ <<< "$update_body"
+grep -Fq 'up -d --no-deps marzban' <<< "$update_body"
+grep -Fq 'sha256sum -c SHA256SUMS' <<< "$update_body"
+grep -Fq 'Already current and healthy:' <<< "$update_body"
+
+# Exercise the wrapper's routing without touching any installed services.
+APP_DIR="$test_root/app"
+DATA_DIR="$test_root/data"
+COMPOSE_FILE="$APP_DIR/docker-compose.yml"
+ENV_FILE="$APP_DIR/.env"
+export MARZBAN_INSTALL_LOCK="$test_root/installer.lock"
+install_command() { printf '%s\n' "INSTALL:$*" > "$CALL_FILE"; }
+update_command() { printf '%s\n' "UPDATE:$*:${MARZBAN_UNIFIED_INSTALL:-0}" > "$CALL_FILE"; }
+unified_install_command
+grep -Fxq 'INSTALL:--version latest --database mysql' "$CALL_FILE"
+mkdir -p "$DATA_DIR"
+if unified_install_command; then echo 'Incomplete data unexpectedly accepted' >&2; exit 1; fi
+grep -Fxq 'INSTALL:--version latest --database mysql' "$CALL_FILE"
+mkdir -p "$APP_DIR"
+printf 'services: {}\n' > "$COMPOSE_FILE"
+printf 'TEST=1\n' > "$ENV_FILE"
+unified_install_command --version "$expected_release"
+grep -Fxq "UPDATE:--version $expected_release:1" "$CALL_FILE"
+if unified_install_command --allow-downgrade; then echo 'Unsafe flag accepted' >&2; exit 1; fi
+printf '%s\n' 'UNIFIED_INSTALLER_ROUTING_OK'

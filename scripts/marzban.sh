@@ -1276,6 +1276,44 @@ prompt_for_marzban_password() {
     sleep 3
 }
 
+# Public install entry point: never overwrite partial data or downgrade automatically.
+unified_install_command() (
+    check_running_as_root
+    local requested_version="latest"
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --version)
+                [ -n "${2:-}" ] || { colorized_echo red "Missing version."; return 1; }
+                requested_version="$2"; shift 2 ;;
+            --database)
+                [ "${2:-}" = "mysql" ] || { colorized_echo red "Only MySQL is supported."; return 1; }
+                shift 2 ;;
+            *) colorized_echo red "Unsupported unified installer option: $1"; return 1 ;;
+        esac
+    done
+    if [ "$requested_version" != latest ] && ! [[ "$requested_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        colorized_echo red "The unified installer accepts stable release versions only."
+        return 1
+    fi
+    exec 8> "${MARZBAN_INSTALL_LOCK:-/run/lock/marzban-install.lock}"
+    flock -n 8 || { colorized_echo red "Another installation or update is running."; return 1; }
+    if [ ! -e "$APP_DIR" ] && [ ! -L "$APP_DIR" ] && [ ! -e "$DATA_DIR" ] && [ ! -L "$DATA_DIR" ]; then
+        install_command --version "$requested_version" --database mysql
+        return
+    fi
+    if [ ! -d "$APP_DIR" ] || [ ! -d "$DATA_DIR" ] || [ ! -s "$COMPOSE_FILE" ] || [ ! -s "$ENV_FILE" ]; then
+        colorized_echo red "Incomplete installation detected. Existing data was not modified."
+        colorized_echo yellow "Inspect the existing app/data directories and restore the missing configuration from a verified backup before retrying."
+        return 1
+    fi
+    # Custom frontend binds must not be silently removed by an automatic update.
+    if grep -Fq '/code/app/dashboard/build' "$COMPOSE_FILE"; then
+        colorized_echo red "A custom dashboard bind is configured. Review it before updating."
+        return 1
+    fi
+    MARZBAN_UNIFIED_INSTALL=1 update_command --version "$requested_version"
+)
+
 install_command() {
     check_running_as_root
 
@@ -1385,11 +1423,7 @@ install_command() {
         echo "Invalid version format. Please enter a valid version (e.g. v5.0.0-rc.9)"
         exit 1
     fi
-    if [ "$marzban_version_set" = "true" ]; then
-        install_marzban_script_from_repo "$marzban_version"
-    else
-        install_marzban_script_from_repo "$marzban_version" "$MARZBAN_GITHUB_BRANCH"
-    fi
+    install_marzban_script_from_repo "$marzban_version"
     chmod 600 "$ENV_FILE"
     up_marzban
     if ! verify_marzban_health; then
@@ -1907,6 +1941,8 @@ update_command() {
 
     requested_version=$(resolve_requested_version "$requested_version") || exit 1
 
+    exec 9>"$APP_DIR/.update.lock"
+    flock -n 9 || { colorized_echo red "Another update is running."; exit 1; }
     local current_version backup_path source_container
     local configured_source_image app_container running_source_image
     if ! current_version=$(runtime_app_version | tr -d '\r[:space:]') || [ -z "$current_version" ]; then
@@ -1917,11 +1953,27 @@ update_command() {
         colorized_echo red "Production update requires an exact release version; running version is '${current_version:-unavailable}'."
         exit 1
     fi
+    if [ "$current_version" = "${requested_version#v}" ]; then
+        local published_revision installed_revision
+        published_revision=$(release_commit_for_version "$requested_version") || exit 1
+        installed_revision=$(cat "$RELEASE_REVISION_FILE" 2>/dev/null || true)
+        if [[ "$published_revision" =~ ^[0-9a-f]{40}$ ]] &&
+           [ "$published_revision" = "$installed_revision" ] &&
+           verify_version_integrity "$requested_version" && verify_marzban_health; then
+            colorized_echo green "Already current and healthy: ${requested_version}. No restart or update required."
+            return 0
+        fi
+        colorized_echo red "The same semantic version is installed but its source, integrity or health differs. No automatic replacement performed."
+        return 1
+    fi
     if [ "$(printf '%s\n%s\n' "$current_version" "${requested_version#v}" | sort -V | head -n 1)" != "$current_version" ]; then
         configured_source_image=$(configured_service_image marzban)
         app_container=$(running_service_container marzban)
         running_source_image=$(docker inspect --format '{{.Config.Image}}' "$app_container" 2>/dev/null || true)
-        if [ "$allow_downgrade" = "true" ] && compatible_patch_rollback "$current_version" "$requested_version" "$app_container"; then
+        if [ "${MARZBAN_UNIFIED_INSTALL:-0}" = "1" ]; then
+            colorized_echo red "Automatic downgrade refused. Existing installation preserved."
+            return 1
+        elif [ "$allow_downgrade" = "true" ] && compatible_patch_rollback "$current_version" "$requested_version" "$app_container"; then
             colorized_echo yellow "Verified compatible patch rollback: ${current_version} -> ${requested_version}; migration sources are identical."
         elif is_allowed_v1_lineage_transition "$current_version" "$requested_version" "$configured_source_image" "$running_source_image"; then
             colorized_echo yellow "Verified product-line transition: ${V1_LINEAGE_SOURCE_IMAGE} -> $(marzban_docker_image "$requested_version")."
@@ -1930,22 +1982,30 @@ update_command() {
             exit 1
         fi
     fi
-    exec 9>"$APP_DIR/.update.lock"
-    flock -n 9 || { colorized_echo red "Another update is running."; exit 1; }
+    # Download and verify the target while the current panel is still serving.
+    ensure_marzban_image "$requested_version" || return 1
     source_container=$(running_service_container mysql)
     [ -n "$source_container" ] || { colorized_echo red "A running MySQL source is required for the pre-update backup."; exit 1; }
     backup_path=$(mktemp -d "$APP_DIR/pre-update.XXXXXXXX")
     chmod 700 "$backup_path"
-    cp "$COMPOSE_FILE" "$ENV_FILE" "$backup_path/"
+    cp "$COMPOSE_FILE" "$ENV_FILE" "$backup_path/" || return 1
     chmod 600 "$backup_path/.env"
-    $COMPOSE -f "$COMPOSE_FILE" -p "$APP_NAME" stop marzban
-    if ! docker exec "$source_container" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump --user=root --databases "$MYSQL_DATABASE" --single-transaction --routines --events --triggers --set-gtid-purged=OFF --hex-blob' > "$backup_path/database.sql" || [ ! -s "$backup_path/database.sql" ]; then
-        colorized_echo red "Pre-update backup failed; application remains stopped. No upgrade performed."
-        exit 1
+    cp /usr/local/bin/marzban "$backup_path/marzban-cli" || return 1
+    for marker in "$CLI_VERSION_FILE" "$RELEASE_REVISION_FILE"; do
+        if [ -f "$marker" ]; then cp "$marker" "$backup_path/" || return 1; fi
+    done
+    $COMPOSE -f "$COMPOSE_FILE" -p "$APP_NAME" stop marzban || return 1
+    if ! docker exec "$source_container" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump --user=root --databases "$MYSQL_DATABASE" --single-transaction --routines --events --triggers --set-gtid-purged=OFF --hex-blob' > "$backup_path/database.sql" ||
+       [ ! -s "$backup_path/database.sql" ] ||
+       ! grep -q '^-- Dump completed on' "$backup_path/database.sql" ||
+       ! tar --exclude='./mysql' --exclude='./mysql-*' -czf "$backup_path/data.tar.gz" -C "$DATA_DIR" . ||
+       ! tar -tzf "$backup_path/data.tar.gz" >/dev/null ||
+       ! (cd "$backup_path" && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum -c SHA256SUMS >/dev/null); then
+        colorized_echo red "Pre-update backup verification failed. No upgrade performed."
+        $COMPOSE -f "$COMPOSE_FILE" -p "$APP_NAME" start marzban || colorized_echo red "Could not restart the unchanged panel; inspect service logs."
+        return 1
     fi
-    tar --exclude='./mysql' --exclude='./mysql-*' -czf "$backup_path/data.tar.gz" -C "$DATA_DIR" .
-    (cd "$backup_path" && sha256sum database.sql data.tar.gz > SHA256SUMS)
-    colorized_echo green "Pre-update recovery snapshot: $backup_path"
+    colorized_echo green "Verified pre-update recovery snapshot: $backup_path"
 
     local mysql_upgrade_state
     if mysql_upgrade_required_for_update; then
@@ -1956,33 +2016,23 @@ update_command() {
         if [ "$mysql_upgrade_state" -eq 2 ]; then
             colorized_echo red "Configured MySQL requires migration, but the current server is not healthy enough to dump safely."
             colorized_echo yellow "Restore the compose image that last worked, start MySQL, then run marzban update again."
+            $COMPOSE -f "$COMPOSE_FILE" -p "$APP_NAME" start marzban || true
             exit 1
         fi
     fi
 
-    # Normalize resource defaults only after the pre-update recovery snapshot
-    # and any required logical MySQL migration have completed.
-    apply_runtime_resource_defaults
-
-    local previous_image
+    # Keep existing compose resource settings and mounted data; only select the
+    # verified application image. MySQL migration, when needed, is separate.
     local target_image
-    previous_image=$(yq -r '.services.marzban.image' "$COMPOSE_FILE")
     target_image=$(marzban_docker_image "$requested_version")
     yq -i ".services.marzban.image = \"${target_image}\"" "$COMPOSE_FILE"
-    yq -i '.services.marzban.volumes += ["/opt/marzban/.env:/opt/marzban/.env:ro"] | .services.marzban.volumes |= unique' "$COMPOSE_FILE"
-
-    colorized_echo blue "Pulling Marzban version ${requested_version}"
-    if ! update_marzban "$requested_version"; then
-        yq -i ".services.marzban.image = \"${previous_image}\"" "$COMPOSE_FILE"
-        colorized_echo red "Update failed. Restored previous image: ${previous_image}"
-        exit 1
+    if [ "${MARZBAN_UNIFIED_INSTALL:-0}" != "1" ]; then
+        remove_frontend_override || exit 1
     fi
-    remove_frontend_override || exit 1
     record_marzban_release_revision || exit 1
-
-    colorized_echo blue "Restarting Marzban's services"
-    down_marzban
-    up_marzban
+    mysql_preflight || exit 1
+    colorized_echo blue "Starting the updated Marzban application (MySQL preserved)"
+    $COMPOSE -f "$COMPOSE_FILE" -p "$APP_NAME" up -d --no-deps marzban || exit 1
 
     if ! verify_marzban_health; then
         $COMPOSE -f "$COMPOSE_FILE" -p "$APP_NAME" stop marzban
@@ -1991,11 +2041,7 @@ update_command() {
         exit 1
     fi
 
-    if [ "$requested_version_set" = "true" ]; then
-        update_marzban_script "$requested_version"
-    else
-        update_marzban_script "$requested_version" "$MARZBAN_GITHUB_BRANCH"
-    fi
+    update_marzban_script "$requested_version"
     if ! verify_version_integrity "$requested_version"; then
         colorized_echo red "Update completed health checks but failed version integrity verification."
         exit 1
@@ -3105,6 +3151,8 @@ case "$1" in
         shift; backup_service "$@";;
     install)
         shift; install_command "$@";;
+    ensure)
+        shift; unified_install_command "$@";;
     update)
         shift; update_command "$@";;
     rollback)

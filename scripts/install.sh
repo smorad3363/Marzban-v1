@@ -7,4 +7,4 @@ trap 'rm -f "$installer"' EXIT
 curl --fail --silent --show-error --location --retry 3 \
   https://raw.githubusercontent.com/smorad3363/Marzban-v1/main/scripts/marzban.sh \
   --output "$installer"
-bash "$installer" install --version latest --database mysql "$@"
+bash "$installer" ensure "$@"
