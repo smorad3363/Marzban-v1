@@ -97,6 +97,11 @@ if (process.argv.includes('--record')) {
       if (key === 'options' && file === 'src/components/CreateUserFromPlan.tsx') continue;
       const remaining = [...actual[key]];
       for (const item of expected[key]) {
+        // Owner explicitly removed the logo upload control; keep favicon and all API contracts.
+        if (file === 'src/pages/Settings.tsx' && key === 'actions' && item === 'onChange={(event) => uploadBrand("logo", event)}') {
+          assert.ok(!actual.actions.includes(item), 'Removed logo input must stay absent');
+          continue;
+        }
         const index = remaining.indexOf(item);
         if (index === -1 && key === 'actions') {
           if (file === "src/components/UserDialog.tsx" && item.includes("if (!date)\n            notifyRequiredDuration();")) {

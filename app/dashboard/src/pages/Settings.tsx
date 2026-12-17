@@ -68,7 +68,7 @@ type SectionItem = {
 const sections: SectionItem[] = [
   { id: "base-pricing", title: "قیمت‌گذاری پایه", caption: "فرم آزاد و مدت‌ها" },
   { id: "backup", title: "پشتیبان‌گیری", caption: "بکاپ و بازیابی آفلاین" },
-  { id: "branding", title: "هویت پنل", caption: "نام، لوگو و صفحه ورود" },
+  { id: "branding", title: "هویت پنل", caption: "نام و صفحه ورود" },
 ];
 
 const scheduleLabels: Record<string, string> = {
@@ -561,7 +561,7 @@ export const Settings: FC = () => {
             <Section
               id="branding"
               title="هویت پنل"
-              description="نام پنل، عنوان صفحه ورود، توضیح، لوگو و favicon را از یک محل مدیریت کنید."
+              description="نام پنل، عنوان صفحه ورود، توضیح و آیکن مرورگر"
             >
               {branding && (
                 <Stack spacing={4}>
@@ -589,16 +589,6 @@ export const Settings: FC = () => {
                     />
                   </FormControl>
                   <SimpleGrid columns={{ base: 1, md: 2 }} gap={3}>
-                    <FormControl>
-                      <FormLabel>لوگو</FormLabel>
-                      <Input
-                        p={1.5}
-                        isDisabled={uploading}
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={(event) => uploadBrand("logo", event)}
-                      />
-                    </FormControl>
                     <FormControl>
                       <FormLabel>آیکن مرورگر</FormLabel>
                       <Input

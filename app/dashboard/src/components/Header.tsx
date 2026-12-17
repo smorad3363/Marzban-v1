@@ -40,7 +40,6 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { fetch } from "service/http";
 import { removeAuthToken } from "utils/authStorage";
 import { updateThemeColor } from "utils/themeColor";
-import { BrandingControls } from "./BrandingControls";
 import { AccountSummary, AdminCapabilities } from "types/Admin";
 
 const iconProps = { baseStyle: { w: 4, h: 4, flexShrink: 0 } };
@@ -277,7 +276,6 @@ export const Header: FC = () => {
       <Spacer display={{ base: "none", lg: "block" }} />
       <Stack display={{ base: "none", lg: "flex" }} mt={6} pt={4} borderTopWidth="1px" borderColor="var(--panel-border)" spacing={2}>
         <Text fontSize="xs" color="var(--panel-text-muted)" px={2} noOfLines={1}>{userData?.username || "Administrator"}</Text>
-        <BrandingControls hasLogo={Boolean(userData.logo_url)} />
         <Button color="var(--panel-text-body)" onClick={toggleColorMode} size="sm" variant="ghost" leftIcon={colorMode === "dark" ? <SunIcon width={16} /> : <MoonIcon width={16} />} justifyContent="flex-start">{colorMode === "dark" ? "تم روشن" : "تم تیره"}</Button>
         <Button onClick={logout} size="sm" variant="ghost" color="var(--panel-danger)" leftIcon={<LogoutIcon />} justifyContent="flex-start" _hover={{ bg: "rgba(239, 68, 68, .14)", color: "var(--panel-danger)" }}>{t("header.logout")}</Button>
       </Stack>
