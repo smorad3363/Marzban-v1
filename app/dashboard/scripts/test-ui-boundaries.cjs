@@ -179,7 +179,7 @@ if (process.argv.includes('--record')) {
   "scripts/marzban.sh": "6aa90d1b023414c9a6c3c2721b330bfbe45e7bdabb098dd787b42f3b1a578ebe",
   "docs/NEWMASTER_NEXT_CHECKPOINT.md": "28090d9be14c75313efc673a7e2bca4fc4feff785dbd63cb9533589b142fdd9e",
   "app/utils/node_provisioning_policy.py": "fd9e0a2fd8a1d9d62e4e21a57bfb68aa3b2315811169d03bf5ffcd8cbe96e0d2",
-  "tests/test_node_provisioning_policy.py": "91acbc9fccba7639eea29ba9d8284f15e59f6195f22e6dde2113eefaf9318043",
+  "tests/test_node_provisioning_policy.py": "e06ee0cb54d474d535dce81e82332a4f92b563ebabc17772b9a209c02c02656d",
   "tests/test_unified_node_entry.py": "283aa9c5ea161741dca05a80d62eb5dc65da3e2b8c80fab948ce6f5272088f86",
   "tests/test_admin_alert_center.py": "a4d317d55004effe55aac2b70364af09f9097fe5b874ea014273c8aeedbefe41",
   "app/utils/admin_alerts.py": "180c1c2a8744dd929046d96ecdb0959b1c9caffd690bc7f6ffb25873f27844d3",

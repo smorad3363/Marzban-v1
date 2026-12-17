@@ -1,4 +1,4 @@
-name: NewMaster graphite verification and build
+name: NewMaster graphite verification and build (isolated policy)
 on:
   push:
     branches:
@@ -12,8 +12,6 @@ jobs:
     if: github.ref == 'refs/heads/fix/newmaster-next-issues'
     runs-on: ubuntu-latest
     env:
-      SQLALCHEMY_DATABASE_URL: sqlite:////tmp/newmaster-policy-qa.db
-      XRAY_JSON: ./xray_config.json
       XRAY_LOCAL_CORE_ENABLED: "false"
     steps:
       - uses: actions/checkout@v4
@@ -22,12 +20,12 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Install isolated test dependencies
-        run: python -m pip install -r requirements.txt pytest httpx
+        run: python -m pip install pytest
       - name: Test SSH target policy and mocked installer
         run: |
           bash -n scripts/install.sh
           python -m pytest -q tests/test_node_provisioning_policy.py tests/test_unified_node_entry.py
-          sudo -n env PATH="$PATH" SQLALCHEMY_DATABASE_URL="$SQLALCHEMY_DATABASE_URL" XRAY_JSON="$XRAY_JSON" XRAY_LOCAL_CORE_ENABLED=false "$(command -v python)" -m pytest -q tests/test_unified_node_entry.py
+          sudo -n env PATH="$PATH" XRAY_LOCAL_CORE_ENABLED=false "$(command -v python)" -m pytest -q tests/test_unified_node_entry.py
   build:
     if: github.ref == 'refs/heads/fix/newmaster-next-issues'
     needs: policy

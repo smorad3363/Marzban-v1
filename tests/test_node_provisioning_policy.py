@@ -1,5 +1,20 @@
+import importlib.util
+import sys
+from pathlib import Path
+
 import pytest
-from app.utils.node_provisioning_policy import suggested_node_name, validate_target
+
+# This pure policy has no database or application dependency. Load it directly
+# so the isolated test does not initialize the FastAPI application or MySQL.
+spec = importlib.util.spec_from_file_location(
+    "isolated_node_provisioning_policy",
+    Path(__file__).resolve().parents[1] / "app/utils/node_provisioning_policy.py",
+)
+policy = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = policy
+spec.loader.exec_module(policy)
+suggested_node_name = policy.suggested_node_name
+validate_target = policy.validate_target
 
 
 def target(address='8.8.8.8', username='root', ports=(22, 62050, 62051), master=()):
