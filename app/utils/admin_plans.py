@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy import and_, exists, func, or_, update
 from sqlalchemy.exc import IntegrityError
@@ -539,16 +539,19 @@ def _plan_user_payload(
         proxy_type = ProxyTypes(protocol)
         inbounds.setdefault(proxy_type, []).append(tag)
     proxies = {proxy_type: {} for proxy_type in inbounds}
-    expire = int((datetime.now(timezone.utc) + timedelta(days=version.duration_days)).timestamp())
+    # Keep accepting the legacy status argument for sales API compatibility.
+    # A new plan entitlement always starts on first recorded connection traffic.
     return UserCreate(
         username=username,
-        status=UserStatusCreate(status),
+        status=UserStatusCreate.on_hold,
         proxies=proxies,
         inbounds=inbounds,
         data_limit=version.data_limit,
         concurrent_user_limit=version.concurrent_user_limit,
         data_limit_reset_strategy=UserDataLimitResetStrategy(version.reset_strategy),
-        expire=expire,
+        expire=None,
+        on_hold_expire_duration=version.duration_days * 86400,
+        on_hold_timeout=None,
         note=note,
     )
 
