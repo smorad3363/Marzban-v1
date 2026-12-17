@@ -41,7 +41,6 @@ import { fetch } from "service/http";
 import { removeAuthToken } from "utils/authStorage";
 import { updateThemeColor } from "utils/themeColor";
 import { BrandingControls } from "./BrandingControls";
-import { BrandMark } from "./BrandMark";
 import { AccountSummary, AdminCapabilities } from "types/Admin";
 
 const iconProps = { baseStyle: { w: 4, h: 4, flexShrink: 0 } };
@@ -154,8 +153,7 @@ export const Header: FC = () => {
       px={{ base: 4, lg: 4 }}
       py={{ base: 3, lg: 5 }}
     >
-      <HStack justify="space-between" align="center" gap={3} minH="48px">
-        {!showSidebarBrand && <HStack spacing={3} minW={0}><Box className="console-brand-symbol"><BrandMark boxSize="24px" aria-hidden="true" /></Box><Box minW={0}><Text fontSize="sm" fontWeight="700">Marzban</Text><Text fontSize="xs" color="var(--panel-text-muted)" letterSpacing=".08em">MANAGEMENT CONSOLE</Text></Box></HStack>}
+      <HStack display={{ base: "flex", lg: showSidebarBrand ? "flex" : "none" }} justify={showSidebarBrand ? "space-between" : "flex-end"} align="center" gap={3} minH="48px">
         {showSidebarBrand && (
           <HStack spacing={3} minW={0}>
             {sidebarLogo && (
@@ -180,7 +178,7 @@ export const Header: FC = () => {
         </HStack>
       </HStack>
 
-      <Text display={{ base: "none", lg: "block" }} mt={5} mb={2} px={3} fontSize="xs" fontWeight="500" color="var(--panel-text-muted)">فضای کاری</Text>
+      <Text display={{ base: "none", lg: "block" }} mt={showSidebarBrand ? 5 : 0} mb={2} px={3} fontSize="xs" fontWeight="500" color="var(--panel-text-muted)">فضای کاری</Text>
       <Collapse in={mobileMenuOpen} animateOpacity={!reduceMotion} transition={{ enter: { duration: reduceMotion ? 0 : 0.18 }, exit: { duration: reduceMotion ? 0 : 0.12 } }} style={{ overflow: "visible" }}>
       <SimpleGrid as="nav" aria-label="ناوبری اصلی" display={{ base: "grid", lg: "none" }} columns={{ base: 2, sm: 4 }} spacing={2} mt={4}>
         <Button

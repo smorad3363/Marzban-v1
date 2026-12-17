@@ -10,6 +10,8 @@ const dashboard = read("src/pages/Dashboard.tsx");
 const dashboardOverview = read("src/components/DashboardOverview.tsx");
 const usersPage = read("src/pages/Users.tsx");
 const header = read("src/components/Header.tsx");
+assert.ok(!header.includes("MANAGEMENT CONSOLE") && !header.includes("BrandMark"), "Default sidebar brand must be removed");
+assert.ok(header.includes('lg: showSidebarBrand ? "flex" : "none"') && header.includes('aria-expanded={mobileMenuOpen}'), "Hide empty desktop brand row while retaining mobile navigation");
 const plans = read("src/pages/Plans.tsx");
 const deviceLimits = read("src/pages/DeviceLimits.tsx");
 const appShell = read("src/components/AppShell.tsx");
