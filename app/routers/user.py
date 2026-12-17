@@ -325,7 +325,7 @@ def reset_user_data_usage(
 ):
     """Reset user data usage"""
     previous_value = user_audit_state(dbuser)
-    dbuser = crud.reset_user_data_usage(db=db, dbuser=dbuser)
+    dbuser = crud.reset_user_data_usage(db=db, dbuser=dbuser, actor=crud.get_admin(db, admin.username))
     if dbuser.status in [UserStatus.active, UserStatus.on_hold]:
         bg.add_task(xray.operations.add_user, dbuser=dbuser)
 
