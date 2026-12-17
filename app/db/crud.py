@@ -733,7 +733,7 @@ def update_user(
     return dbuser
 
 
-def reset_user_data_usage(db: Session, dbuser: User, commit: bool = True) -> User:
+def reset_user_data_usage(db: Session, dbuser: User, commit: bool = True, *, actor: Admin | None = None, scheduled: bool = False) -> User:
     db.refresh(dbuser, with_for_update=True)
     """
     Resets the data usage of a user and logs the reset.
@@ -746,7 +746,8 @@ def reset_user_data_usage(db: Session, dbuser: User, commit: bool = True) -> Use
     Returns:
         User: The updated user object.
     """
-    marzhelp_policy.validate_reset(db, dbuser)
+    if not scheduled:
+        marzhelp_policy.validate_reset(db, dbuser, actor=actor)
     usage_log = UserUsageResetLogs(
         user=dbuser,
         used_traffic_at_reset=dbuser.used_traffic,
@@ -882,7 +883,8 @@ def reset_all_users_data_usage(db: Session, admin: Optional[Admin] = None):
 
     users = query.all()
     for dbuser in users:
-        marzhelp_policy.validate_reset(db, dbuser)
+        db.refresh(dbuser, with_for_update=True)
+        marzhelp_policy.validate_reset(db, dbuser, actor=admin)
 
     for dbuser in users:
         # Reset the current allowance, not the lifetime accounting history.
