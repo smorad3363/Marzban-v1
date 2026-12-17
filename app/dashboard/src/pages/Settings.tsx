@@ -99,7 +99,7 @@ const Section: FC<{
     id={id}
     tabIndex={-1}
     scrollMarginTop="24px"
-    p={{ base: 4, md: 6 }}
+    p={{ base: 3, md: 4 }}
     borderWidth="1px"
     borderColor="var(--panel-border)"
     borderRadius="var(--radius-panel)"
@@ -254,7 +254,7 @@ export const Settings: FC = () => {
 
   return (
     <AppShell>
-      <Stack spacing={6}>
+      <Stack spacing={4}>
         <PageHeader eyebrow="تنظیمات فضای کاری" title="پیکربندی" description="تنظیمات سراسری پنل، ظاهر، قیمت‌گذاری و پشتیبان‌گیری." actions={
             <HStack pt={2} spacing={2} wrap="wrap">
               <Button as={RouterLink} to="/admins/?create=1" colorScheme="primary" size="sm">
@@ -300,7 +300,7 @@ export const Settings: FC = () => {
             </Stack>
           </Card>
 
-          <Stack spacing={5} minW={0}>
+          <Stack spacing={3} minW={0}>
             <QueryState label="قیمت‌گذاری" query={pricingQuery} />
             <QueryState label="پشتیبان‌گیری" query={backupQuery} />
             <QueryState label="هویت پنل" query={brandingQuery} />
