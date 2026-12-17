@@ -32,7 +32,7 @@ export const FormSection: FC<{ title: ReactNode; description?: ReactNode; childr
   <Box as="section" className="console-form-section">
     <Text as="h3" className="console-form-section-heading">{title}</Text>
     {description && <Text mt={1} fontSize="sm" color="var(--panel-text-muted)">{description}</Text>}
-    <Box mt={3}>{children}</Box>
+    <Box mt={2}>{children}</Box>
   </Box>
 );
 
