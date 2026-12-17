@@ -170,7 +170,7 @@ const SettingsSection: FC<{
               ["ip_detection_enabled", "deviceLimit.capabilityIp", "deviceLimit.capabilityIpHelp"],
               ["client_fingerprint_enabled", "deviceLimit.capabilityClient", "deviceLimit.capabilityClientHelp"],
             ] as const).map(([key, label, help]) => (
-              <FormControl key={key} p={3} borderWidth="1px" borderColor={form[key] ? "rgba(34,197,94,.48)" : "var(--panel-border)"} borderRadius="10px" bg={form[key] ? "rgba(34,197,94,.06)" : "transparent"}>
+              <FormControl key={key}>
                 <Checkbox colorScheme="primary" isChecked={form[key]} onChange={(event) => setForm((current) => ({ ...current, [key]: event.target.checked }))}>
                   {t(label)}
                 </Checkbox>
@@ -180,7 +180,7 @@ const SettingsSection: FC<{
           </SimpleGrid>
           </FormSection>
           <FormSection title={t("deviceLimit.detectionTiming")}>
-          <SimpleGrid columns={{ base: 1, md: 2, xl: 3 }} gap={5}>
+          <SimpleGrid minChildWidth="min(100%, 15rem)" gap={3}>
             <FormControl isDisabled={!form.ip_detection_enabled}>
               <FormLabel>{t("deviceLimit.checkInterval")}</FormLabel>
               <Input dir="ltr" type="number" min={10} max={3600} value={form.check_interval_seconds} onChange={(event) => numberField("check_interval_seconds", event.target.value)} />
