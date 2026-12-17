@@ -33,7 +33,7 @@ def test_access_group_response_exposes_legacy_vs_restricted_policy_state():
     assert "admin_access_restricted=bool(_permission_admin_ids(db, group.id))" in backend
     assert "admin_access_restricted: bool = False" in model
     assert "admin_access_restricted: boolean;" in types
-    assert "!group.admin_access_restricted || group.allowed_admin_ids.includes(branch[0]?.id)" in dialog
+    assert "!group.admin_access_restricted || branch.some(item => group.allowed_admin_ids.includes(item.id))" in dialog
     assert "گروه برای همه ادمین‌ها قابل استفاده می‌ماند" not in manager
     assert "دسترسی همه ادمین‌های واگذارشده بسته می‌شود" in manager
 
