@@ -159,7 +159,7 @@ if (process.argv.includes('--record')) {
   const approvedFollowupSources = {
   "scripts/install.sh": "390010d8a29bb3f7c28245e49f8a0c6fc90f97ecb8d99923f08b591c447256b8",
   "scripts/marzban.sh": "6aa90d1b023414c9a6c3c2721b330bfbe45e7bdabb098dd787b42f3b1a578ebe",
-  "docs/NEWMASTER_NEXT_CHECKPOINT.md": "c4821f434c42148c6b38645dbe11f273b83273d24000aeba459bf5a52a740bda",
+  "docs/NEWMASTER_NEXT_CHECKPOINT.md": "68d271ddc89608273e13731d25646aa69d53b0feb80c3c35bd3daec3b29b4a1b",
   "tests/test_admin_alert_center.py": "239b72ec6ab7642994cc9dca4e679d3f276880935dba3f04f2a6f87a530bea5e",
   "app/utils/admin_alerts.py": "309ad853c95b9062d245400f33d1d5c380967d8c4a697ef9632fbe5e82fc0e1e",
   "tests/test_installer_v1_contract.sh": "099372b7fba269d3756fd36ea74fe7654ca1b13d3329427a3a8a25216bae6d97",
