@@ -2005,7 +2005,7 @@ update_command() {
         $COMPOSE -f "$COMPOSE_FILE" -p "$APP_NAME" start marzban || colorized_echo red "Could not restart the unchanged panel; inspect service logs."
         return 1
     fi
-    colorized_echo green "Verified pre-update recovery snapshot: $backup_path"
+    colorized_echo green "Pre-update recovery snapshot verified: $backup_path"
 
     local mysql_upgrade_state
     if mysql_upgrade_required_for_update; then
