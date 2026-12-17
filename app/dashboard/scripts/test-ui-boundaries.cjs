@@ -66,7 +66,8 @@ if (process.argv.includes('--record')) {
       // with the request identity. Its effective Plan/network APIs and payload
       // remain the same; exercise retry behavior in test-workspace-ux.cjs.
       const calls = list => list.filter(x => x.startsWith('fetch(')).map(x => x.replace(/idempotency_key: request\.current(?:\.id)?/g, 'idempotency_key: REQUEST_KEY'));
-      assert.deepEqual(calls(actual.requests), calls(expected.requests), 'Quick creation API or payload changed');
+      // The only intentional payload change is first-use activation for new plans.
+      assert.deepEqual(calls(actual.requests), calls(expected.requests).map(x => x.includes('/users/from-plan') ? x.replace('status: "active"', 'status: "on_hold"') : x), 'Quick creation API or payload changed');
       assert.deepEqual(actual.requests.filter(x => x.startsWith('useQuery')), expected.requests.filter(x => x.startsWith('useQuery')), 'Effective Plan/network query guards changed');
     } else if (file === 'src/components/AlertCenter.tsx') {
       const isSummary = text => text.includes('api("/admin-management/alert-center")');
