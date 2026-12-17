@@ -156,6 +156,7 @@ if (process.argv.includes('--record')) {
     "tests/test_mysql_stage8_bulk_jobs.py": "4b33a2ce4c5f2fcdb0ff18fee8309e6f61a8b40fbd5a54fbc4442ed1732a2500"
 };
   const approvedFollowupSources = {
+  "tests/test_installer_v1_contract.sh": "4c4162ddb35b15b3e153c39bc666819417d4d21c835db26161450766f620f3c2",
   "app/db/crud.py": "163677a2adbb45f5ed484e43b4f67b80b4ad1741e33397edd0763890503d2988",
   "app/db/migrations/versions/1f0c2e3a4b56_admin_access_group_inheritance.py": "6e67339e609e021498d5c111caf0b08f79fb51a2c864b3b914f64632c5bcbbfa",
   "app/db/migrations/versions/2a1b3c4d5e60_refund_accounting_baseline.py": "62e12f24e184906c4035be2b386a67264a46c32e5c7afaba9270dcdae8e4579d",
