@@ -119,8 +119,7 @@ printf '%s\n' "INSTALLER_V1_CONTRACT_OK"
 grep -Fq 'Unable to read the running Marzban version.' scripts/marzban.sh
 grep -Fq 'update_command --version "$1"' scripts/marzban.sh
 update_body="$(sed -n '/^update_command() {/,/^rollback_command() {/p' scripts/marzban.sh)"
-! grep -Eq '^    down_marzban
- <<< "$update_body"
+if grep -Fxq '    down_marzban' <<< "$update_body"; then echo 'Unexpected global stop' >&2; exit 1; fi
 grep -Fq -- 'up -d --no-deps marzban' <<< "$update_body"
 grep -Fq 'sha256sum -c SHA256SUMS' <<< "$update_body"
 grep -Fq 'Already current and healthy:' <<< "$update_body"
