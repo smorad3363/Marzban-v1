@@ -150,7 +150,7 @@ def test_allocated_credit_rejects_overspend_atomically(session):
 
 
 def test_delete_is_idempotent_records_usage_and_never_refunds_credit(session):
-    admin, _ = add_admin(session)
+    admin, _ = add_admin(session, billing_mode="USED_TRAFFIC")
     user = User(
         username="delete-me",
         admin_id=admin.id,
@@ -175,7 +175,7 @@ def test_delete_is_idempotent_records_usage_and_never_refunds_credit(session):
 
 
 def test_ordinary_volume_and_time_edits_never_consume_renewal_quota(session):
-    admin, settings = add_admin(session, allowance=3)
+    admin, settings = add_admin(session, allowance=3, billing_mode="USED_TRAFFIC")
     settings.renewal_remaining = 0
     settings.renewals_used = 4
     policy.validate_create(session, admin.id, plan())
@@ -218,6 +218,7 @@ def test_explicit_renewal_enforces_and_consumes_renewal_quota_once(session):
     admin, settings = add_admin(
         session,
         allowance=2,
+        billing_mode="USED_TRAFFIC",
         renewal_remaining=1,
         renewals_used=0,
     )
@@ -345,6 +346,7 @@ def test_conversion_to_unlimited_is_an_ordinary_edit_not_renewal(session):
     admin, settings = add_admin(
         session,
         allowance=1,
+        billing_mode="USED_TRAFFIC",
         renewal_remaining=0,
         renewals_used=2,
     )
@@ -427,6 +429,7 @@ def test_actual_usage_warning_thresholds_are_independent(session):
     admin, _ = add_admin(
         session,
         total_traffic=100 * GB,
+        billing_mode="USED_TRAFFIC",
         calculate_volume="used_traffic",
         admin_traffic_warning_percent=70,
         sudo_traffic_warning_percent=90,
@@ -471,66 +474,45 @@ def test_maximum_duration_create_and_renewal(session):
         policy.validate_update(session, user, plan(data_limit=GB, expire=now + 32 * 86400))
 
 
-def test_weighted_capacity_counts_existing_users_and_requested_limit(session):
-    admin, settings = add_admin(session, max_users=10, device_capacity_limit=10)
-    session.add_all(
-        [
-            User(username="weighted-two", admin_id=admin.id, concurrent_user_limit=2),
-            User(username="weighted-four", admin_id=admin.id, concurrent_user_limit=4),
-        ]
-    )
+@pytest.mark.parametrize("mode", ["USED_TRAFFIC", "ALLOCATED_TRAFFIC", "USER_CREDIT"])
+def test_account_count_is_independent_of_device_weight(session, mode):
+    admin, settings = add_admin(session, billing_mode=mode, max_users=3)
+    session.add_all([
+        User(username="count-two", admin_id=admin.id, concurrent_user_limit=2),
+        User(username="count-four", admin_id=admin.id, concurrent_user_limit=4),
+    ])
     session.commit()
-
-    request = plan()
+    request = plan(data_limit=0 if mode == "USER_CREDIT" else GB)
     request.concurrent_user_limit = 4
     policy.validate_create(session, admin.id, request)
-
-    assert settings.capacity_used == 10
+    assert settings.user_count_used == 3
+    assert settings.capacity_used == 0
+    assert settings.used_traffic == (GB if mode == "ALLOCATED_TRAFFIC" else 0)
     with pytest.raises(policy.MarzhelpPolicyError) as exc:
         policy.validate_create(session, admin.id, request)
-    assert exc.value.code == "weighted_capacity_exceeded"
+    assert exc.value.code == "max_users_exceeded"
+    session.rollback()
 
 
-def test_weighted_capacity_edit_applies_only_delta(session):
-    admin, settings = add_admin(session, max_users=10, device_capacity_limit=10)
-    user = User(
-        username="weighted-edit",
-        admin_id=admin.id,
-        concurrent_user_limit=2,
-        status=UserStatus.active,
-    )
+@pytest.mark.parametrize("mode", ["USED_TRAFFIC", "ALLOCATED_TRAFFIC"])
+def test_device_only_edit_does_not_consume_additional_commercial_credit(session, mode):
+    admin, settings = add_admin(session, billing_mode=mode, max_users=1)
+    user = User(username="device-edit", admin_id=admin.id, concurrent_user_limit=2,
+                data_limit=GB, status=UserStatus.active)
     session.add(user)
     session.commit()
-
-    upgrade = SimpleNamespace(
-        data_limit=None,
-        expire=None,
-        next_plan=None,
-        inbounds={},
-        proxies={},
-        on_hold_expire_duration=None,
-        concurrent_user_limit=4,
-        model_fields_set={"concurrent_user_limit"},
-    )
-    policy.validate_update(session, user, upgrade)
-    user.concurrent_user_limit = 4
+    settings.user_count_used = 1
+    settings.used_traffic = GB if mode == "ALLOCATED_TRAFFIC" else 0
     session.commit()
-    assert settings.capacity_used == 4
-
-    downgrade = SimpleNamespace(
-        data_limit=None,
-        expire=None,
-        next_plan=None,
-        inbounds={},
-        proxies={},
-        on_hold_expire_duration=None,
-        concurrent_user_limit=1,
-        model_fields_set={"concurrent_user_limit"},
-    )
-    policy.validate_update(session, user, downgrade)
-    user.concurrent_user_limit = 1
-    session.commit()
-    assert settings.capacity_used == 1
+    before = (settings.user_count_used, settings.used_traffic, settings.capacity_used, settings.money_balance_toman)
+    for count in (4, 1):
+        modify = SimpleNamespace(data_limit=None, expire=None, next_plan=None, inbounds={}, proxies={},
+                                 on_hold_expire_duration=None, concurrent_user_limit=count,
+                                 model_fields_set={"concurrent_user_limit"})
+        policy.validate_update(session, user, modify)
+        user.concurrent_user_limit = count
+        session.commit()
+        assert (settings.user_count_used, settings.used_traffic, settings.capacity_used, settings.money_balance_toman) == before
 
 
 def test_selected_user_limits_are_enforced_server_side(session):
@@ -608,49 +590,44 @@ def test_inbound_permissions_filter_and_protect_users(session, monkeypatch):
     assert policy.can_access_user(session, sudo, inaccessible)
 
 
-def test_deleting_weighted_user_releases_active_capacity(session):
-    admin, settings = add_admin(session, max_users=6, device_capacity_limit=6)
-    user = User(
-        username="weighted-delete",
-        admin_id=admin.id,
-        concurrent_user_limit=4,
-        status=UserStatus.active,
-    )
+@pytest.mark.parametrize("mode", ["USED_TRAFFIC", "ALLOCATED_TRAFFIC", "USER_CREDIT"])
+def test_deleting_user_releases_one_account_not_device_credit(session, mode):
+    admin, settings = add_admin(session, billing_mode=mode, max_users=1)
+    user = User(username="account-delete", admin_id=admin.id, concurrent_user_limit=4,
+                data_limit=None if mode == "USER_CREDIT" else GB, status=UserStatus.active)
     session.add(user)
     session.commit()
-    settings.capacity_used = 4
+    settings.user_count_used = 1
+    settings.used_traffic = GB if mode == "ALLOCATED_TRAFFIC" else 0
     session.commit()
-
     policy.capture_delete(session, user)
     session.delete(user)
     session.commit()
-
+    assert settings.user_count_used == 0
     assert settings.capacity_used == 0
-    assert policy.capacity_used(session, admin.id) == 0
+    assert settings.used_traffic == (GB if mode == "ALLOCATED_TRAFFIC" else 0)
+    assert policy.user_count_used(session, admin.id) == 0
+    policy.validate_create(session, admin.id, plan(data_limit=0 if mode == "USER_CREDIT" else GB))
+    assert settings.user_count_used == 1
 
 
-def test_concurrent_weighted_creates_cannot_exceed_capacity(session, monkeypatch):
+@pytest.mark.parametrize("mode", ["USED_TRAFFIC", "ALLOCATED_TRAFFIC"])
+def test_concurrent_accounts_with_multiple_devices_consume_one_slot_each(session, monkeypatch, mode):
     inbounds = [{"tag": "capacity", "protocol": "vless", "network": "tcp", "tls": "none"}]
     monkeypatch.setattr(policy.xray.config, "inbounds_by_protocol", {ProxyTypes.VLESS: inbounds})
     monkeypatch.setattr(policy.xray.config, "inbounds_by_tag", {"capacity": inbounds[0]})
-    admin, _ = add_admin(session, max_users=4, device_capacity_limit=4)
+    admin, _ = add_admin(session, billing_mode=mode, max_users=1,
+                        money_billing_enabled=True, money_balance_toman=1000000,
+                        last_positive_charge_toman=1000000)
     Session = session.info["session_factory"]
 
     def attempt(index: int):
         db = Session()
         try:
-            dbadmin = db.get(Admin, admin.id)
-            crud.create_user(
-                db,
-                UserCreate(
-                    expire=2_000_000_000,
-                    username=f"concurrent-{index}",
-                    proxies={"vless": {}},
-                    inbounds={"vless": ["capacity"]},
-                    concurrent_user_limit=3,
-                ),
-                admin=dbadmin,
-            )
+            crud.create_user(db, UserCreate(expire=2_000_000_000, data_limit=GB,
+                username=f"concurrent-{index}", proxies={"vless": {}},
+                inbounds={"vless": ["capacity"]}, concurrent_user_limit=3),
+                admin=db.get(Admin, admin.id))
             return True
         except policy.MarzhelpPolicyError:
             db.rollback()
@@ -660,9 +637,10 @@ def test_concurrent_weighted_creates_cannot_exceed_capacity(session, monkeypatch
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(attempt, range(2)))
-
     assert sorted(results) == [False, True]
-    assert policy.capacity_used(session, admin.id) == 3
+    assert policy.user_count_used(session, admin.id) == 1
+    session.expire_all()
+    assert session.get(MarzhelpAdminSettings, admin.id).capacity_used == 0
 
 
 def test_concurrent_creates_with_one_account_slot_only_one_succeeds(session, monkeypatch):

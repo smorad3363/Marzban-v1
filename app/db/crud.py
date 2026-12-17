@@ -475,7 +475,20 @@ def create_user(
     """
     from app.utils.user_duration import validate_new_user
     from app.utils import admin_hierarchy
-    validate_new_user(user, allow_unlimited=admin is not None and admin_hierarchy.is_owner(db, admin))
+    allow_unlimited = admin is not None and admin_hierarchy.is_owner(db, admin)
+    validate_new_user(user, allow_unlimited=allow_unlimited)
+    # Normalize every new entitlement, including legacy callers sending an
+    # absolute expiry. A new service starts at first observed connection use,
+    # never at provisioning or at a caller-supplied activation timeout.
+    from datetime import timezone
+    from app.models.user import UserStatusCreate
+    duration = user.on_hold_expire_duration if user.status == UserStatusCreate.on_hold else (
+        int(user.expire) - int(datetime.now(timezone.utc).timestamp()) if user.expire else None
+    )
+    if duration is not None and duration <= 0:
+        raise marzhelp_policy.MarzhelpPolicyError("duration_required", "A positive account duration is required")
+    user = user.model_copy(update={"status": UserStatusCreate.on_hold, "expire": None,
+                                   "on_hold_expire_duration": duration, "on_hold_timeout": None})
     excluded_inbounds_tags = user.excluded_inbounds
     proxies = []
     for proxy_type, settings in user.proxies.items():
@@ -589,9 +602,17 @@ def update_user(
     # Requests may have loaded this user before another transaction committed.
     # Price and apply the modification against the same locked current state.
     db.refresh(dbuser, with_for_update=True)
+    # Explicit removal of a waiting finite entitlement is Owner-only, just
+    # like clearing the absolute expiry of a started service.
+    if dbuser.expire is None and dbuser.on_hold_expire_duration and modify.expire == 0:
+        from app.utils import admin_hierarchy
+        if actor is None or dbuser.admin_id != getattr(actor, "id", None) or not admin_hierarchy.is_owner(db, actor):
+            raise marzhelp_policy.MarzhelpPolicyError("duration_required", "A positive account duration is required")
+        modify = modify.model_copy(update={"on_hold_expire_duration": 0, "status": UserStatus.active})
     # Re-enabling a waiting service cannot convert it to an unlimited one.
     if (modify.status == UserStatus.active and dbuser.expire is None
             and dbuser.on_hold_expire_duration and modify.expire in (None, 0)
+            and modify.on_hold_expire_duration != 0
             and operation == marzhelp_policy.UserUpdateOperation.edit):
         modify = modify.model_copy(update={"status": UserStatus.on_hold})
     fields = modify.model_fields_set
@@ -708,7 +729,7 @@ def update_user(
         dbuser.on_hold_timeout = modify.on_hold_timeout
 
     if modify.on_hold_expire_duration is not None:
-        dbuser.on_hold_expire_duration = modify.on_hold_expire_duration
+        dbuser.on_hold_expire_duration = modify.on_hold_expire_duration or None
 
     if modify.next_plan is not None:
         dbuser.next_plan = NextPlan(
@@ -1162,13 +1183,19 @@ def activate_waiting_user(db: Session, dbuser: User, now: datetime) -> Optional[
         return None
     duration = int(dbuser.on_hold_expire_duration or 0)
     if duration <= 0:
-        raise marzhelp_policy.MarzhelpPolicyError("duration_required", "Waiting user has no finite duration")
-    # online_at is recorded by the traffic collector, not subscription downloads.
-    # Preserve the legacy optional timeout for non-plan on-hold accounts.
-    from datetime import timezone
-    expire = int((observed_use or now).replace(tzinfo=timezone.utc).timestamp()) + duration
+        from app.utils import admin_hierarchy
+        if dbuser.admin is None or not admin_hierarchy.is_owner(db, dbuser.admin):
+            raise marzhelp_policy.MarzhelpPolicyError("duration_required", "Waiting user has no finite duration")
+        # Only Owner may have an unlimited service. There is no expiry clock.
+        expire = None
+    else:
+        # online_at is recorded by the traffic collector, not subscription downloads.
+        # Preserve the legacy timeout for existing accounts only; new accounts have none.
+        from datetime import timezone
+        expire = int((observed_use or now).replace(tzinfo=timezone.utc).timestamp()) + duration
     marzhelp_policy.validate_activation(db, dbuser)
-    marzhelp_policy.validate_start_expiration(db, dbuser, expire)
+    if expire is not None:
+        marzhelp_policy.validate_start_expiration(db, dbuser, expire)
     dbuser.expire = expire
     dbuser.on_hold_expire_duration = None
     dbuser.on_hold_timeout = None

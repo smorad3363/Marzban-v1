@@ -1,4 +1,4 @@
-export type BillingMode = "LEGACY_COMPAT" | "SEAT_CREDIT" | "USED_TRAFFIC" | "ALLOCATED_TRAFFIC" | "USER_CREDIT";
+export type BillingMode = "USED_TRAFFIC" | "ALLOCATED_TRAFFIC" | "USER_CREDIT";
 export type DashboardRange = "24h" | "7d" | "30d";
 export type DashboardUserStatus = "active" | "disabled" | "limited" | "expired" | "on_hold" | string;
 

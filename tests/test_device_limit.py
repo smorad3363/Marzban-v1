@@ -120,13 +120,12 @@ def test_auto_delete_uses_credit_guard_and_never_refunds_allocated_traffic(
     session.flush()
     policy_settings = MarzhelpAdminSettings(
         admin_id=admin.id,
+        billing_mode="ALLOCATED_TRAFFIC",
         total_traffic=allocated,
         used_traffic=allocated,
         calculate_volume="created_traffic",
         max_users=1,
         user_count_used=1,
-        device_capacity_limit=2,
-        capacity_used=2,
     )
     settings = DeviceLimitSettings(id=1, enabled=True, auto_delete_enabled=True)
     stage = DeviceLimitPenaltyStage(

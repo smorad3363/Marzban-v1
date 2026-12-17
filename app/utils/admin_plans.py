@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import time
 
 from sqlalchemy import and_, exists, func, or_, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app import xray
@@ -679,10 +680,17 @@ def _assignment_replay(
     username: str,
     operation_type: str,
     idempotency_key: str,
+    current_read: bool = False,
 ) -> tuple[User, UserPlanAssignment] | None:
-    assignment = db.query(UserPlanAssignment).filter(
+    query = db.query(UserPlanAssignment).filter(
         UserPlanAssignment.idempotency_key == idempotency_key
-    ).one_or_none()
+    )
+    if current_read:
+        # MySQL REPEATABLE READ keeps an older snapshot for ordinary SELECTs,
+        # even after another transaction commits and the user lock is acquired.
+        # Read the committed assignment before evaluating wallet/renewal limits.
+        query = query.with_for_update().populate_existing()
+    assignment = query.one_or_none()
     if assignment is None:
         return None
     user = db.get(User, assignment.user_id)
@@ -715,25 +723,37 @@ def create_user_from_plan(
     note: str | None,
     idempotency_key: str,
     access_group_id: int | None = None,
+    target: Admin | None = None,
+    waive_purchase: bool = False,
+    audit_request=None,
 ) -> tuple[User, UserPlanAssignment, bool]:
-    username = marzhelp_policy.customer_username(db, actor, username)
-    replay = _assignment_replay(
-        db,
-        actor=actor,
-        plan_id=plan_id,
-        username=username,
-        operation_type="create",
-        idempotency_key=idempotency_key,
-    )
+    beneficiary = target or actor
+    delegated = beneficiary.id != actor.id
+    if delegated or waive_purchase:
+        if not delegated or not admin_hierarchy.hierarchy_enabled(db) or not admin_hierarchy.is_owner(db, actor):
+            raise admin_hierarchy.HierarchyError("owner_only", "Only Owner can provision for another administrator")
+    username = marzhelp_policy.customer_username(db, beneficiary, username)
+    def find_replay():
+        replay = _assignment_replay(db, actor=actor, plan_id=plan_id, username=username,
+                                    operation_type="create", idempotency_key=idempotency_key)
+        if replay and delegated:
+            from app.db.models import AdminAuditLog
+            rows = db.query(AdminAuditLog).filter_by(admin_id=actor.id, action="user.create_from_plan", target_id=str(replay[0].id)).all()
+            details = next((row.details for row in rows if isinstance(row.details, dict) and row.details.get("idempotency_key") == idempotency_key), None)
+            if not details or details.get("owner_admin_id") != beneficiary.id or details.get("waive_purchase") != waive_purchase:
+                raise admin_hierarchy.HierarchyError("idempotency_conflict", "Purchase mode or destination differs from the original operation")
+        return replay
+
+    replay = find_replay()
     if replay:
         return replay[0], replay[1], False
-    if not can_use_plan(db, actor, plan_id):
+    if not can_use_plan(db, beneficiary, plan_id):
         raise admin_hierarchy.HierarchyError("plan_access_forbidden", "Plan is unavailable in this scope")
-    settings = db.get(MarzhelpAdminSettings, actor.id)
+    settings = db.get(MarzhelpAdminSettings, beneficiary.id)
     if settings and settings.user_creation_mode_id not in (1, 2):
         if settings.user_creation_mode_id != admin_hierarchy.USER_CREATION_MODE_IDS[admin_hierarchy.BOTH]:
             raise admin_hierarchy.HierarchyError("invalid_creation_mode", "Unknown user creation mode")
-    if not admin_hierarchy.is_owner(db, actor) and not admin_hierarchy.allows_plan_creation(settings):
+    if not admin_hierarchy.is_owner(db, beneficiary) and not admin_hierarchy.allows_plan_creation(settings):
         raise admin_hierarchy.HierarchyError("form_only", "This administrator can create users only with Form")
     plan = db.get(AdminUserPlan, plan_id)
     version = db.get(AdminUserPlanVersion, plan.current_version_id)
@@ -746,26 +766,19 @@ def create_user_from_plan(
         )
     from app.utils import access_groups
 
-    group_inbounds, _, _ = access_groups.validated_scope(db, access_group_id, actor.id)
+    group_inbounds, _, _ = access_groups.validated_scope(db, access_group_id, beneficiary.id)
     if plan.is_trial:
-        replay = _assignment_replay(
-            db,
-            actor=actor,
-            plan_id=plan_id,
-            username=username,
-            operation_type="create",
-            idempotency_key=idempotency_key,
-        )
+        replay = find_replay()
         if replay:
             return replay[0], replay[1], False
         from app.utils import trials
-        trials.consume_quota(db, actor, settings)
+        trials.consume_quota(db, beneficiary, settings)
     payload = _plan_user_payload(version, username, status, note, group_inbounds)
     try:
         user = crud.create_user(
             db,
             payload,
-            admin=actor,
+            admin=beneficiary,
             commit=False,
             apply_namespace=False,
             trial=bool(plan.is_trial),
@@ -782,36 +795,65 @@ def create_user_from_plan(
         )
         db.add(assignment)
         db.flush()
-        money_billing.charge_plan_purchase(
-            db,
-            buyer=actor,
-            actor=actor,
-            plan=plan,
-            version=version,
-            operation_type="create",
-            idempotency_key=idempotency_key,
-            user_id=user.id,
-        )
+        if not waive_purchase:
+            money_billing.charge_plan_purchase(
+                db,
+                buyer=beneficiary,
+                actor=actor,
+                plan=plan,
+                version=version,
+                operation_type="create",
+                idempotency_key=idempotency_key,
+                user_id=user.id,
+            )
+        if delegated:
+            from app.utils.audit import AuditLogService
+            AuditLogService.log(db, actor, "user.create_from_plan", "user",
+                f"Owner {actor.username} created user {user.username} for {beneficiary.username}",
+                target_id=user.id, target_name=user.username,
+                details={"plan_id": plan_id, "idempotency_key": idempotency_key,
+                         "owner_admin_id": beneficiary.id, "waive_purchase": waive_purchase},
+                request=audit_request, commit=False)
         db.commit()
         db.refresh(user)
         db.refresh(assignment)
         return user, assignment, True
     except IntegrityError:
         db.rollback()
-        replay = _assignment_replay(
-            db,
-            actor=actor,
-            plan_id=plan_id,
-            username=username,
-            operation_type="create",
-            idempotency_key=idempotency_key,
-        )
+        replay = find_replay()
         if replay:
             return replay[0], replay[1], False
         raise
 
 
 def renew_user_from_plan(
+    db: Session,
+    *,
+    actor: Admin,
+    user: User,
+    plan_id: int,
+    idempotency_key: str,
+    access_group_id: int | None = None,
+) -> tuple[User, UserPlanAssignment, bool]:
+    """Retry a rolled-back MySQL deadlock with the original operation identity."""
+    actor_id, user_id = actor.id, user.id
+    for attempt in range(3):
+        try:
+            return _renew_user_from_plan_once(
+                db, actor=db.get(Admin, actor_id), user=db.get(User, user_id),
+                plan_id=plan_id, idempotency_key=idempotency_key,
+                access_group_id=access_group_id,
+            )
+        except OperationalError as exc:
+            db.rollback()
+            mysql_code = getattr(getattr(exc, "orig", None), "args", [None])[0]
+            if mysql_code != 1213 or attempt == 2:
+                raise
+            time.sleep(0.02 * (attempt + 1))
+    raise AssertionError("unreachable")
+
+
+def _renew_user_from_plan_once(
     db: Session,
     *,
     actor: Admin,
@@ -844,6 +886,7 @@ def renew_user_from_plan(
         username=user.username,
         operation_type="renew",
         idempotency_key=idempotency_key,
+        current_read=True,
     )
     if replay:
         return replay[0], replay[1], False
@@ -884,6 +927,7 @@ def renew_user_from_plan(
         db.query(MarzhelpAdminSettings)
         .filter(MarzhelpAdminSettings.admin_id == user.admin_id)
         .with_for_update()
+        .populate_existing()
         .one()
     )
     mode = admin_billing.billing_mode(settings)

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request
 from sqlalchemy import exists, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import noload
@@ -113,6 +113,17 @@ def _target(db: Session, username: str) -> DBAdmin:
     target = crud.get_admin(db, username)
     if target is None:
         raise HTTPException(status_code=404, detail="Admin not found")
+    return target
+
+
+def _provisioning_target(db: Session, actor: DBAdmin, owner_admin: str | None) -> DBAdmin:
+    if not owner_admin or owner_admin == actor.username:
+        return actor
+    if not admin_hierarchy.hierarchy_enabled(db) or not admin_hierarchy.is_owner(db, actor):
+        raise HTTPException(status_code=403, detail={"code": "owner_only", "message": "Only Owner can provision for another administrator"})
+    target = _target(db, owner_admin)
+    if db.get(MarzhelpAdminSettings, target.id) is None:
+        raise HTTPException(status_code=403, detail={"code": "policy_missing", "message": "Administrator policy is missing"})
     return target
 
 
@@ -406,7 +417,7 @@ def _node_response(
         referral_referrer_admin_id=referral.referrer_admin_id if referral else None,
         referral_rate_bps=referral.rate_bps if referral else None,
         active_owner_freeze_event_id=active_owner_freeze_event_id,
-        billing_mode=admin_billing.billing_mode(settings) if settings else admin_billing.BillingMode.LEGACY_COMPAT,
+        billing_mode=None if owner_row else admin_billing.billing_mode(settings),
         can_create_admins=bool(settings.can_create_admins) if settings else False,
         can_delegate_admin_creation=(
             bool(settings.can_delegate_admin_creation) if settings else False
@@ -1588,7 +1599,7 @@ def account_summary(
         available_traffic=admin_hierarchy.available_credit(db, settings) if settings else None,
         renewal_enabled=bool(settings.renewal_enabled) if settings else True,
         renewal_remaining=settings.renewal_remaining if settings else None,
-        billing_mode=admin_billing.billing_mode(settings),
+        billing_mode=None if admin_hierarchy.is_owner(db, actor) else admin_billing.billing_mode(settings),
         money_billing_enabled=bool(settings.money_billing_enabled) if settings else False,
         money_balance_toman=int(settings.money_balance_toman or 0) if settings else 0,
         used_traffic_price_per_gib_toman=(
@@ -1674,8 +1685,9 @@ def get_user_plans(
 def get_available_user_plan_summaries(
     db: Session = Depends(get_db),
     admin: Admin = Depends(Admin.get_current),
+    owner_admin: str | None = None,
 ):
-    actor = _db_actor(db, admin)
+    actor = _provisioning_target(db, _db_actor(db, admin), owner_admin)
     plans = admin_plans.effective_plans_query(db, actor).order_by(AdminUserPlan.name, AdminUserPlan.id).all()
     return [
         PlanSummary(
@@ -1811,8 +1823,9 @@ def archive_plan_category(
 def get_access_groups(
     db: Session = Depends(get_db),
     admin: Admin = Depends(Admin.get_current),
+    owner_admin: str | None = None,
 ):
-    actor = _db_actor(db, admin)
+    actor = _provisioning_target(db, _db_actor(db, admin), owner_admin)
     return [access_groups.response(db, group) for group in access_groups.list_groups(db, actor)]
 
 
@@ -2019,12 +2032,21 @@ def create_user_from_plan(
     bg: BackgroundTasks,
     db: Session = Depends(get_db),
     admin: Admin = Depends(Admin.get_current),
+    owner_admin: str | None = None,
+    waive_purchase: bool = False,
 ):
     actor = _db_actor(db, admin)
+    target = _provisioning_target(db, actor, owner_admin)
+    delegated = target.id != actor.id
+    if waive_purchase and not delegated:
+        raise HTTPException(status_code=403, detail={"code": "owner_only", "message": "Select a destination administrator"})
     try:
         user, _, created = admin_plans.create_user_from_plan(
             db,
             actor=actor,
+            target=target if delegated else None,
+            waive_purchase=waive_purchase,
+            audit_request=request,
             plan_id=values.plan_id,
             username=values.username,
             status=values.status,
@@ -2036,8 +2058,9 @@ def create_user_from_plan(
         db.rollback()
         raise HTTPException(status_code=409, detail=user_creation_conflict_detail(exc)) from exc
     except Exception as exc:
+        db.rollback()
         _raise_domain(exc)
-    if created:
+    if created and not delegated:
         AuditLogService.log(
             db,
             actor,
@@ -2049,6 +2072,7 @@ def create_user_from_plan(
             details={"plan_id": values.plan_id, "idempotency_key": values.idempotency_key},
             request=request,
         )
+    if created:
         bg.add_task(xray.operations.add_user_by_id, user_id=user.id)
     return admin_plans.scoped_user_response(db, user, actor=actor)
 
@@ -2185,6 +2209,35 @@ def decide_user_deletion(request_id: int, values: DeletionDecision, request: Req
         from app.jobs.record_usages import flush_usage_without_restart
         bg.add_task(flush_usage_without_restart)
     return row
+
+
+@router.post('/account/restriction-followup')
+def restriction_followup(request_id: str | None = Query(None, max_length=128),
+                         message: str | None = Body(None, embed=True, max_length=500),
+                         db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    from app.utils import admin_alerts
+    try:
+        result = admin_alerts.request_restriction_followup(db, _db_actor(db, admin), request_id, message)
+        db.commit()
+        return result
+    except admin_hierarchy.HierarchyError as exc:
+        db.rollback()
+        raise HTTPException(status_code=429 if exc.code == 'followup_cooldown' else 409,
+                            detail={'code': exc.code, 'message': str(exc)}) from exc
+
+
+@router.post('/admin-management/alert-center/{incident_id}/reply')
+def restriction_followup_reply(incident_id: int, message: str = Body(..., embed=True, max_length=500),
+                               db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    from app.utils import admin_alerts
+    try:
+        result = admin_alerts.reply_restriction_followup(db, _db_actor(db, admin), incident_id, message)
+        db.commit()
+        return result
+    except admin_hierarchy.HierarchyError as exc:
+        db.rollback()
+        status = 403 if exc.code == 'followup_forbidden' else 429 if exc.code == 'followup_cooldown' else 409
+        raise HTTPException(status_code=status, detail={'code': exc.code, 'message': str(exc)}) from exc
 
 
 @router.get('/admin-management/alert-center')

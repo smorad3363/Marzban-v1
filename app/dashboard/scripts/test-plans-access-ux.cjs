@@ -15,7 +15,7 @@ const fixtures = {
   '/account/summary': { role: 'OWNER', account_status: 'ACTIVE', can_manage_plans: true },
   '/user-plans': [plan], '/plan-categories': [{ id: 1, name: 'Standard', description: null, plan_count: 1 }],
   '/access-groups': [group, { ...group, id: 2, name: 'Legacy network', admin_access_restricted: false, active_user_count: 0 }],
-  '/access-group-network-options': [{ tag: 'alpha', protocol: 'vless', network: 'tcp', hosts: [{ id: 1, remark: 'First' }] }, { tag: 'beta', protocol: 'vless', network: 'ws', hosts: [{ id: 7, remark: 'Second' }] }],
+  '/access-group-network-options': [{ tag: 'alpha', protocol: 'vless', network: 'tcp', port: '8080,8443', hosts: [{ id: 1, remark: 'First' }] }, { tag: 'beta', protocol: 'vless', network: 'ws', port: 443, hosts: [{ id: 7, remark: 'Second' }] }],
   '/nodes': [], '/admin-management?offset=0&limit=100': { admins: [{ id: 3, username: 'reseller_one', role: 'ADMIN', account_status: 'ACTIVE' }, { id: 4, username: 'reseller_two', role: 'ADMIN', account_status: 'ACTIVE' }], total: 2 },
 };
 const fetch = (url, options) => options?.method
@@ -43,14 +43,16 @@ function loadSource(file) {
 }
 Module._load = function (name, parent, ...rest) {
   if (parent?.filename.startsWith(root)) {
+    if (name === './alerts/presentation') return { alertTime:v=>v, fa:v=>String(v) };
     if (name === '@chakra-ui/react') return mockChakra;
     if (name === 'service/http') return { fetch };
     if (name === 'hooks/useGetUser') return { default: () => ({ getUserIsPending: false }) };
+    if (name === 'components/RestrictionFollowup') return loadSource(path.join(root, 'components/RestrictionFollowup.tsx'));
     if (name === 'components/AppShell') return { AppShell: ({ children }) => children };
     if (name === 'design-system/Console') return Object.fromEntries(['PageHeader', 'Surface', 'SectionHeader', 'EmptyState'].map(n => [n, ({ children, title, description, text, actions }) => React.createElement('div', {}, title || text, description, actions, children)]));
     if (name === 'components/AccessGroupManager') return { AccessGroupManager: () => React.createElement('group-workspace') };
     if (name === 'react-router-dom') return { useSearchParams: () => React.useState(new URLSearchParams()) };
-    if (name === 'utils/apiError') return { localizedApiError: error => error?.message || 'Failure' };
+    if (name === 'utils/apiError') return { localizedApiError: error => error?.message || 'Failure', apiErrorInfo: error => ({ code: 'REQUEST_FAILED', message: error?.message || 'Failure', field: null, requestId: null, status: 0 }) };
     if (name === 'utils/formatByte') return { formatBytes: value => `${value / GIB} GB` };
     if (name.startsWith('components/plans/') || name === 'utils/accessGroupScope') return loadSource(path.join(root, name + (name.endsWith('CatalogPager') ? '.tsx' : '.ts')));
   }
@@ -87,6 +89,7 @@ async function mount(Component, account) {
   assert.equal(g.root.findAllByType('form').length, 0, 'Group form must start closed');
   assert.ok(text(g.toJSON()).includes('فقط مالک'), 'Restricted empty group must have the correct badge');
   await act(async () => { click(g, 'گروه دسترسی جدید'); await flush(); });
+  assert.ok(text(g.toJSON()).includes('8080,8443'), 'Multiport inbound must remain visible and selectable');
   await act(async () => {
     g.root.findAllByType('input').find(n => n.props.maxLength === 128).props.onChange({ target: { value: 'New network' } });
     checkbox(g, 'alpha').props.onChange({ target: { checked: true } });
@@ -109,6 +112,7 @@ async function mount(Component, account) {
   g.unmount(); groups.client.clear(); requests.length = 0;
 
   const plans = await mount(Plans, { role: 'OWNER', account_status: 'ACTIVE', can_manage_plans: true }); const p = plans.renderer;
+  assert.equal(p.root.findAllByType("group-workspace").length, 1, "Owner sees both lists without switching tabs");
   assert.equal(p.root.findAllByType('input').some(n => n.props.placeholder === 'username'), false, 'Quick user fields must not be repeated on the plan list');
   await act(async () => { click(p, 'ساخت کاربر'); await flush(); });
   await act(async () => { p.root.findAllByType('input').find(n => n.props.placeholder === 'username').props.onChange({ target: { value: 'customer_one' } }); p.root.findAllByType('select').find(n => n.children.some(child => typeof child !== 'string' && child.type === 'option' && text(child) === 'انتخاب دسترسی شبکه')).props.onChange({ target: { value: '1' } }); });

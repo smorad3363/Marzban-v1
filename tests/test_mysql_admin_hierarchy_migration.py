@@ -173,7 +173,7 @@ def _assert_mysql_credit_concurrency(engine: sa.Engine) -> None:
     seed.add(SystemOwner(id=1, admin_id=owner.id))
     seed.add_all(
         [
-            MarzhelpAdminSettings(admin_id=owner.id, total_traffic=None),
+            MarzhelpAdminSettings(admin_id=owner.id, billing_mode=None, total_traffic=None),
             MarzhelpAdminSettings(admin_id=child.id, total_traffic=0),
         ]
     )
@@ -257,78 +257,121 @@ def _assert_mysql_preloaded_wallet_concurrency(engine: sa.Engine) -> None:
         assert verify.get(MarzhelpAdminSettings, admin_id).money_balance_toman == 80
 
 
-def _assert_mysql_seat_renewal_idempotency(engine: sa.Engine) -> None:
-    factory = sessionmaker(bind=engine, expire_on_commit=False)
-    seed = factory()
-    admin = Admin(
-        username="stage5-mysql-seat-admin",
-        hashed_password="x",
-        is_sudo=False,
-        role_id=2,
-    )
-    seed.add(admin)
-    seed.flush()
-    settings = MarzhelpAdminSettings(
-        admin_id=admin.id,
-        billing_mode="SEAT_CREDIT",
-        device_capacity_limit=10,
-        capacity_used=2,
-        renewal_enabled=True,
-    )
-    user = User(
-        username="stage5-mysql-seat-user",
-        admin_id=admin.id,
-        status=UserStatus.active,
-        concurrent_user_limit=2,
-    )
-    seed.add_all([settings, user])
-    seed.commit()
-    admin_id, user_id = admin.id, user.id
-    seed.close()
+def _assert_mysql_account_plan_renewal_idempotency(engine: sa.Engine, monkeypatch) -> None:
+    from threading import Barrier
+    from app.db.models import AdminMoneyTransaction, UserPlanAssignment
+    from app.models.admin_hierarchy import AccessGroupInput, PlanCreate, PlanVersionInput
+    from app.utils import access_groups, admin_plans
+    from test_stage5_restricted_creation_namespace import _network
 
-    def renew():
-        session = factory()
-        try:
-            locked_settings = (
-                session.query(MarzhelpAdminSettings)
-                .filter(MarzhelpAdminSettings.admin_id == admin_id)
-                .with_for_update()
-                .one()
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    with factory() as seed:
+        owner = Admin(username="canonical-plan-owner", hashed_password="x", is_sudo=True)
+        child = Admin(username="canonical-plan-admin", hashed_password="x", is_sudo=False)
+        seed.add_all([owner, child])
+        seed.commit()
+        admin_hierarchy.set_owner(seed, owner.username)
+        settings = seed.get(MarzhelpAdminSettings, child.id)
+        settings.billing_mode = "USER_CREDIT"
+        settings.user_creation_mode_id = admin_hierarchy.USER_CREATION_MODE_IDS[admin_hierarchy.PLAN_ONLY]
+        settings.max_users = 1
+        settings.money_billing_enabled = True
+        settings.money_balance_toman = 400
+        settings.last_positive_charge_toman = 400
+        settings.renewal_remaining = 1
+        seed.commit()
+        tag, host = _network(seed, monkeypatch)
+        plan = admin_plans.create_plan(seed, owner, PlanCreate(
+            name="canonical unlimited", allowed_admin_ids=[child.id],
+            version=PlanVersionInput(data_limit=0, price_toman=200, duration_days=30, concurrent_user_limit=2),
+        ))
+        group = access_groups.create(seed, owner, AccessGroupInput(
+            name="canonical account renewal network", inbounds=[tag], hosts={tag:[host.id]},
+        ))
+        user, _, created = admin_plans.create_user_from_plan(
+            seed, actor=child, plan_id=plan.id, username="canonical-renew-user",
+            status="active", note=None, access_group_id=group.id,
+            idempotency_key="canonical-mysql-create",
+        )
+        assert created and settings.money_balance_toman == 200
+        assert settings.user_count_used == 1
+        admin_id, user_id, plan_id = child.id, user.id, plan.id
+        assert user.status == UserStatus.on_hold and user.expire is None
+
+    ready = Barrier(2)
+    def renew(_):
+        with factory() as session:
+            user = session.get(User, user_id)
+            actor = session.get(Admin, admin_id)
+            ready.wait(timeout=10)
+            _, _, created = admin_plans.renew_user_from_plan(
+                session, actor=actor, user=user, plan_id=plan_id,
+                idempotency_key="canonical-mysql-renew-once",
             )
-            marzhelp_policy.consume_seat_renewal(
-                session,
-                locked_settings,
-                user=session.get(User, user_id),
-                seat_cost=2,
-                idempotency_key="stage5-mysql-same-renewal",
-                plan_id=501,
-                version_id=502,
-            )
-            session.commit()
-            return "consumed"
-        except IntegrityError:
-            session.rollback()
-            return "duplicate"
-        finally:
-            session.close()
+            return created
 
     with ThreadPoolExecutor(max_workers=2) as executor:
-        outcomes = list(executor.map(lambda _: renew(), range(2)))
+        assert sorted(executor.map(renew, range(2))) == [False, True]
 
-    verify = factory()
-    try:
-        assert sorted(outcomes) == ["consumed", "duplicate"]
-        assert verify.get(MarzhelpAdminSettings, admin_id).capacity_used == 4
-        transactions = (
-            verify.query(MarzhelpAccountingTransaction)
-            .filter_by(admin_id=admin_id, operation_type="plan_renew_seat")
-            .all()
+    with factory() as verify:
+        settings = verify.get(MarzhelpAdminSettings, admin_id)
+        user = verify.get(User, user_id)
+        assert settings.money_balance_toman == 0
+        assert settings.user_count_used == 1
+        assert settings.capacity_used == 0
+        assert settings.renewal_remaining == 0
+        assert settings.renewals_used == 1
+        assert user.expire is None and user.on_hold_expire_duration == 60 * 86400
+        assert verify.query(UserPlanAssignment).filter_by(user_id=user_id, operation_type="renew").count() == 1
+        assert verify.query(AdminMoneyTransaction).filter_by(admin_id=admin_id, operation_type="plan_renew").count() == 1
+
+    # Independent purchases must also survive contention on the wallet and
+    # idempotency index without leaking a deadlock or losing a debit.
+    with factory() as seed:
+        settings = seed.get(MarzhelpAdminSettings, admin_id)
+        settings.max_users = 2
+        settings.renewal_remaining = 2
+        settings.money_balance_toman = 600
+        settings.last_positive_charge_toman = 600
+        seed.commit()
+        first = seed.get(User, user_id)
+        second, _, created = admin_plans.create_user_from_plan(
+            seed, actor=seed.get(Admin, admin_id), plan_id=plan_id,
+            username="canonical-second-user", status="active", note=None,
+            access_group_id=first.access_group_id,
+            idempotency_key="canonical-mysql-create-second",
         )
-        assert len(transactions) == 1
-        assert transactions[0].renewal_delta == 1
-        assert transactions[0].details["seat_cost"] == 2
-    finally:
-        verify.close()
+        assert created and settings.money_balance_toman == 400
+        second_id = second.id
+    ready = Barrier(2)
+    def renew_independent(target_id):
+        with factory() as session:
+            user = session.get(User, target_id)
+            actor = session.get(Admin, admin_id)
+            ready.wait(timeout=10)
+            _, _, created = admin_plans.renew_user_from_plan(
+                session, actor=actor, user=user, plan_id=plan_id,
+                idempotency_key=f"canonical-mysql-independent-{target_id}",
+            )
+            return created
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        assert list(executor.map(renew_independent, (user_id, second_id))) == [True, True]
+    with factory() as verify:
+        settings = verify.get(MarzhelpAdminSettings, admin_id)
+        assert settings.money_balance_toman == 0
+        assert settings.user_count_used == 2 and settings.capacity_used == 0
+        assert settings.renewal_remaining == 0 and settings.renewals_used == 3
+        assert verify.get(User, user_id).on_hold_expire_duration == 90 * 86400
+        assert verify.get(User, second_id).on_hold_expire_duration == 60 * 86400
+        assert verify.query(AdminMoneyTransaction).filter_by(admin_id=admin_id, operation_type="plan_renew").count() == 3
+
+    # Active MySQL schema cannot store either retired commercial mode.
+    for retired in ("LEGACY_COMPAT", "SEAT_CREDIT"):
+        with factory() as verify:
+            with pytest.raises(sa.exc.DBAPIError):
+                verify.execute(sa.text("UPDATE marzhelp_admin_settings SET billing_mode=:mode WHERE admin_id=:id"), {"mode": retired, "id": admin_id})
+            verify.rollback()
+            assert verify.get(MarzhelpAdminSettings, admin_id).billing_mode == "USER_CREDIT"
 
 
 def _assert_mysql_stage7_freeze_and_referral_concurrency(engine: sa.Engine) -> None:
@@ -464,7 +507,7 @@ def test_mysql_hierarchy_fresh_legacy_partial_and_rerun(monkeypatch):
         _assert_extended_schema(connection)
     _assert_mysql_credit_concurrency(engine)
     _assert_mysql_preloaded_wallet_concurrency(engine)
-    _assert_mysql_seat_renewal_idempotency(engine)
+    _assert_mysql_account_plan_renewal_idempotency(engine, monkeypatch)
     _assert_mysql_stage7_freeze_and_referral_concurrency(engine)
 
     # Supported expand path: current Stage 6 schema/data to Stage 7 head.
@@ -485,7 +528,7 @@ def test_mysql_hierarchy_fresh_legacy_partial_and_rerun(monkeypatch):
                 "VALUES (301, 'LEGACY_COMPAT', 900, 4, 1)"
             )
         )
-    _upgrade(MYSQL_URL, "head")
+    _upgrade(MYSQL_URL, "2a1b3c4d5e60")
     with engine.begin() as connection:
         _assert_extended_schema(connection)
         assert connection.execute(
@@ -499,6 +542,14 @@ def test_mysql_hierarchy_fresh_legacy_partial_and_rerun(monkeypatch):
                 "FROM marzhelp_admin_settings WHERE admin_id = 301"
             )
         ).one() == ("LEGACY_COMPAT", 900, 4, 1)
+
+    with pytest.raises(RuntimeError, match="Resolve legacy non-Owner billing"):
+        _upgrade(MYSQL_URL, "head")
+    with engine.begin() as connection:
+        connection.execute(sa.text("UPDATE marzhelp_admin_settings SET billing_mode='ALLOCATED_TRAFFIC' WHERE admin_id=301"))
+    _upgrade(MYSQL_URL, "head")
+    with engine.begin() as connection:
+        assert connection.execute(sa.text("SELECT billing_mode,total_traffic,trial_quota,trials_used FROM marzhelp_admin_settings WHERE admin_id=301")).one() == ("ALLOCATED_TRAFFIC", 900, 4, 1)
 
     _reset_test_schema(engine)
     _upgrade(MYSQL_URL, "a41c8e7d5b92")
@@ -524,7 +575,7 @@ def test_mysql_hierarchy_fresh_legacy_partial_and_rerun(monkeypatch):
             )
         )
 
-    _upgrade(MYSQL_URL, "head")
+    _upgrade(MYSQL_URL, "2a1b3c4d5e60")
     with engine.begin() as connection:
         _assert_extended_schema(connection)
         legacy_admin_rows = connection.execute(
@@ -551,5 +602,13 @@ def test_mysql_hierarchy_fresh_legacy_partial_and_rerun(monkeypatch):
         module.upgrade()
         assert connection.scalar(sa.text("SELECT COUNT(*) FROM admin_roles")) == 3
         assert connection.scalar(sa.text("SELECT COUNT(*) FROM admin_hierarchy_settings")) == 1
+
+    with pytest.raises(RuntimeError, match="Resolve legacy non-Owner billing"):
+        _upgrade(MYSQL_URL, "head")
+    with engine.begin() as connection:
+        connection.execute(sa.text("UPDATE marzhelp_admin_settings SET billing_mode='ALLOCATED_TRAFFIC' WHERE admin_id=202"))
+    _upgrade(MYSQL_URL, "head")
+    with engine.begin() as connection:
+        assert connection.execute(sa.text("SELECT renewal_limit,renewals_used,renewal_remaining,billing_mode FROM marzhelp_admin_settings WHERE admin_id=202")).one() == (7,2,5,"ALLOCATED_TRAFFIC")
 
     engine.dispose()

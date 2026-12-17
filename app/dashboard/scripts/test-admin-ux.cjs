@@ -105,10 +105,14 @@ assert.ok(admins.includes("<FilterButton") && !admins.includes("filtersDisclosur
 
 // v1.1.21 uses explicit page actions; the earlier floating-launcher assertions were stale on the baseline.
 assert.ok(overview.includes("<PageHeader") && overview.includes("<Metric"), "dashboard must use shared presentation primitives");
-assert.ok(overview.includes('<Chart type="area"') && overview.includes('<Chart type="donut"'), "dashboard must preserve traffic and status charts");
+// The approved compact status distribution replaces the large donut; its underlying
+// actual status values and labels remain visible beside the traffic chart.
+assert.ok(overview.includes('<Chart type="area"') && overview.includes('data-testid="status-distribution"') && overview.includes('statusItems.filter(item => item.value > 0)') && overview.includes('statusItems.map((item) =>') && overview.includes('fa(item.value)'), "dashboard must preserve real traffic and all status values");
 assert.ok(overview.includes("useChartPalette") && overview.includes("traffic_range=${range}"), "charts must follow the theme without changing range requests");
 assert.ok(appShell.includes("{isOwner && ("), "infrastructure dialogs must remain Owner-only");
 assert.ok(nodesWorkspace.includes('fetch("/nodes/bandwidth")') && nodesWorkspace.includes("nodes-live-bandwidth"), "Node Management must retain its bounded bandwidth query");
+assert.ok(nodesWorkspace.includes("onClick={copyCertificate}") && nodesWorkspace.includes('download="ssl_client_cert.pem"') && !nodesWorkspace.includes("showCertificate"), "certificate copy/download must replace raw certificate display");
+assert.ok(nodesWorkspace.includes('aria-controls={`node-editor-${row.key}`}' ) && nodesWorkspace.includes("<NodeOperationalDetail row={row} />") && nodesWorkspace.includes('key={row.key} node={row.node}'), "node configuration and operational detail must be inline");
 assert.ok(dashboardStyles.includes("--panel-accent-soft") && dashboardStyles.includes(".chakra-ui-dark") && dashboardStyles.includes(".chakra-ui-light") && dashboardStyles.includes("prefers-reduced-motion"), "one design system must provide both themes and reduced motion");
 assert.ok(overview.includes('refetchInterval: 30000') && overview.includes('keepPreviousData: true'), "dashboard must preserve bounded polling");
 assert.ok(!dashboard.includes("<AdminCreditSummary") && !dashboard.includes("<Statistics"), "dashboard must not repeat legacy summaries");
@@ -123,9 +127,11 @@ assert.ok(filters.includes("CreateUserFromPlan") && !filters.includes('to="/plan
 assert.ok(!usersTable.includes('user_creation_mode !== "PLAN_ONLY"'), "empty user state must not fail open while account policy is loading");
 assert.ok(usersTable.includes("CreateUserFromPlan") && !usersTable.includes('to="/plans/"'), "empty state must offer scoped Plan creation");
 assert.ok(usersTable.includes('account.data?.account_status !== "ACTIVE"'), "suspended Admin user table must be read-only");
-assert.ok(usersTablePro.includes('tableLayout: "fixed"') && !usersTablePro.includes('minW="1680px"'), "dense user table must fit the available desktop width without a forced minimum width");
-assert.ok(usersTablePro.includes('overflowX="auto"') && usersTablePro.includes('aria-label="کارت‌های کاربران"'), "readable desktop tables must scroll inside their frame and have a mobile card view");
-assert.ok(usersTablePro.includes("<MenuButton") && usersTablePro.includes("عملیات بیشتر") && usersTablePro.includes('label="کپی لینک اشتراک"') && usersTablePro.includes('label="حذف کاربر"'), "user row must keep primary actions direct and move secondary actions into a compact overflow menu");
+// The approved responsive user-card workspace replaced the table and overflow menu.
+// test-user-cards.cjs exercises the single rendered card and every direct action.
+assert.ok(usersTablePro.includes('className="user-card-grid"') && !usersTablePro.includes('minW="1680px"'), "user cards must fit the available width");
+assert.ok(usersTablePro.includes('aria-label="کارت‌های کاربران"') && usersTablePro.includes('as="article"'), "user cards must remain accessible at desktop and mobile widths");
+assert.ok(usersTablePro.includes('className="user-card-actions"') && usersTablePro.includes('label="کپی لینک اشتراک"') && usersTablePro.includes('label="حذف کاربر"'), "user cards must preserve direct copy and delete actions");
 assert.ok(overview.includes('accountData?.account_status === "ACTIVE"'), "suspended Admin dashboard actions must be hidden");
 assert.ok(userDialog.includes('insetInlineStart={3}'), "RTL modal close button must stay opposite the title");
 assert.ok(userDialog.includes('my="3"'), "user modal must reserve top and bottom viewport margins");
@@ -138,7 +144,8 @@ assert.ok(auditLogs.includes("advancedFiltersOpen"), "audit advanced filters mus
 assert.ok(header.includes("mobileMenuOpen"), "mobile navigation must be collapsed by default");
 assert.ok(overview.includes("<PageHeader"), "dashboard must expose one consistent page heading");
 assert.ok(overview.includes("وضعیت نودها"), "dashboard Owner node summary missing");
-assert.ok(read("src/pages/Users.tsx").includes("mobileUsersOpen"), "Users must retain its mobile visibility toggle");
+const usersPage = read("src/pages/Users.tsx");
+assert.ok(usersPage.includes('aria-expanded={analyticsOpen}') && usersPage.includes('aria-controls="users-analytics"') && usersPage.includes('hidden={!analyticsOpen}') && usersPage.includes("<UsersTablePro />"), "approved responsive users workspace must keep cards visible and analytics collapsed by default");
 assert.ok(http.includes('import.meta.env.VITE_BASE_API || "/api/"'), "production login must retain the /api/ fallback");
 assert.ok(appShell.includes("{isOwner && (") && appShell.includes("<CoreSettingsModal />") && appShell.includes("<HostsDialog />") && appShell.includes("<NodesDialog />"), "Owner-only infrastructure dialogs must be globally mounted without querying restricted APIs for children");
 assert.ok(hostsContext.includes('fetch<HostUpdateImpact>("/hosts/impact"'), "Host save must preview Access Group/User impact");

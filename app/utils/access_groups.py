@@ -132,10 +132,43 @@ def _replace_admin_access(
     # Retained grants are not new assignments. Recreating them would reject
     # network maintenance whenever a previously authorized Admin is suspended.
     # Newly granted IDs still pass the persistence role/hierarchy/scope guard.
+    new_grants = persisted_ids - existing_ids
     db.add_all(
         AccessGroupAdminAccess(access_group_id=group.id, admin_id=admin_id)
-        for admin_id in sorted(persisted_ids - existing_ids)
+        for admin_id in sorted(new_grants)
     )
+    # A grant made from the group editor must also open an explicitly
+    # restricted Admin policy. Ancestor and network ceilings still apply.
+    for admin_id in sorted(new_grants - {group.owner_admin_id}):
+        settings = db.get(MarzhelpAdminSettings, admin_id)
+        if settings is not None and settings.access_group_ids is not None:
+            settings.access_group_ids = sorted(set(settings.access_group_ids) | {group.id})
+
+
+def grant_selected_groups(db: Session, actor: Admin, target: Admin, group_ids: list[int] | None) -> None:
+    """Authorize explicit Admin-form selections in the caller's transaction.
+
+    Owner can grant restricted groups; other managers can only delegate
+    access they already possess. Public groups stay public.
+    """
+    if group_ids is None:
+        return
+    owner = admin_hierarchy.is_owner(db, actor)
+    db.flush()
+    for group_id in sorted(set(group_ids)):
+        group = db.query(AccessGroup).filter(AccessGroup.id == group_id, AccessGroup.archived_at.is_(None)).with_for_update().first()
+        if group is None:
+            raise admin_hierarchy.HierarchyError("access_group_unavailable", "Access Group is unavailable")
+        if not owner:
+            validated_scope(db, group.id, actor.id)
+        inbounds, _, _ = _validated_network_scope(db, group.id)
+        _require_admin_network_scope(db, inbounds, target.id)
+        grants = set(_permission_admin_ids(db, group.id))
+        if owner and grants and target.id not in grants:
+            db.add(AccessGroupAdminAccess(access_group_id=group.id, admin_id=target.id))
+            db.flush()
+        validated_scope(db, group.id, target.id)
+
 
 
 def _scope(db: Session, group_id: int) -> tuple[set[str], dict[str, set[int]], set[int]]:

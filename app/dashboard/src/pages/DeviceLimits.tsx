@@ -1,4 +1,4 @@
-import { PageHeader } from "design-system/Console";
+import { PageHeader, FormSection } from "design-system/Console";
 import {
   Alert,
   AlertIcon,
@@ -140,11 +140,11 @@ const SettingsSection: FC<{
         color="var(--panel-text)"
         borderWidth="1px"
         borderColor="var(--panel-border)"
-        borderRadius={{ base: "16px", md: "20px" }}
+        borderRadius="var(--radius-panel)"
         boxShadow="panel"
         overflow="hidden"
       >
-        <HStack p={{ base: 4, md: 5 }} borderBottomWidth="1px" borderColor="var(--panel-border)" align="start">
+        <HStack className="console-toolbar" p={{ base: 4, md: 5 }} borderBottomWidth="1px" borderColor="var(--panel-border)" align="start">
           <Box p={2.5} borderRadius="11px" bg="rgba(34,197,94,.1)" color="var(--panel-success)"><TuneIcon /></Box>
           <Box minW={0}>
             <Text fontWeight="700">{t("deviceLimit.runtimeSettings")}</Text>
@@ -162,14 +162,15 @@ const SettingsSection: FC<{
         </HStack>
 
         <Box p={{ base: 4, md: 5 }}>
-          <Text fontWeight="700" mb={3}>{t("deviceLimit.capabilities")}</Text>
-          <SimpleGrid columns={{ base: 1, md: 3 }} gap={3} mb={5}>
+          <Stack spacing={5}>
+          <FormSection title={t("deviceLimit.capabilities")}>
+          <SimpleGrid columns={{ base: 1, md: 3 }} gap={3}>
             {([
               ["device_slots_enabled", "deviceLimit.capabilitySlots", "deviceLimit.capabilitySlotsHelp"],
               ["ip_detection_enabled", "deviceLimit.capabilityIp", "deviceLimit.capabilityIpHelp"],
               ["client_fingerprint_enabled", "deviceLimit.capabilityClient", "deviceLimit.capabilityClientHelp"],
             ] as const).map(([key, label, help]) => (
-              <FormControl key={key} p={3} borderWidth="1px" borderColor={form[key] ? "rgba(34,197,94,.48)" : "var(--panel-border)"} borderRadius="10px" bg={form[key] ? "rgba(34,197,94,.06)" : "transparent"}>
+              <FormControl key={key}>
                 <Checkbox colorScheme="primary" isChecked={form[key]} onChange={(event) => setForm((current) => ({ ...current, [key]: event.target.checked }))}>
                   {t(label)}
                 </Checkbox>
@@ -177,8 +178,9 @@ const SettingsSection: FC<{
               </FormControl>
             ))}
           </SimpleGrid>
-          <Text fontWeight="700" mb={3}>{t("deviceLimit.detectionTiming")}</Text>
-          <SimpleGrid columns={{ base: 1, md: 2, xl: 3 }} gap={5}>
+          </FormSection>
+          <FormSection title={t("deviceLimit.detectionTiming")}>
+          <SimpleGrid minChildWidth="min(100%, 15rem)" gap={3}>
             <FormControl isDisabled={!form.ip_detection_enabled}>
               <FormLabel>{t("deviceLimit.checkInterval")}</FormLabel>
               <Input dir="ltr" type="number" min={10} max={3600} value={form.check_interval_seconds} onChange={(event) => numberField("check_interval_seconds", event.target.value)} />
@@ -224,14 +226,16 @@ const SettingsSection: FC<{
               <FormHelperText color="var(--panel-text-muted)">{t("deviceLimit.autoDeleteHelp")}</FormHelperText>
             </FormControl>
           </SimpleGrid>
-          <HStack mt={5} justify="end">
+          </FormSection>
+          </Stack>
+          <HStack className="console-node-actions" mt={5} justify="end">
             <Button type="submit" minH="44px" colorScheme="primary" color="var(--panel-accent-contrast)" isLoading={saveSettings.isLoading}>{t("save")}</Button>
           </HStack>
         </Box>
       </Card>
 
-      <Card bg="var(--panel-surface)" color="var(--panel-text)" borderWidth="1px" borderColor="var(--panel-border)" borderRadius={{ base: "16px", md: "20px" }} boxShadow="panel" overflow="hidden">
-        <HStack p={{ base: 4, md: 5 }} borderBottomWidth="1px" borderColor="var(--panel-border)">
+      <Card bg="var(--panel-surface)" color="var(--panel-text)" borderWidth="1px" borderColor="var(--panel-border)" borderRadius="var(--radius-panel)" boxShadow="panel" overflow="hidden">
+        <HStack className="console-toolbar" p={{ base: 4, md: 5 }} borderBottomWidth="1px" borderColor="var(--panel-border)">
           <Box p={2.5} borderRadius="11px" bg="rgba(234,179,8,.1)" color="var(--panel-warning)"><WarningIcon /></Box>
           <Box>
             <Text fontWeight="700">{t("deviceLimit.penaltyStages")}</Text>
@@ -297,8 +301,8 @@ const IncidentSection: FC = () => {
   );
 
   return (
-    <Card mt={5} bg="var(--panel-surface)" color="var(--panel-text)" borderWidth="1px" borderColor="var(--panel-border)" borderRadius={{ base: "16px", md: "20px" }} boxShadow="panel" overflow="hidden">
-      <HStack p={{ base: 4, md: 5 }} borderBottomWidth="1px" borderColor="var(--panel-border)" align="start" flexWrap="wrap">
+    <Card mt={5} bg="var(--panel-surface)" color="var(--panel-text)" borderWidth="1px" borderColor="var(--panel-border)" borderRadius="var(--radius-panel)" boxShadow="panel" overflow="hidden">
+      <HStack className="console-toolbar" p={{ base: 4, md: 5 }} borderBottomWidth="1px" borderColor="var(--panel-border)" align="start" flexWrap="wrap">
         <Box p={2.5} borderRadius="11px" bg="rgba(239,68,68,.1)" color="var(--panel-danger)"><WarningIcon /></Box>
         <Box minW={0}>
           <Text fontWeight="700">{t("deviceLimit.incidents")}</Text>

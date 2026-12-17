@@ -1,4 +1,4 @@
-import { PageHeader } from "design-system/Console";
+import { PageHeader, SectionHeader } from "design-system/Console";
 import {
   Alert,
   AlertIcon,
@@ -68,7 +68,7 @@ type SectionItem = {
 const sections: SectionItem[] = [
   { id: "base-pricing", title: "قیمت‌گذاری پایه", caption: "فرم آزاد و مدت‌ها" },
   { id: "backup", title: "پشتیبان‌گیری", caption: "بکاپ و بازیابی آفلاین" },
-  { id: "branding", title: "هویت پنل", caption: "نام، لوگو و صفحه ورود" },
+  { id: "branding", title: "هویت پنل", caption: "نام و صفحه ورود" },
 ];
 
 const scheduleLabels: Record<string, string> = {
@@ -95,23 +95,19 @@ const Section: FC<{
   children: ReactNode;
 }> = ({ id, title, description, children }) => (
   <Card
+    className="console-settings-section"
     id={id}
     tabIndex={-1}
     scrollMarginTop="24px"
-    p={{ base: 4, md: 6 }}
+    p={{ base: 3, md: 4 }}
     borderWidth="1px"
     borderColor="var(--panel-border)"
     borderRadius="var(--radius-panel)"
     boxShadow="var(--shadow-panel)"
     bg="var(--panel-surface)"
   >
-    <Stack spacing={1}>
-      <Heading size="md">{title}</Heading>
-      <Text color="var(--panel-text-muted)" _dark={{ color: "var(--panel-text-muted)" }} fontSize="sm" lineHeight="1.9">
-        {description}
-      </Text>
-    </Stack>
-    <Box mt={5}>{children}</Box>
+    <SectionHeader title={title} description={description} />
+    <Box mt={3}>{children}</Box>
   </Card>
 );
 
@@ -258,7 +254,7 @@ export const Settings: FC = () => {
 
   return (
     <AppShell>
-      <Stack spacing={6}>
+      <Stack spacing={4}>
         <PageHeader eyebrow="تنظیمات فضای کاری" title="پیکربندی" description="تنظیمات سراسری پنل، ظاهر، قیمت‌گذاری و پشتیبان‌گیری." actions={
             <HStack pt={2} spacing={2} wrap="wrap">
               <Button as={RouterLink} to="/admins/?create=1" colorScheme="primary" size="sm">
@@ -304,7 +300,7 @@ export const Settings: FC = () => {
             </Stack>
           </Card>
 
-          <Stack spacing={5} minW={0}>
+          <Stack spacing={3} minW={0}>
             <QueryState label="قیمت‌گذاری" query={pricingQuery} />
             <QueryState label="پشتیبان‌گیری" query={backupQuery} />
             <QueryState label="هویت پنل" query={brandingQuery} />
@@ -360,7 +356,7 @@ export const Settings: FC = () => {
             >
               {backup && (
                 <Stack spacing={5}>
-                  <Card p={4} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="12px" bg="var(--panel-nested)">
+                  <Card className="console-setting-group" p={4} bg="var(--panel-editor)">
                     <HStack justify="space-between" align="start" gap={4}>
                       <Box>
                         <Text fontWeight="700">پشتیبان‌گیری خودکار</Text>
@@ -412,7 +408,7 @@ export const Settings: FC = () => {
                   </SimpleGrid>
 
                   {backup.destination.includes("TELEGRAM") && (
-                    <Card p={4} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="12px" bg="var(--panel-nested)">
+                    <Card className="console-setting-group" p={4} bg="var(--panel-editor)">
                       <Text fontWeight="700" mb={3}>ارسال به تلگرام</Text>
                       <SimpleGrid columns={{ base: 1, md: 2 }} gap={3}>
                         <FormControl>
@@ -436,7 +432,7 @@ export const Settings: FC = () => {
                   )}
 
                   {backup.destination.includes("EMAIL") && (
-                    <Card p={4} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="12px" bg="var(--panel-nested)">
+                    <Card className="console-setting-group" p={4} bg="var(--panel-editor)">
                       <Text fontWeight="700" mb={3}>ارسال به ایمیل</Text>
                       <SimpleGrid columns={{ base: 1, md: 2 }} gap={3}>
                         <FormControl>
@@ -561,7 +557,7 @@ export const Settings: FC = () => {
             <Section
               id="branding"
               title="هویت پنل"
-              description="نام پنل، عنوان صفحه ورود، توضیح، لوگو و favicon را از یک محل مدیریت کنید."
+              description="نام پنل، عنوان صفحه ورود، توضیح و آیکن مرورگر"
             >
               {branding && (
                 <Stack spacing={4}>
@@ -589,16 +585,6 @@ export const Settings: FC = () => {
                     />
                   </FormControl>
                   <SimpleGrid columns={{ base: 1, md: 2 }} gap={3}>
-                    <FormControl>
-                      <FormLabel>لوگو</FormLabel>
-                      <Input
-                        p={1.5}
-                        isDisabled={uploading}
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={(event) => uploadBrand("logo", event)}
-                      />
-                    </FormControl>
                     <FormControl>
                       <FormLabel>آیکن مرورگر</FormLabel>
                       <Input

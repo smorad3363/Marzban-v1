@@ -113,3 +113,56 @@ def test_waiting_user_activation_is_deferred_and_atomic(tree):
     assert activated.expire == int((now - timedelta(seconds=5)).timestamp()) + 30 * 86400
     assert activated.on_hold_expire_duration is None
     assert crud.activate_waiting_user(session, user, now) is None
+
+
+@pytest.mark.parametrize("kind", ["absolute", "duration", "unlimited"])
+def test_all_owner_creations_wait_for_first_use(db, monkeypatch, kind):
+    from app.models.user import UserCreate
+    from app.utils import admin_hierarchy
+    from test_stage5_restricted_creation_namespace import _admin
+    session, _ = db
+    tag, _ = _network(session, monkeypatch)
+    owner, _ = _admin(session, "first-use-owner")
+    owner.is_sudo = True
+    session.commit()
+    admin_hierarchy.set_owner(session, owner.username)
+    now = datetime.utcnow()
+    from datetime import timezone
+    payload = UserCreate(username="first_use_customer", proxies={"vless": {}}, inbounds={"vless": [tag]},
+                         status="on_hold" if kind == "duration" else "active",
+                         expire=int(now.replace(tzinfo=timezone.utc).timestamp()) + 30*86400 if kind == "absolute" else None,
+                         on_hold_expire_duration=30*86400 if kind == "duration" else None,
+                         on_hold_timeout=now-timedelta(seconds=1))
+    user = crud.create_user(session, payload, admin=owner)
+    assert user.status == UserStatus.on_hold and user.expire is None and user.on_hold_timeout is None
+    duration = user.on_hold_expire_duration
+    if kind == "unlimited":
+        assert duration is None
+    else:
+        assert 30*86400-2 <= duration <= 30*86400
+    assert crud.activate_waiting_user(session, user, now+timedelta(days=1)) is None
+    user.online_at = now+timedelta(days=2)
+    session.commit()
+    assert crud.activate_waiting_user(session, user, user.online_at).status == UserStatus.active
+    assert user.expire == (int(user.online_at.replace(tzinfo=timezone.utc).timestamp())+duration if duration else None)
+    assert crud.activate_waiting_user(session, user, user.online_at) is None
+
+
+def test_waiting_allocated_duration_extension_is_priced(db, monkeypatch):
+    from app.models.user import UserModify
+    from test_stage5_restricted_creation_namespace import _delegated_fixture, _delegate_raw
+    from app.db.models import User, AdminMoneyTransaction
+    session, _ = db
+    owner, child, settings, tag, group = _delegated_fixture(session, monkeypatch, "ALLOCATED_TRAFFIC")
+    result = _delegate_raw(session, owner, child, tag, group)
+    user = session.query(User).filter_by(username=result.username).one()
+    before = settings.money_balance_toman
+    allowance = settings.user_limit
+    crud.update_user(session, user, UserModify(on_hold_expire_duration=365*86400), actor=child)
+    assert user.expire is None and user.status == UserStatus.on_hold
+    assert user.on_hold_expire_duration == 365*86400
+    assert user.form_duration_days == 365
+    assert user.duration_multiplier_basis_points == 12000
+    assert settings.money_balance_toman == before-400
+    assert settings.user_limit == allowance-1
+    assert session.query(AdminMoneyTransaction).filter_by(user_id=user.id).count()==2

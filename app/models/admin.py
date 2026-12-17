@@ -133,11 +133,20 @@ class Admin(BaseModel):
                 and request.url.path in read_only_paths
             )
             logout_allowed = request.url.path == "/api/admin/logout"
+            # Exact self-service paths; no account or user mutation is granted.
+            alert_read_allowed = request.method.upper() in {"GET", "HEAD"} and request.url.path in {
+                "/api/admin-management/alert-center", "/api/admin-management/alert-events"}
+            alert_action_allowed = request.method.upper() == "POST" and (
+                request.url.path == "/api/account/restriction-followup" or
+                (request.url.path.startswith("/api/admin-management/alert-center/") and
+                 request.url.path.endswith("/seen") and request.url.path.split("/")[-2].isdigit()))
             if (
                 state != admin_hierarchy.ACTIVE
                 and not suspended_read_allowed
                 and not disabled_path_allowed
                 and not logout_allowed
+                and not alert_read_allowed
+                and not alert_action_allowed
             ):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
@@ -280,7 +289,7 @@ class AdminValidationResult(BaseModel):
 class MarzhelpAdminPolicy(BaseModel):
     """Editable MarzHelp limits exposed to sudo admins in the dashboard."""
 
-    billing_mode: BillingMode = BillingMode.LEGACY_COMPAT
+    billing_mode: Optional[BillingMode] = BillingMode.LEGACY_COMPAT
     money_billing_enabled: bool = False
     money_balance_toman: int = Field(default=0)
     last_positive_charge_toman: int = Field(default=0, ge=0)
@@ -370,7 +379,7 @@ class AdminQuotaSummary(BaseModel):
     credit_remaining: Optional[int] = None
     credit_usage_percent: Optional[float] = None
     credit_calculation_mode: Literal["used_traffic", "created_traffic"] = "used_traffic"
-    billing_mode: BillingMode = BillingMode.LEGACY_COMPAT
+    billing_mode: Optional[BillingMode] = BillingMode.LEGACY_COMPAT
     operation_allowance_remaining: Optional[int] = None
     admin_warning_percent: int = 80
     sudo_warning_percent: int = 80

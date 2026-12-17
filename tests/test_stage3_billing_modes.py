@@ -223,13 +223,32 @@ def test_owner_mode_assignment_cannot_reinterpret_existing_balance(db):
             db,
             actor=owner,
             target=child,
-            mode=admin_billing.BillingMode.SEAT_CREDIT,
+            mode=admin_billing.BillingMode.USED_TRAFFIC,
             idempotency_key="stage3-mode-existing-balance",
             reason="must settle first",
         )
     assert exc.value.code == "billing_mode_transition_requires_settlement"
     db.rollback()
     assert db.get(MarzhelpAdminSettings, child.id).billing_mode == "ALLOCATED_TRAFFIC"
+
+
+@pytest.mark.parametrize("mode", [admin_billing.BillingMode.SEAT_CREDIT, admin_billing.BillingMode.LEGACY_COMPAT])
+def test_retired_modes_cannot_be_assigned(db, mode):
+    owner, child, _ = _seed(db)
+    with pytest.raises(admin_hierarchy.HierarchyError) as exc:
+        billing_service.assign_billing_mode(db, actor=owner, target=child, mode=mode,
+            idempotency_key="retired-mode-check", reason="retired")
+    assert exc.value.code == "invalid_billing_mode"
+    assert db.get(MarzhelpAdminSettings, child.id).billing_mode == "ALLOCATED_TRAFFIC"
+
+
+def test_owner_has_no_commercial_billing_mode(db):
+    owner, child, _ = _seed(db)
+    assert db.get(MarzhelpAdminSettings, owner.id).billing_mode is None
+    with pytest.raises(admin_hierarchy.HierarchyError) as exc:
+        billing_service.assign_billing_mode(db, actor=owner, target=owner,
+            mode=admin_billing.BillingMode.USED_TRAFFIC, idempotency_key="owner-mode-check", reason="invalid")
+    assert exc.value.code == "owner_billing_forbidden"
 
 
 GIB = 1024 ** 3
@@ -456,7 +475,7 @@ def test_mysql_concurrent_refund_approval_credits_once(monkeypatch):
     seed.flush()
     seed.add_all(
         [
-            MarzhelpAdminSettings(admin_id=owner.id, billing_mode="LEGACY_COMPAT"),
+            MarzhelpAdminSettings(admin_id=owner.id, billing_mode="ALLOCATED_TRAFFIC"),
             MarzhelpAdminSettings(
                 admin_id=child.id,
                 billing_mode="ALLOCATED_TRAFFIC",

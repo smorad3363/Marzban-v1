@@ -54,12 +54,12 @@ def test_admin_creation_contract_accepts_each_explicit_billing_mode(mode):
 
 def test_dashboard_aggregate_week_boundary_modes_and_fixed_query_count(db):
     owner = Admin(username="owner", hashed_password="x", is_sudo=True, phone="1")
-    seat = Admin(username="seat", hashed_password="x", phone="2")
+    seat = Admin(username="account-credit", hashed_password="x", phone="2")
     db.add_all([owner, seat])
     db.flush()
     db.add_all([
-        MarzhelpAdminSettings(admin_id=owner.id, billing_mode="LEGACY_COMPAT"),
-        MarzhelpAdminSettings(admin_id=seat.id, billing_mode="SEAT_CREDIT"),
+        MarzhelpAdminSettings(admin_id=owner.id, billing_mode=None),
+        MarzhelpAdminSettings(admin_id=seat.id, billing_mode="USER_CREDIT"),
     ])
     # Tehran Monday 00:00 is Sunday 20:30 UTC. These straddle that exact boundary.
     db.add_all([
@@ -90,9 +90,11 @@ def test_dashboard_aggregate_week_boundary_modes_and_fixed_query_count(db):
     assert result.new_users.previous == 1
     assert result.new_users.change_percent == 0
     assert [metric.billing_mode for metric in result.billing_modes] == [
-        "LEGACY_COMPAT", "SEAT_CREDIT", "USED_TRAFFIC", "ALLOCATED_TRAFFIC", "USER_CREDIT"
+        "USED_TRAFFIC", "ALLOCATED_TRAFFIC", "USER_CREDIT"
     ]
-    assert next(metric for metric in result.billing_modes if metric.billing_mode == "SEAT_CREDIT").user_count == 1
+    assert next(metric for metric in result.billing_modes if metric.billing_mode == "USER_CREDIT").user_count == 1
+    assert sum(metric.admin_count for metric in result.billing_modes) == 1
+    assert sum(metric.user_count for metric in result.billing_modes) == 1
 
 
 def test_stage9_schema_and_ui_contracts():

@@ -190,3 +190,35 @@ def test_lost_grant_repair_is_dry_run_audited_and_idempotent(tree):
     db.commit()
     with pytest.raises(ValueError, match="grant-only"):
         repair(db, owner, child.username, apply=True)
+
+
+def test_new_admin_receives_explicit_group_on_creation(tree, monkeypatch):
+    from app.models.admin_hierarchy import AccessGroupInput
+    from app.utils import access_groups
+    from app.db.access_group_models import AccessGroupAdminAccess
+    from test_stage5_restricted_creation_namespace import _network
+    db, owner, child, _, _ = tree
+    tag, host = _network(db, monkeypatch)
+    group = access_groups.create(db, owner, AccessGroupInput(name="new admin network", inbounds=[tag], hosts={tag:[host.id]}, allowed_admin_ids=[]))
+    public = access_groups.create(db, owner, AccessGroupInput(name="public network", inbounds=[tag], hosts={tag:[host.id]}))
+    payload = ManagedAdminCreate(username="network-new", password="fixture-pass-123", policy=MarzhelpAdminPolicy(billing_mode="ALLOCATED_TRAFFIC", access_group_ids=[group.id, public.id]))
+    result = admin_api.create_managed_admin(request(), payload, db, APIAdmin(username=owner.username,is_sudo=True))
+    target = db.get(Admin, result.id)
+    assert db.get(MarzhelpAdminSettings, target.id).access_group_ids == [group.id, public.id]
+    assert db.get(AccessGroupAdminAccess, (group.id,target.id)) is not None
+    assert access_groups._permission_admin_ids(db, public.id) == []
+    assert {g.id for g in access_groups.list_groups(db,target)} == {group.id, public.id}
+    assert child.id not in access_groups._allowed_admin_ids(db,group.id)
+
+
+def test_invalid_group_rolls_back_new_admin(tree):
+    from fastapi import HTTPException
+    db, owner, _, _, _ = tree
+    before = db.query(AdminMoneyTransaction).count()
+    with pytest.raises(HTTPException) as exc:
+        admin_api.create_managed_admin(request(), ManagedAdminCreate(username="bad-network", password="fixture-pass-123",
+          initial_money_credit_toman=1000,policy=MarzhelpAdminPolicy(billing_mode="ALLOCATED_TRAFFIC",access_group_ids=[99999])),
+          db,APIAdmin(username=owner.username,is_sudo=True))
+    assert exc.value.detail["code"] == "access_group_unavailable"
+    assert db.query(Admin).filter_by(username="bad-network").count()==0
+    assert db.query(AdminMoneyTransaction).count()==before

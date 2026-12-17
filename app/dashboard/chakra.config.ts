@@ -36,7 +36,7 @@ const badgeVariant = (variant: "solid" | "subtle" | "outline") => (p: any) => {
 export const theme = extendTheme({
   config: { initialColorMode: "dark", useSystemColorMode: false },
   fonts: { heading: "Inter, Vazirmatn, sans-serif", body: "Inter, Vazirmatn, sans-serif", mono: "ui-monospace, SFMono-Regular, Consolas, monospace" },
-  colors: { primary: { 50: "#eaf7f2", 100: "#ccede1", 200: "#a3e1ce", 300: "#82d9c2", 400: "#65d6bd", 500: "#0e9277", 600: "#0b7560", 700: "#095e4e", 800: "#064c40", 900: "#063c32" } },
+  colors: { primary: { 50: "#f4f4f5", 100: "#e4e4e7", 200: "#d4d4d8", 300: "#a1a1aa", 400: "#81818a", 500: "#62626b", 600: "#41454d", 700: "#30343b", 800: "#232325", 900: "#18181a" } },
   shadows: { outline: "0 0 0 3px var(--panel-accent-soft)", panel: "var(--shadow-panel)", elevated: "var(--shadow-elevated)" },
   radii: { md: "10px", lg: "12px", xl: "16px", '2xl': "20px" },
   styles: { global: {
@@ -47,7 +47,7 @@ export const theme = extendTheme({
   components: {
     Button: {
       baseStyle: { borderRadius: "var(--radius-control)", fontWeight: "600", lineHeight: 1.6, whiteSpace: "normal", flexShrink: 0, gap: 1, transition: "background-color 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease", _disabled: { opacity: .45, cursor: "not-allowed", boxShadow: "none" } },
-      sizes: { xs: { minH: "32px", h: "auto", py: 1, px: 2.5, fontSize: "xs" }, sm: { minH: "40px", h: "auto", py: 2, px: 3.5, fontSize: "sm" }, md: { minH: "44px", h: "auto", py: 2.5, px: 4, fontSize: "sm" }, lg: { minH: "48px", h: "auto", py: 3, px: 5, fontSize: "md" } },
+      sizes: { xs: { minH: "32px", h: "auto", py: 1, px: 2.5, fontSize: "xs" }, sm: { minH: "var(--control-height-sm)", h: "auto", py: 1, px: 3, fontSize: "sm" }, md: { minH: "var(--control-height-md)", h: "auto", py: 1.5, px: 3.5, fontSize: "sm" }, lg: { minH: "48px", h: "auto", py: 3, px: 5, fontSize: "md" } },
       variants: {
         solid: solidButton,
         outline: outlineButton,
@@ -55,13 +55,13 @@ export const theme = extendTheme({
       },
     },
     Card: { baseStyle: { container: { ...dialog, borderColor: "var(--panel-border)", borderRadius: "var(--radius-panel)", boxShadow: "var(--shadow-panel)", minW: 0 } } },
-    Modal: { baseStyle: { dialog, overlay: { bg: "var(--panel-overlay)", backdropFilter: "blur(5px)" }, header: { fontSize: "lg", fontWeight: 700, paddingInlineEnd: 16, borderBottom: "1px solid var(--panel-border)", py: 5, flexShrink: 0 }, body: { py: 5, minH: 0, overscrollBehavior: "contain" }, footer: { borderTop: "1px solid var(--panel-border)", gap: 2, py: 4, flexWrap: "wrap", flexShrink: 0 }, closeButton } },
-    Drawer: { baseStyle: { dialog, overlay: { bg: "var(--panel-overlay)" }, header: { fontSize: "lg", paddingInlineEnd: 16, borderBottom: "1px solid var(--panel-border)", py: 5 }, body: { py: 5 }, footer: { borderTop: "1px solid var(--panel-border)", gap: 2, py: 4 }, closeButton } },
-    Input: { variants: { outline: { field } }, sizes: { sm: { field: { minH: "40px", fontSize: "sm", px: 3 } }, md: { field: { minH: "44px", fontSize: "sm", px: 3.5 } } } },
+    Modal: { baseStyle: { dialog, overlay: { bg: "var(--panel-overlay)", backdropFilter: "blur(5px)" }, header: { fontSize: "lg", fontWeight: 700, paddingInlineEnd: 16, borderBottom: "1px solid var(--panel-border)", py: 3, flexShrink: 0 }, body: { py: 3, minH: 0, overscrollBehavior: "contain" }, footer: { borderTop: "1px solid var(--panel-border)", gap: 2, py: 3, flexWrap: "wrap", flexShrink: 0 }, closeButton } },
+    Drawer: { baseStyle: { dialog, overlay: { bg: "var(--panel-overlay)" }, header: { fontSize: "lg", paddingInlineEnd: 16, borderBottom: "1px solid var(--panel-border)", py: 3 }, body: { py: 3 }, footer: { borderTop: "1px solid var(--panel-border)", gap: 2, py: 3 }, closeButton } },
+    Input: { variants: { outline: { field } }, sizes: { sm: { field: { minH: "var(--control-height-sm)", fontSize: "sm", px: 3 } }, md: { field: { minH: "var(--control-height-md)", fontSize: "sm", px: 3.5 } } } },
     NumberInput: { variants: { outline: { field } }, baseStyle: { stepper: { borderColor: "var(--panel-border)", color: "var(--panel-text-muted)" } } },
-    Select: { variants: { outline: { field } }, sizes: { sm: { field: { minH: "40px", fontSize: "sm", px: 3, paddingInlineEnd: 9 } }, md: { field: { minH: "44px", fontSize: "sm", px: 3.5, paddingInlineEnd: 9 } } } },
+    Select: { variants: { outline: { field } }, sizes: { sm: { field: { minH: "var(--control-height-sm)", fontSize: "sm", px: 3, paddingInlineEnd: 9 } }, md: { field: { minH: "var(--control-height-md)", fontSize: "sm", px: 3.5, paddingInlineEnd: 9 } } } },
     Textarea: { variants: { outline: { ...field, lineHeight: 1.9, py: 3 } } },
-    FormLabel: { baseStyle: { fontSize: "sm", fontWeight: 500, mb: 2, lineHeight: 1.8, whiteSpace: "normal", overflowWrap: "anywhere", color: "var(--panel-text-body)" } },
+    FormLabel: { baseStyle: { fontSize: "sm", fontWeight: 500, mb: 1, lineHeight: 1.8, whiteSpace: "normal", overflowWrap: "anywhere", color: "var(--panel-text-body)" } },
     Form: { baseStyle: { helperText: { fontSize: "xs", lineHeight: 1.9, color: "var(--panel-text-muted)" } } },
     Alert: { baseStyle: { container: { borderRadius: "12px", fontSize: "sm", lineHeight: 1.9, borderWidth: "1px" } } },
     Badge: { variants: { solid: badgeVariant("solid"), subtle: badgeVariant("subtle"), outline: badgeVariant("outline") }, baseStyle: { borderRadius: "6px", textTransform: "none", fontWeight: 600, px: 2, py: .5, whiteSpace: "normal", lineHeight: 1.8 } },

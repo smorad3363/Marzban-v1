@@ -81,7 +81,7 @@ const Detail: FC<{ label: string; value: React.ReactNode; dir?: "ltr" | "rtl" }>
   value,
   dir,
 }) => (
-  <Box minW={0} p={3} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="12px" bg="var(--panel-nested)">
+  <Box className="console-detail-value" minW={0} p={3} borderRadius="var(--radius-control)">
     <Text color="var(--panel-text-muted)" fontSize="xs" fontWeight="700">{label}</Text>
     <Box mt={1.5} dir={dir} fontSize="12px" fontWeight="700" overflowWrap="anywhere">
       {value}

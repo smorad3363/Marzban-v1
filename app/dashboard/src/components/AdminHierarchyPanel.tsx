@@ -15,15 +15,14 @@ import { canManageHierarchyNode } from "utils/adminHierarchyAuthorization";
 const GIB = 1024 ** 3;
 const billingLabels: Record<string, string> = {
   USED_TRAFFIC: "مصرف واقعی", ALLOCATED_TRAFFIC: "حجم ساخته‌شده",
-  USER_CREDIT: "حجم نامحدود · سقف اکانت", SEAT_CREDIT: "ظرفیت دستگاه قدیمی",
-  LEGACY_COMPAT: "قدیمی (فقط مهاجرت)",
+  USER_CREDIT: "سقف اکانت",
 };
 const roleLabels: Record<string, string> = { OWNER: "مالک", ADMIN: "ادمین" };
 type FlatNode = HierarchyAdminNode & { visualDepth: number };
 const flatten = (nodes: HierarchyAdminNode[], depth = 0): FlatNode[] => nodes.flatMap((node) => [{ ...node, visualDepth: depth }, ...flatten(node.children || [], depth + 1)]);
-const resource = (mode: string) => mode === "USER_CREDIT" ? "user" : mode === "SEAT_CREDIT" ? "seat" : "traffic";
-const unitLabel = (mode: string) => mode === "USER_CREDIT" ? "اکانت" : mode === "SEAT_CREDIT" ? "دستگاه" : "گیگابایت";
-const toApiAmount = (mode: string, amount: number) => resource(mode) === "traffic" ? Math.round(amount * GIB) : Math.round(amount);
+const resource = (mode: string | null) => mode === "USER_CREDIT" ? "user" : "traffic";
+const unitLabel = (mode: string | null) => mode === "USER_CREDIT" ? "اکانت" : "گیگابایت";
+const toApiAmount = (mode: string | null, amount: number) => resource(mode) === "traffic" ? Math.round(amount * GIB) : Math.round(amount);
 const creditText = (node: FlatNode) => node.available_traffic === null ? "نامحدود" : resource(node.billing_mode) === "traffic" ? String(formatBytes(node.available_traffic)) : `${node.available_traffic} ${unitLabel(node.billing_mode)}`;
 
 export const AdminHierarchyPanel: FC = () => {
@@ -113,7 +112,7 @@ export const AdminHierarchyPanel: FC = () => {
                 {canAct && <Checkbox aria-label={`انتخاب ${node.username}`} isChecked={selectedIds.includes(node.id)} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...new Set([...current, node.id])] : current.filter((id) => id !== node.id))} />}
                 <Text dir="ltr" fontWeight="700">{node.username}</Text>
                 <Badge>{roleLabels[node.role] || node.role}</Badge>
-                <Badge variant="outline" colorScheme={node.billing_mode === "USER_CREDIT" ? "purple" : "yellow"}>{billingLabels[node.billing_mode] || node.billing_mode}</Badge>
+                {node.role !== "OWNER" && <Badge variant="outline" colorScheme={node.billing_mode === "USER_CREDIT" ? "purple" : "yellow"}>{billingLabels[node.billing_mode || ""] || "—"}</Badge>}
                 {frozen && <Badge colorScheme="orange">فریز</Badge>}
               </HStack>
               <HStack justify={{ lg: "end" }} flexWrap="wrap" spacing={2}>

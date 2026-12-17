@@ -6,8 +6,6 @@ import { FC, ReactNode } from "react";
 export const AdminsIcon = chakra(UserGroupIcon, { baseStyle: { w: 5, h: 5 } });
 
 export const billingModeLabels: Record<string, string> = {
-  LEGACY_COMPAT: "قدیمی",
-  SEAT_CREDIT: "ظرفیت دستگاه",
   USED_TRAFFIC: "مصرف واقعی",
   ALLOCATED_TRAFFIC: "حجم ساخته‌شده",
   USER_CREDIT: "سقف اکانت",
@@ -19,8 +17,8 @@ export const panel = {
 };
 
 export const control = {
-  bg: "var(--panel-surface)",
-  borderColor: "var(--panel-border)",
+  bg: "var(--panel-input)",
+  borderColor: "var(--panel-border-strong)",
   _hover: { borderColor: "var(--panel-border-strong)" },
   _focusVisible: { borderColor: "var(--panel-accent)", boxShadow: "0 0 0 2px var(--panel-accent-soft)" },
 };
@@ -37,7 +35,7 @@ export const SummaryStat: FC<{ label: string; value: string; hint: string; tone?
   hint,
   tone = "var(--panel-text)",
 }) => (
-  <Metric label={label} value={value} hint={hint} tone={tone} />
+  <Metric compact label={label} value={value} hint={hint} tone={tone} />
 );
 
 export const AdminAvatar: FC<{ username: string; owner: boolean }> = ({ username, owner }) => (
@@ -76,13 +74,14 @@ export const FilterButton: FC<{ active: boolean; onClick: () => void; children: 
     size="sm"
     h="34px"
     px={3}
-    borderRadius="12px"
+    borderRadius="var(--radius-control)"
     variant="outline"
+    aria-pressed={active}
     bg={active ? "var(--panel-accent-soft)" : "transparent"}
-    borderColor={active ? "var(--panel-accent-border)" : "var(--panel-border)"}
+    borderColor={active ? "var(--panel-accent-border)" : "transparent"}
     color={active ? "var(--panel-accent)" : "var(--panel-text-body)"}
     fontSize="12px"
-    fontWeight={active ? "800" : "600"}
+    fontWeight="500"
     transition="background .14s ease, border-color .14s ease, transform .14s ease"
     _hover={{
       bg: active ? "var(--panel-accent-soft-strong)" : "var(--panel-row-hover)",

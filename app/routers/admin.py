@@ -41,7 +41,7 @@ from app.models.admin import (
 )
 from app.models.user import UserStatus
 from app.device_limit.constants import SubscriptionMode
-from app.utils import admin_hierarchy, admin_plans, marzhelp_policy, money_billing, owner_pricing, report, responses
+from app.utils import access_groups, admin_hierarchy, admin_plans, marzhelp_policy, money_billing, owner_pricing, report, responses
 from app.utils.admin_billing import BillingMode
 from app.utils.audit import (
     AuditLogService,
@@ -105,6 +105,11 @@ def managed_admin_response(
             or "PLAN_ONLY"
         )
     owner_identity = admin_hierarchy.is_owner(db, dbadmin) if owner_identity is None else owner_identity
+    if owner_identity:
+        policy = policy.model_copy(update={"billing_mode": None})
+    resolved_quota = quota or AdminQuotaSummary.model_validate(marzhelp_policy.quota_summary(db, dbadmin.id))
+    if owner_identity:
+        resolved_quota = resolved_quota.model_copy(update={"billing_mode": None})
     return ManagedAdmin(
         id=dbadmin.id,
         username=dbadmin.username,
@@ -140,10 +145,7 @@ def managed_admin_response(
         user_count=user_count,
         capacity_used=capacity_used,
         policy=policy,
-        quota=quota
-        or AdminQuotaSummary.model_validate(
-            marzhelp_policy.quota_summary(db, dbadmin.id)
-        ),
+        quota=resolved_quota,
         plan_category_ids=(
             admin_plans.admin_category_ids(db, dbadmin.id)
             if plan_category_ids is None
@@ -749,6 +751,7 @@ def create_managed_admin(
                 child_role=new_admin.role or admin_hierarchy.ADMIN,
                 commit=False,
             )
+            access_groups.grant_selected_groups(db, actor, dbadmin, policy.access_group_ids)
             admin_plans.replace_admin_categories(
                 db,
                 actor=actor,
@@ -921,6 +924,7 @@ def modify_managed_admin(
         )
 
     current_settings = db.get(MarzhelpAdminSettings, dbadmin.id)
+    previous_group_ids = None if current_settings is None or current_settings.access_group_ids is None else list(current_settings.access_group_ids)
     if current_settings is not None and "access_group_ids" not in modified_admin.policy.model_fields_set:
         modified_admin.policy = modified_admin.policy.model_copy(update={"access_group_ids": current_settings.access_group_ids})
     previous_delegation = admin_hierarchy.delegation_snapshot(current_settings)
@@ -1049,6 +1053,12 @@ def modify_managed_admin(
             db.rollback()
             raise HTTPException(status_code=403, detail={"code": exc.code, "message": str(exc)}) from exc
     settings = crud.upsert_marzhelp_admin_policy(db, dbadmin.id, policy, commit=False)
+    if actor is not None and admin_hierarchy.hierarchy_enabled(db) and previous_group_ids != policy.access_group_ids:
+        try:
+            access_groups.grant_selected_groups(db, actor, dbadmin, policy.access_group_ids)
+        except admin_hierarchy.HierarchyError as exc:
+            db.rollback()
+            raise HTTPException(status_code=400, detail={"code": exc.code, "message": str(exc)}) from exc
     if (
         actor is not None
         and admin_hierarchy.hierarchy_enabled(db)

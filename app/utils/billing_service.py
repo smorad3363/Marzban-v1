@@ -51,6 +51,10 @@ def assign_billing_mode(
 
     if not admin_hierarchy.is_owner(db, actor):
         raise admin_hierarchy.HierarchyError("owner_required", "Only Owner can assign billing modes")
+    if admin_hierarchy.is_owner(db, target):
+        raise admin_hierarchy.HierarchyError("owner_billing_forbidden", "Owner has no commercial billing mode")
+    if mode not in {admin_billing.BillingMode.USED_TRAFFIC, admin_billing.BillingMode.ALLOCATED_TRAFFIC, admin_billing.BillingMode.USER_CREDIT}:
+        raise admin_hierarchy.HierarchyError("invalid_billing_mode", "Only the three commercial billing modes may be assigned")
     operation_key = _operation_key("billing-mode", idempotency_key)
     existing = db.query(MarzhelpAccountingTransaction).filter(
         MarzhelpAccountingTransaction.operation_key == operation_key

@@ -104,7 +104,7 @@ export const DashboardOverviewCompact: FC = () => {
   }
 
   const data = overview.data;
-  const traffic = data.current_used_traffic ?? 0;
+  const traffic = data.current_used_traffic;
   const cpu = Math.max(0, Math.min(100, system.data?.cpu_usage ?? 0));
   const memPercent = system.data?.mem_total
     ? Math.max(0, Math.min(100, (system.data.mem_used / system.data.mem_total) * 100))
@@ -116,16 +116,16 @@ export const DashboardOverviewCompact: FC = () => {
         {isOwner && (
           <Kpi
             label="وضعیت سرور"
-            value={system.isError ? "نامشخص" : "سالم"}
-            hint={system.data?.version ? `Marzban v${system.data.version}` : "سرویس اصلی در دسترس است"}
+            value={system.isError || !system.data ? "نامشخص" : "در دسترس"}
+            hint={system.data?.version ? `Marzban v${system.data.version}` : "وضعیت هنوز دریافت نشده"}
             icon={<ServerIcon />}
-            tone={system.isError ? "var(--panel-warning)" : "var(--panel-success)"}
+            tone={system.isError || !system.data ? "var(--panel-warning)" : "var(--panel-success)"}
           />
         )}
         <Kpi label="کل کاربران" value={fa(data.total_users)} hint="کاربران قابل مشاهده" icon={<UsersIconView />} />
         <Kpi label="کاربران فعال" value={fa(data.active_users)} hint={`از ${fa(data.total_users)} کاربر`} icon={<ActiveIcon />} tone="var(--panel-success)" />
-        <Kpi label="کاربران آنلاین" value={fa(data.online_users)} hint="اتصال در ۲۴ ساعت اخیر" icon={<OnlineIcon />} tone="var(--panel-accent)" />
-        <Kpi label="ترافیک مصرفی" value={String(formatBytes(traffic))} hint="مصرف ثبت‌شده در محدوده شما" icon={<UpIcon />} />
+        <Kpi label="فعالیت اخیر" value={fa(data.online_users)} hint={`ترافیک ثبت‌شده در ${fa(data.online_window_seconds)} ثانیه اخیر`} icon={<OnlineIcon />} tone="var(--panel-accent)" />
+        <Kpi label="ترافیک مصرفی" value={traffic == null ? "—" : String(formatBytes(traffic))} hint="مصرف ثبت‌شده در محدوده شما" icon={<UpIcon />} />
       </SimpleGrid>
 
       {isOwner && system.data && (

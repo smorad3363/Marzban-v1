@@ -487,7 +487,7 @@ def test_create_user_records_authenticated_owner_and_audit_actor(
 ):
     if hierarchy_enabled:
         _, _, admin_a, _, _ = _seed_hierarchy_on(db)
-        db.add(MarzhelpAdminSettings(admin_id=admin_a.id, user_creation_mode_id=3))
+        db.add(MarzhelpAdminSettings(admin_id=admin_a.id, user_creation_mode_id=3, money_balance_toman=10000))
         db.commit()
     else:
         _, admin_a, _, _, _ = _seed_hierarchy_off(db)
@@ -516,12 +516,13 @@ def test_create_user_records_authenticated_owner_and_audit_actor(
             user_admin=user_admin,
         ),
     )
-    payload = UserCreate(
-                    expire=2_000_000_000,
-        username="created_by_a",
-        proxies={ProxyTypes.VLESS: {}},
-        inbounds={ProxyTypes.VLESS: ["VLESS TCP"]},
-    )
+    if hierarchy_enabled:
+        # The canonical traffic mode derives network settings from the Admin's policy.
+        payload = UserCreate(username="created_by_a", data_limit=1024**3,
+                             expire=int(datetime.now(timezone.utc).timestamp()) + 30*86400)
+    else:
+        payload = UserCreate(expire=2_000_000_000, username="created_by_a",
+                             proxies={ProxyTypes.VLESS: {}}, inbounds={ProxyTypes.VLESS: ["VLESS TCP"]})
 
     response = add_user(
         request=_request("POST", "/api/user"),
@@ -820,8 +821,12 @@ def test_delete_after_usage_reset_and_renewal_preserves_lifetime_and_credit(db):
         used=3 * 1024**3,
     )
     user_id = user.id
+    settings[child.username].money_balance_toman = 100000
+    db.commit()
 
-    crud.reset_user_data_usage(db, user)
+    with pytest.raises(marzhelp_policy.MarzhelpPolicyError, match="Paid allocation reset"):
+        crud.reset_user_data_usage(db, user)
+    crud.reset_user_data_usage(db, user, scheduled=True)
     crud.update_user(
         db,
         user,
@@ -850,7 +855,7 @@ def test_delete_after_usage_reset_and_renewal_preserves_lifetime_and_credit(db):
     assert ledger.used_traffic_total == 5 * 1024**3
     assert ledger.allocated_traffic == 15 * 1024**3
     assert ledger.refunded_traffic == 0
-    assert child_settings.used_traffic == 15 * 1024**3
+    assert child_settings.used_traffic == 25 * 1024**3
     summary = marzhelp_policy.quota_summary(db, child.id)
     assert summary["lifetime_consumed_traffic"] == 5 * 1024**3
     assert summary["lifetime_created_traffic"] == 25 * 1024**3

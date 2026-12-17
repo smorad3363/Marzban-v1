@@ -36,7 +36,7 @@ from app.utils.admin_billing import BillingMode
 from config import JOB_RECORD_USER_USAGES_INTERVAL, NOTIFY_DAYS_LEFT, NOTIFY_REACHED_USAGE_PERCENT
 
 
-MODES = tuple(mode.value for mode in BillingMode)
+MODES = tuple(mode.value for mode in (BillingMode.USED_TRAFFIC, BillingMode.ALLOCATED_TRAFFIC, BillingMode.USER_CREDIT))
 TRAFFIC_RANGES = {"24h", "7d", "30d"}
 
 
@@ -387,6 +387,7 @@ def overview(
         admin_rows = (
             _visible_admins(db, actor, hierarchy_on=hierarchy_on, actor_is_owner=True)
             .join(MarzhelpAdminSettings, MarzhelpAdminSettings.admin_id == Admin.id)
+            .filter(Admin.id != actor.id, MarzhelpAdminSettings.billing_mode.in_(MODES))
             .with_entities(mode_expression.label("mode"), func.count(Admin.id))
             .group_by(mode_expression)
             .all()
@@ -402,6 +403,7 @@ def overview(
                 allowed_inbounds=allowed_inbounds,
             )
             .join(MarzhelpAdminSettings, MarzhelpAdminSettings.admin_id == User.admin_id)
+            .filter(User.admin_id != actor.id, MarzhelpAdminSettings.billing_mode.in_(MODES))
             .with_entities(
                 mode_expression.label("mode"),
                 func.count(User.id),

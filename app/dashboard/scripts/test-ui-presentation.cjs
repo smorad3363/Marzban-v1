@@ -15,7 +15,7 @@ let checks=0;
 for(const [index,region] of regions.entries()) {
   const colors=Object.fromEntries([...region.matchAll(/--panel-([\w-]+): (#[\da-f]{6});/g)].map(m=>[m[1],m[2]]));
   for(const text of ['text','text-body','text-muted','accent','success','warning','danger','info']) {
-    for(const background of ['bg','surface','input','nested']) {
+    for(const background of ['bg','surface','input','nested','editor','toolbar']) {
       const ratio=contrast(colors[text],colors[background]);
       assert.ok(ratio>=4.5,`${index?'Black':'White'}: ${text} on ${background} contrast ${ratio.toFixed(2)} < 4.5`);checks++;
     }

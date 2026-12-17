@@ -10,6 +10,11 @@ const dashboard = read("src/pages/Dashboard.tsx");
 const dashboardOverview = read("src/components/DashboardOverview.tsx");
 const usersPage = read("src/pages/Users.tsx");
 const header = read("src/components/Header.tsx");
+const brandingSettings = read("src/pages/Settings.tsx");
+assert.ok(!header.includes("BrandingControls"), "Sidebar logo upload must not render");
+assert.ok(!brandingSettings.includes('uploadBrand("logo", event)') && brandingSettings.includes('uploadBrand("favicon", event)'), "Remove logo upload only; preserve browser icon upload");
+assert.ok(!header.includes("MANAGEMENT CONSOLE") && !header.includes("BrandMark"), "Default sidebar brand must be removed");
+assert.ok(header.includes('lg: showSidebarBrand ? "flex" : "none"') && header.includes('aria-expanded={mobileMenuOpen}'), "Hide empty desktop brand row while retaining mobile navigation");
 const plans = read("src/pages/Plans.tsx");
 const deviceLimits = read("src/pages/DeviceLimits.tsx");
 const appShell = read("src/components/AppShell.tsx");
@@ -94,7 +99,7 @@ assert.ok(createUserFromPlan.includes("access_group_id: Number(groupId)"), "Plan
 assert.ok(userDialog.includes("Number.isInteger(selectedRestrictedDuration)") && userDialog.includes("selectedRestrictedDuration > 0"), "custom creation must require positive whole days");
 assert.ok(!userDialog.includes("restrictedDurationOptions"), "legacy presets must not cap or whitelist custom durations");
 assert.ok(userDialog.includes("Math.floor(Date.now() / 1000) + selectedRestrictedDuration * 86400"), "Restricted Form expiry must be calculated from submit time");
-assert.ok(userDialog.includes('display={restrictedCreate ? "none" : "block"}'), "Restricted Form creation must not expose the arbitrary calendar expiry control");
+assert.ok(userDialog.includes('display={!isEditing ? "none" : "block"}'), "New creation must not expose the absolute calendar expiry control");
 
 // Admin deletion is safe retirement: immutable history is retained while accounting state is not a blocker.
 assert.ok(adminsPage.includes("حذف ادمین به‌صورت امن با بازنشسته‌سازی حساب انجام می‌شود"), "Admin deletion must explain safe retirement before submit");
@@ -121,7 +126,7 @@ const apiError = read("src/utils/apiError.ts");
 const toastHandler = read("src/utils/toastHandler.ts");
 const httpService = read("src/service/http.ts");
 assert.ok(apiError.includes("candidate?.response?.data"), "API error parser must accept Axios-compatible response.data as well as ofetch data");
-assert.ok(apiError.includes("[${info.code}] ${info.message}"), "Visible errors must include an error code and message");
+assert.ok(apiError.includes("const parts = [info.message]") && !apiError.includes("[${info.code}] ${info.message}"), "Visible errors must hide raw technical codes while preserving the localized message");
 assert.ok(apiError.includes("فیلد: ${field}"), "Visible errors must identify the failing field when available");
 assert.ok(apiError.includes("کد پیگیری: ${info.requestId}"), "Visible errors must expose the request tracking id");
 assert.ok(toastHandler.includes("localizedApiError(e, field)"), "Validation field errors must use the contextual formatter");

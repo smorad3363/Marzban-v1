@@ -116,14 +116,14 @@ export const AdminTable: FC<Props> = ({
     const validAmount = Number.isFinite(Number(amount)) && Number(amount) > 0;
 
     return (
-      <HStack justify="end" spacing={2} minW="500px">
+      <HStack className="console-admin-actions" justify="end" spacing={2} minW={0} flexWrap="wrap">
         {canAct(item) && (
-          <HStack spacing={2} me={2}>
+          <HStack className="console-admin-credit" spacing={1} flexWrap="wrap">
             <Button
               aria-label={`کاهش اعتبار ${item.username}`}
               size="sm"
               h="36px"
-              minW="86px"
+              minW="64px"
               px={3}
               gap={2}
               color="var(--panel-danger)"
@@ -153,7 +153,7 @@ export const AdminTable: FC<Props> = ({
               size="sm"
               dir="ltr"
               textAlign="center"
-              w="126px"
+              w="112px"
               h="36px"
               px={2}
               borderRadius="12px"
@@ -167,7 +167,7 @@ export const AdminTable: FC<Props> = ({
               aria-label={`افزایش اعتبار ${item.username}`}
               size="sm"
               h="36px"
-              minW="86px"
+              minW="64px"
               px={3}
               gap={2}
               color="var(--panel-success)"
@@ -208,7 +208,7 @@ export const AdminTable: FC<Props> = ({
 
         {canAct(item) && (
           <>
-            {["ALLOCATED_TRAFFIC", "USER_CREDIT"].includes(item.policy.billing_mode) && <AdminTrialQuota admin={item} disabled={busy} />}
+            {["ALLOCATED_TRAFFIC", "USER_CREDIT"].includes(item.policy.billing_mode || "") && <AdminTrialQuota admin={item} disabled={busy} />}
             <Tooltip label={statusActionLabel(item)} hasArrow>
               <IconButton
                 aria-label={`${statusActionLabel(item)} ${item.username}`}
@@ -228,7 +228,7 @@ export const AdminTable: FC<Props> = ({
               />
             </Tooltip>
 
-            {item.trial_quota_limit > 0 && ["ALLOCATED_TRAFFIC", "USER_CREDIT"].includes(item.policy.billing_mode) && (
+            {item.trial_quota_limit > 0 && ["ALLOCATED_TRAFFIC", "USER_CREDIT"].includes(item.policy.billing_mode || "") && (
               <Tooltip label="بازنشانی سهمیه تست" hasArrow>
                 <IconButton
                   aria-label={`بازنشانی سهمیه تست ${item.username}`}
@@ -275,8 +275,8 @@ export const AdminTable: FC<Props> = ({
 
   return (
     <>
-      <TableContainer display={{ base: "none", lg: "block" }} overflowX="auto">
-        <Table size="sm" minW="1500px">
+      <TableContainer className="console-admin-table" display={{ base: "none", lg: "block" }} overflowX="auto">
+        <Table size="sm" minW="1050px" sx={{ tableLayout: "fixed" }}>
           <Thead bg="var(--panel-nested)">
             <Tr>
               <Th w="16%" fontSize="xs">ادمین</Th>
@@ -300,7 +300,7 @@ export const AdminTable: FC<Props> = ({
                     _hover={{ bg: "var(--panel-row-hover)", boxShadow: "inset 3px 0 0 var(--panel-accent)" }}
                   >
                     <Td py={3}>
-                      <HStack spacing={3}>
+                      <HStack spacing={2} minW={0}>
                         <AdminAvatar username={item.username} owner={isItemOwner} />
                         <Box minW={0}>
                           <Text dir="ltr" textAlign="start" fontSize="13px" fontWeight="700" noOfLines={1}>{item.username}</Text>
@@ -316,9 +316,9 @@ export const AdminTable: FC<Props> = ({
                         <Badge variant="outline" color={isItemOwner ? "var(--panel-accent)" : "var(--panel-text-body)"} borderColor={isItemOwner ? "var(--panel-accent-border)" : "var(--panel-border)"} bg={isItemOwner ? "var(--panel-accent-soft)" : "var(--panel-muted-soft)"} fontSize="xs" textTransform="none">
                           {t(`admins.role.${item.role}`)}
                         </Badge>
-                        <Badge variant="outline" color="var(--panel-text-body)" borderColor="var(--panel-border)" fontSize="xs" textTransform="none">
-                          {billingModeLabels[item.policy.billing_mode] || item.policy.billing_mode}
-                        </Badge>
+                        {!isItemOwner && <Badge variant="outline" color="var(--panel-text-body)" borderColor="var(--panel-border)" fontSize="xs" textTransform="none">
+                          {billingModeLabels[item.policy.billing_mode || ""] || "—"}
+                        </Badge>}
                       </HStack>
                     </Td>
                     <Td>
@@ -345,7 +345,7 @@ export const AdminTable: FC<Props> = ({
                     </Td>
                     <Td textAlign="end" py={2.5}>{rowActions(item)}</Td>
                   </Tr>
-                  <Tr bg="var(--panel-nested)">
+                  <Tr bg="var(--panel-toolbar)">
                     <Td colSpan={7} py={2} px={4} borderBottomColor="rgba(148,163,184,.14)">
                       <InlineDetails item={item} />
                     </Td>
@@ -392,7 +392,7 @@ export const AdminTable: FC<Props> = ({
                   <Text color="var(--panel-text-muted)" fontSize="xs">نقش / اعتبار</Text>
                   <HStack mt={1.5} spacing={1} flexWrap="wrap">
                     <Badge colorScheme={isItemOwner ? "purple" : "blue"} fontSize="xs">{t(`admins.role.${item.role}`)}</Badge>
-                    <Badge variant="outline" borderColor="whiteAlpha.200" color="var(--panel-text-body)" fontSize="xs">{billingModeLabels[item.policy.billing_mode] || item.policy.billing_mode}</Badge>
+                    {!isItemOwner && <Badge variant="outline" borderColor="whiteAlpha.200" color="var(--panel-text-body)" fontSize="xs">{billingModeLabels[item.policy.billing_mode || ""] || "—"}</Badge>}
                   </HStack>
                 </Box>
                 <Box>

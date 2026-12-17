@@ -334,7 +334,7 @@ export const AdminsPage: FC = () => {
           </Alert>
         )}
 
-        <SimpleGrid columns={{ base: 2, xl: 4 }} gap={3}>
+        <SimpleGrid className="console-admin-summary" columns={{ base: 2, xl: 4 }} gap={2}>
           <SummaryStat label="کل ادمین‌ها" value={query.isLoading ? "—" : total.toLocaleString("fa-IR")} hint="در محدوده مدیریتی شما" />
           <SummaryStat label="فعال در این صفحه" value={query.isLoading ? "—" : activeOnPage.toLocaleString("fa-IR")} hint={`از ${admins.length.toLocaleString("fa-IR")} ردیف`} tone="var(--panel-success)" />
           <SummaryStat label="فریز در این صفحه" value={query.isLoading ? "—" : frozenOnPage.toLocaleString("fa-IR")} hint="برای بررسی سریع وضعیت‌ها" tone="var(--panel-warning)" />
@@ -342,14 +342,16 @@ export const AdminsPage: FC = () => {
         </SimpleGrid>
 
         <Card
+          className="console-admin-list"
           bg={panel.bg}
           borderWidth="1px"
           borderColor={panel.borderColor}
           borderRadius="14px"
-          boxShadow="0 16px 44px rgba(0,0,0,.18)"
+          boxShadow="var(--shadow-panel)"
           overflow="hidden"
         >
           <Stack
+            className="console-toolbar"
             direction={{ base: "column", xl: "row" }}
             p={{ base: 3, md: 3.5 }}
             gap={3}

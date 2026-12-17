@@ -87,12 +87,14 @@ def test_finite_creation_long_expiry_and_unlimited_edit_guard(database,monkeypat
     tag,_=_network(db,monkeypatch)
     admin,_=_admin(db,'finite-expiry')
     user=crud.create_user(db,_payload('finite-customer',tag).model_copy(update={'expire':2200000000}),admin=admin)
-    assert user.expire==2200000000
+    assert user.expire is None and user.status == UserStatus.on_hold
+    duration = user.on_hold_expire_duration
+    assert duration > 0
     with pytest.raises(MarzhelpPolicyError) as error:
         crud.update_user(db,user,UserModify(expire=0),actor=admin)
     assert error.value.code=='duration_required'
     db.rollback()
-    assert user.expire==2200000000
+    assert user.expire is None and user.on_hold_expire_duration == duration
     crud.update_user(db,user,UserModify(note='metadata stays editable'),actor=admin)
     assert user.note=='metadata stays editable'
 
@@ -170,7 +172,7 @@ def test_owner_can_clear_expiry_of_own_user_only(database,monkeypatch):
     own=crud.create_user(db,_payload('owned',tag),admin=owner)
     other=crud.create_user(db,_payload('delegated',tag),admin=child)
     crud.update_user(db,own,UserModify(expire=0),actor=owner)
-    assert own.expire is None
+    assert own.expire is None and own.on_hold_expire_duration is None
     with pytest.raises(MarzhelpPolicyError):
         crud.update_user(db,other,UserModify(expire=0),actor=owner)
     db.rollback()
@@ -184,6 +186,8 @@ def test_transfer_cannot_hide_unlimited_expiry_behind_stale_hold_duration(databa
     db.commit()
     child,_=_admin(db,'transfer-child')
     user=crud.create_user(db,_payload('transfer-unlimited',tag).model_copy(update={'expire':0}),admin=owner)
+    # Simulate the original malformed legacy active row, not a genuine waiting entitlement.
+    user.status=UserStatus.active
     user.on_hold_expire_duration=86400
     db.commit()
     with pytest.raises(MarzhelpPolicyError) as err:

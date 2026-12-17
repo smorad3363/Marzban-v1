@@ -18,11 +18,11 @@ export const Users: FC = () => {
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   useEffect(() => { useDashboard.getState().refetchUsers(); fetchInbounds(); }, []);
   return <AppShell>
-    <Stack spacing={3}>
+    <Stack spacing={5}>
       <PageHeader title="کاربران" actions={<Button size="sm" variant="outline" leftIcon={<ChartBarIcon width={16} />} aria-expanded={analyticsOpen} aria-controls="users-analytics" onClick={() => setAnalyticsOpen(v => !v)}>{analyticsOpen ? "بستن آمار" : "آمار و نمودارها"}</Button>} />
       <WorkspaceSummary />
       <Box id="users-analytics" hidden={!analyticsOpen}>{analyticsOpen && <Suspense fallback={<Box p={4} role="status">در حال دریافت آمار…</Box>}><Analytics embedded /></Suspense>}</Box>
-      <Card as="section" aria-label="مدیریت کاربران" bg="var(--panel-surface)" borderWidth="1px" borderColor="var(--panel-border)" borderRadius="14px" boxShadow="var(--shadow-panel)" overflow="hidden">
+      <Card as="section" className="console-users-workspace" aria-label="مدیریت کاربران" borderWidth="1px" borderColor="var(--panel-border)" borderRadius="14px" boxShadow="var(--shadow-panel)" overflow="hidden">
         <FiltersCompact />
         <Box px={{ base: 2, md: 3 }} pb={3}><UsersTablePro /></Box>
       </Card>

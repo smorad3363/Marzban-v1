@@ -58,26 +58,42 @@ def add_user(
     bg: BackgroundTasks,
     db: Session = Depends(get_db),
     admin: Admin = Depends(Admin.get_current),
+    owner_admin: Optional[str] = None,
+    waive_purchase: bool = False,
 ):
     """
     Add a new user
 
     - **username**: 3 to 32 characters, can include a-z, 0-9, and underscores.
-    - **status**: User's status, defaults to `active`. Special rules if `on_hold`.
-    - **expire**: Future UTC expiration timestamp, or a positive on-hold duration. Owner may omit expiry for their own service.
+    - **status**: Legacy status input remains accepted; all new users wait for first recorded connection.
+    - **expire**: Future UTC timestamp is converted to a duration at creation, or supply a positive on-hold duration. Owner may omit duration for unlimited service.
     - **data_limit**: Max data usage in bytes (e.g., `1073741824` for 1GB). `0` means unlimited.
     - **data_limit_reset_strategy**: Defines how/if data limit resets. `no_reset` means it never resets.
     - **proxies**: Dictionary of protocol settings (e.g., `vmess`, `vless`).
     - **inbounds**: Dictionary of protocol tags to specify inbound connections.
     - **note**: Optional text field for additional user information or notes.
-    - **on_hold_timeout**: UTC timestamp when `on_hold` status should start or end.
-    - **on_hold_expire_duration**: Duration (in seconds) for how long the user should stay in `on_hold` status.
+    - **on_hold_timeout**: Legacy input; ignored for newly created services.
+    - **on_hold_expire_duration**: Service duration in seconds, starting at first recorded connection.
     - **next_plan**: Next user plan (resets after use).
     """
 
     # TODO expire should be datetime instead of timestamp
 
-    dbadmin = crud.get_admin(db, admin.username)
+    actor = crud.get_admin(db, admin.username)
+    dbadmin = actor
+    delegated = bool(owner_admin and owner_admin != admin.username)
+    if delegated or waive_purchase:
+        if actor is None or not admin_hierarchy.is_owner(db, actor):
+            raise HTTPException(status_code=403, detail={"code": "owner_only", "message": "Only Owner can provision for another administrator"})
+        if not delegated:
+            raise HTTPException(status_code=400, detail={"code": "invalid_owner_purchase", "message": "Select a destination administrator"})
+        dbadmin = crud.get_admin(db, owner_admin)
+        if dbadmin is None:
+            raise HTTPException(status_code=404, detail="Admin not found")
+        if not admin_hierarchy.hierarchy_enabled(db):
+            raise HTTPException(status_code=403, detail="Owner provisioning requires administrator hierarchy")
+        if db.get(MarzhelpAdminSettings, dbadmin.id) is None:
+            raise HTTPException(status_code=403, detail={"code": "policy_missing", "message": "Administrator policy is missing"})
     form_cost_toman = 0
     form_preset = None
     if dbadmin is not None and admin_hierarchy.hierarchy_enabled(db) and not admin_hierarchy.is_owner(db, dbadmin):
@@ -103,18 +119,24 @@ def add_user(
                         new_user = new_user.model_copy(update={"access_group_id": selected_group})
                 except admin_hierarchy.HierarchyError as exc:
                     raise HTTPException(status_code=403, detail={"code": exc.code, "message": str(exc)}) from exc
-            new_user = marzhelp_policy.restricted_create_payload(settings, new_user)
+            # Owner explicitly chooses network/device settings, but the destination's
+            # quotas, permitted inbounds, duration and device policies still apply.
+            if not delegated:
+                new_user = marzhelp_policy.restricted_create_payload(settings, new_user)
             if billing_mode in {
                 admin_billing.BillingMode.USED_TRAFFIC,
                 admin_billing.BillingMode.ALLOCATED_TRAFFIC,
             }:
                 try:
-                    form_preset = owner_pricing.duration_preset(db, new_user.expire or None)
+                    quote_expire = new_user.expire or None
+                    if delegated and new_user.status and new_user.status.value == "on_hold":
+                        quote_expire = int(datetime.now(timezone.utc).timestamp()) + int(new_user.on_hold_expire_duration or 0)
+                    form_preset = owner_pricing.duration_preset(db, quote_expire)
                     form_cost_toman = owner_pricing.form_price(
                         db,
                         settings,
                         data_limit=new_user.data_limit or None,
-                        expire=new_user.expire or None,
+                        expire=quote_expire,
                     )
                 except admin_hierarchy.HierarchyError as exc:
                     raise HTTPException(status_code=400, detail={"code": exc.code, "message": str(exc)})
@@ -143,10 +165,17 @@ def add_user(
             money_billing.charge_form_purchase(
                 db,
                 buyer=dbadmin,
-                actor=dbadmin,
+                actor=actor,
                 user_id=dbuser.id,
-                amount_toman=form_cost_toman,
+                amount_toman=0 if waive_purchase else form_cost_toman,
             )
+        if delegated:
+            AuditLogService.log(db, actor, "user.create", "user",
+                f"Owner {actor.username} created user {dbuser.username} for {dbadmin.username}",
+                target_id=dbuser.id, target_name=dbuser.username,
+                new_value=user_audit_state(dbuser),
+                details={"owner_admin_id": dbadmin.id, "waive_purchase": waive_purchase,
+                         "quoted_form_toman": form_cost_toman}, request=request, commit=False)
         db.commit()
         db.refresh(dbuser)
     except IntegrityError as exc:
@@ -155,21 +184,25 @@ def add_user(
     except admin_hierarchy.HierarchyError as exc:
         db.rollback()
         raise HTTPException(status_code=400, detail={"code": exc.code, "message": str(exc)})
+    except Exception:
+        db.rollback()
+        raise
 
     bg.add_task(xray.operations.add_user_by_id, user_id=dbuser.id)
-    user = admin_plans.scoped_user_response(db, dbuser, actor=dbadmin or admin)
+    user = admin_plans.scoped_user_response(db, dbuser, actor=actor or admin)
     report.user_created(user=user, user_id=dbuser.id, by=admin, user_admin=dbuser.admin)
-    AuditLogService.log(
-        db,
-        admin,
-        "user.create",
-        "user",
-        f'Admin {admin.username} created user {dbuser.username}',
-        target_id=dbuser.id,
-        target_name=dbuser.username,
-        new_value=user_audit_state(dbuser),
-        request=request,
-    )
+    if not delegated:
+        AuditLogService.log(
+            db,
+            admin,
+            "user.create",
+            "user",
+            f'Admin {admin.username} created user {dbuser.username}',
+            target_id=dbuser.id,
+            target_name=dbuser.username,
+            new_value=user_audit_state(dbuser),
+            request=request,
+        )
     logger.info(f'New user "{dbuser.username}" added')
     return user
 

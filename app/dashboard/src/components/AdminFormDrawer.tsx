@@ -1,3 +1,4 @@
+import { FormSection } from "design-system/Console";
 import {
   Alert, AlertIcon, Badge, Box, Button, Checkbox, Code,
   Flex, FormControl, FormHelperText, FormLabel, HStack, Input,
@@ -15,7 +16,7 @@ import {
   AccessGroup, PlanCategory, SubscriptionMode,
 } from "types/Admin";
 import { localizedApiError } from "utils/apiError";
-type BillingMode = AdminPolicy["billing_mode"];
+type BillingMode = NonNullable<AdminPolicy["billing_mode"]>;
 type UserCreationMode = "FORM_ONLY" | "PLAN_ONLY" | "BOTH";
 
 const creationModeLabels: Record<UserCreationMode, { title: string; help: string }> = {
@@ -28,8 +29,6 @@ const billingLabels: Record<BillingMode, { title: string; help: string }> = {
   USED_TRAFFIC: { title: "بر اساس حجم مصرفی", help: "اعتبار با مصرف واقعی کاربران این شاخه کم می‌شود." },
   ALLOCATED_TRAFFIC: { title: "بر اساس حجم ساخته‌شده", help: "اعتبار هنگام اختصاص حجم به کاربر کم می‌شود." },
   USER_CREDIT: { title: "طبق پلن · سقف اکانت", help: "ساخت کاربر فقط از پلن انجام می‌شود؛ حجم نامحدود است و محدودیت با تعداد اکانت محاسبه می‌شود." },
-  LEGACY_COMPAT: { title: "حالت قدیمی", help: "فقط برای مشاهده ادمین‌های مهاجرت‌داده‌شده." },
-  SEAT_CREDIT: { title: "اعتبار دستگاه قدیمی", help: "فقط برای سازگاری رکوردهای قبلی." },
 };
 
 const canonicalOwnerBillingModes: BillingMode[] = [
@@ -45,7 +44,7 @@ const accessPolicyOptions = [
 ] as const;
 
 const emptyPolicy = (): AdminPolicy => ({
-  billing_mode: "USED_TRAFFIC", total_traffic: null, expiry_date: null,
+  billing_mode: "USED_TRAFFIC", total_traffic: null, expiry_date: null, access_group_ids: [],
   financial_limits_enabled: true, financial_freeze_percent: 10, financial_disable_percent: 40,
   money_billing_enabled: true, money_balance_toman: 0, used_traffic_price_per_gib_toman: null,
   user_limit: null, max_users: null, device_capacity_limit: null,
@@ -71,13 +70,7 @@ const emptyAdmin = (): ManagedAdminPayload => ({
   admin_creation_limit: 0,
 });
 
-const Section: FC<{ title: string; description?: string; children: ReactNode }> = ({ title, description, children }) => (
-  <Box p={{ base: 3, md: 4 }} bg="var(--panel-nested)" borderWidth="1px" borderColor="var(--panel-border)" borderRadius="12px">
-    <Text as="h3" fontWeight="700" fontSize="sm">{title}</Text>
-    {description && <Text color="var(--panel-text-muted)" fontSize="xs" mt={1}>{description}</Text>}
-    <Box mt={4}>{children}</Box>
-  </Box>
-);
+const Section = FormSection;
 
 type Props = { isOpen: boolean; admin: ManagedAdmin | null; onClose: () => void };
 
@@ -135,7 +128,7 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
         can_create_allocated_children: admin.can_create_allocated_children,
         admin_creation_limit: admin.admin_creation_limit,
       });
-      setBillingMode(admin.policy.billing_mode);
+      setBillingMode(admin.policy.billing_mode || "");
     } else {
       setForm(emptyAdmin());
       setBillingMode("");
@@ -162,6 +155,8 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
         }) : current);
       }
       queryClient.invalidateQueries("admin-management");
+      queryClient.invalidateQueries("access-groups");
+      queryClient.invalidateQueries("access-group-admin-options");
       queryClient.invalidateQueries("admin-hierarchy-tree");
       queryClient.invalidateQueries("admin-capabilities");
       queryClient.invalidateQueries("account-summary");
@@ -242,7 +237,7 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
     }));
   };
 
-  const mode = billingMode || form.policy.billing_mode;
+  const mode = billingMode || form.policy.billing_mode || "USED_TRAFFIC";
   const normalizedCreationMode: UserCreationMode = form.user_creation_mode === "FREE_FORM"
     ? "FORM_ONLY"
     : form.user_creation_mode;
@@ -271,6 +266,11 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
     if (!form.policy.all_inbounds && !form.policy.allowed_inbounds.length) return showWarning(t("admins.selectInboundRequired"));
     if (!form.policy.all_user_limits && !form.policy.allowed_user_limits.length) return showWarning(t("admins.selectUserLimitRequired"));
     if (!form.policy.allowed_subscription_modes.length) return showWarning(t("admins.selectSubscriptionModeRequired"));
+    if (form.policy.access_group_ids?.length && (groupsQuery.isLoading || groupsQuery.isError)) return showWarning("دریافت گروه‌های دسترسی کامل نشده است");
+    if (form.policy.access_group_ids?.some(id => {
+      const group = groupsQuery.data?.find(item => item.id === id);
+      return group && !form.policy.all_inbounds && !group.inbounds.every(tag => form.policy.allowed_inbounds.includes(tag));
+    })) return showWarning("گروه دسترسی انتخاب‌شده خارج از محدوده اینباندهای ادمین است");
     return true;
   };
 
@@ -327,9 +327,7 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
   };
   const displayedBalance = `${(creditBalance || 0).toLocaleString("fa-IR")} تومان`;
   const apiAllowedModes = capabilitiesQuery.data?.allowed_child_billing_modes || [];
-  const visibleApiModes = apiAllowedModes.filter(
-    (item) => item !== "LEGACY_COMPAT" && item !== "SEAT_CREDIT"
-  );
+  const visibleApiModes = apiAllowedModes.filter(item => canonicalOwnerBillingModes.includes(item));
   const allowedModes: BillingMode[] = visibleApiModes.length > 0
     ? visibleApiModes
     : accountQuery.data?.role === "OWNER"
@@ -407,18 +405,23 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
                 </Box>
 
                 <Box mt={4} pt={4} borderTopWidth="1px" borderColor="var(--panel-border)">
-                  <Text fontSize="sm" fontWeight="700">گروه‌های دسترسی</Text>
+                  <HStack justify="space-between" align="center" flexWrap="wrap">
+                    <Text fontSize="sm" fontWeight="700">گروه‌های دسترسی</Text>
+                    {form.policy.access_group_ids != null && <Text fontSize="xs" color="var(--panel-text-muted)">{form.policy.access_group_ids.length.toLocaleString("fa-IR")} انتخاب شده</Text>}
+                  </HStack>
                   <Checkbox mt={2} isChecked={form.policy.access_group_ids == null} onChange={(e) => setPolicy("access_group_ids", e.target.checked ? null : [])}>
-                    دریافت خودکار گروه‌های مجاز بالادست
+                    ارث‌بری گروه‌های مجاز بالادست
                   </Checkbox>
-                  {form.policy.access_group_ids != null && (
+                  {groupsQuery.isLoading ? <Skeleton mt={2} h="32px" /> : groupsQuery.isError ? <HStack mt={2}><Text color="red.400" fontSize="xs">دریافت گروه‌ها ناموفق بود.</Text><Button size="xs" variant="outline" type="button" onClick={() => groupsQuery.refetch()}>تلاش مجدد</Button></HStack> : form.policy.access_group_ids != null && (
                     <SimpleGrid mt={2} columns={{ base: 1, md: 2 }} gap={2}>
-                      {(groupsQuery.data || []).map(group => (
-                        <Checkbox key={group.id} isChecked={form.policy.access_group_ids?.includes(group.id)} onChange={(e) => setPolicy("access_group_ids", e.target.checked ? [...new Set([...(form.policy.access_group_ids || []), group.id])] : (form.policy.access_group_ids || []).filter(id => id !== group.id))}>{group.name}</Checkbox>
-                      ))}
+                      {(groupsQuery.data || []).map(group => {
+                        const allowed = form.policy.all_inbounds || group.inbounds.every(tag => form.policy.allowed_inbounds.includes(tag));
+                        const checked = Boolean(form.policy.access_group_ids?.includes(group.id));
+                        return <Checkbox key={group.id} isDisabled={!allowed && !checked} isChecked={checked} onChange={(e) => setPolicy("access_group_ids", e.target.checked ? [...new Set([...(form.policy.access_group_ids || []), group.id])] : (form.policy.access_group_ids || []).filter(id => id !== group.id))}>{group.name}{!allowed && <Text as="span" color="var(--panel-text-muted)" fontSize="xs"> · خارج از محدوده شبکه</Text>}</Checkbox>;
+                      })}
+                      {!groupsQuery.data?.length && <Text fontSize="xs" color="var(--panel-text-muted)">گروه دسترسی موجود نیست.</Text>}
                     </SimpleGrid>
                   )}
-                  {groupsQuery.isError && <Text color="red.400" fontSize="xs">دریافت گروه‌های دسترسی ناموفق بود.</Text>}
                 </Box>
 
                 <Box mt={4} pt={4} borderTopWidth="1px" borderColor="var(--panel-border)">
@@ -441,15 +444,15 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
                 </Box>
 
                 <SimpleGrid mt={4} pt={4} borderTopWidth="1px" borderColor="var(--panel-border)" columns={{ base: 1, lg: 2 }} gap={3}>
-                  {mode !== "USED_TRAFFIC" && <HStack justify="space-between" p={3} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="10px"><Box><Text fontSize="sm" fontWeight="700">اجازه مدیریت پلن</Text><Text color="var(--panel-text-muted)" fontSize="xs">ساخت و ویرایش پلن با مجوز والد.</Text></Box><Switch isChecked={form.can_manage_plans} isDisabled={!capabilitiesQuery.data?.can_delegate_plan_management} onChange={(e) => setField("can_manage_plans", e.target.checked)} /></HStack>}
+                  {mode !== "USED_TRAFFIC" && <HStack className="console-option-row" gap={2}><Box><Text fontSize="sm" fontWeight="700">اجازه مدیریت پلن</Text><Text color="var(--panel-text-muted)" fontSize="xs">ساخت و ویرایش پلن با مجوز والد.</Text></Box><Switch isChecked={form.can_manage_plans} isDisabled={!capabilitiesQuery.data?.can_delegate_plan_management} onChange={(e) => setField("can_manage_plans", e.target.checked)} /></HStack>}
                   <Box>
-                    <HStack justify="space-between" minH="44px" p={3} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="10px"><Box><Text fontSize="sm" fontWeight="700">اجازه ساخت زیرمدیر</Text><Text color="var(--panel-text-muted)" fontSize="xs">سهم باقی‌مانده: {capabilitiesQuery.data?.admin_creation_remaining ?? "نامحدود"}</Text></Box><Switch colorScheme="primary" isChecked={form.can_create_admins} isDisabled={!capabilitiesQuery.data?.can_delegate_admin_creation} onChange={(e) => setForm((current) => ({ ...current, can_create_admins: e.target.checked, can_delegate_admin_creation: e.target.checked ? current.can_delegate_admin_creation : false, admin_creation_limit: e.target.checked ? current.admin_creation_limit : 0 }))} /></HStack>
-                    {form.can_create_admins && <Stack mt={2} spacing={2}><FormControl><FormLabel>تعداد مدیر قابل ساخت</FormLabel><Input type="number" min={0} dir="ltr" value={form.admin_creation_limit ?? ""} onChange={(e) => setField("admin_creation_limit", nullableNumber(e))} /></FormControl><HStack justify="space-between" p={3} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="10px"><Text fontSize="sm">اجازه واگذاری ساخت زیرمدیر</Text><Switch isChecked={form.can_delegate_admin_creation} isDisabled={!capabilitiesQuery.data?.can_delegate_admin_creation} onChange={(e) => setField("can_delegate_admin_creation", e.target.checked)} /></HStack>{mode === "USED_TRAFFIC" && capabilitiesQuery.data?.can_create_allocated_children && <HStack justify="space-between" p={3} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="10px"><Text fontSize="sm">اجازه ساخت فرزند «حجم ساخته‌شده»</Text><Switch isChecked={form.can_create_allocated_children} onChange={(e) => setField("can_create_allocated_children", e.target.checked)} /></HStack>}</Stack>}
+                    <HStack className="console-option-row" gap={2}><Box><Text fontSize="sm" fontWeight="700">اجازه ساخت زیرمدیر</Text><Text color="var(--panel-text-muted)" fontSize="xs">سهم باقی‌مانده: {capabilitiesQuery.data?.admin_creation_remaining ?? "نامحدود"}</Text></Box><Switch colorScheme="primary" isChecked={form.can_create_admins} isDisabled={!capabilitiesQuery.data?.can_delegate_admin_creation} onChange={(e) => setForm((current) => ({ ...current, can_create_admins: e.target.checked, can_delegate_admin_creation: e.target.checked ? current.can_delegate_admin_creation : false, admin_creation_limit: e.target.checked ? current.admin_creation_limit : 0 }))} /></HStack>
+                    {form.can_create_admins && <Stack mt={2} spacing={2}><FormControl><FormLabel>تعداد مدیر قابل ساخت</FormLabel><Input type="number" min={0} dir="ltr" value={form.admin_creation_limit ?? ""} onChange={(e) => setField("admin_creation_limit", nullableNumber(e))} /></FormControl><HStack className="console-option-row" gap={2}><Text fontSize="sm">اجازه واگذاری ساخت زیرمدیر</Text><Switch isChecked={form.can_delegate_admin_creation} isDisabled={!capabilitiesQuery.data?.can_delegate_admin_creation} onChange={(e) => setField("can_delegate_admin_creation", e.target.checked)} /></HStack>{mode === "USED_TRAFFIC" && capabilitiesQuery.data?.can_create_allocated_children && <HStack className="console-option-row" gap={2}><Text fontSize="sm">اجازه ساخت فرزند «حجم ساخته‌شده»</Text><Switch isChecked={form.can_create_allocated_children} onChange={(e) => setField("can_create_allocated_children", e.target.checked)} /></HStack>}</Stack>}
                   </Box>
                 </SimpleGrid>
               </Section>
 
-              {isEditing && admin?.parent_admin_id !== null && mode !== "LEGACY_COMPAT" && (
+              {isEditing && admin?.parent_admin_id !== null && (
                 <Section title="تغییر سریع اعتبار" description={`اعتبار فعلی: ${displayedBalance}`}>
                   <Stack direction={{ base: "column", md: "row" }} align={{ md: "end" }} spacing={2}>
                     <FormControl maxW={{ md: "220px" }}><FormLabel>مقدار (تومان)</FormLabel><Input type="number" min={1} step={1} dir="ltr" value={creditAmount} onChange={(e) => setCreditAmount(e.target.value)} /></FormControl>
@@ -497,7 +500,7 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
                     <Section title="تعداد دستگاه قابل انتخاب"><Checkbox isChecked={form.policy.all_user_limits} onChange={(e) => setPolicy("all_user_limits", e.target.checked)}>بدون محدودیت انتخاب</Checkbox>{!form.policy.all_user_limits && <Stack mt={3}><HStack><Input type="number" min={1} dir="ltr" value={newUserLimit} onChange={(e) => setNewUserLimit(e.target.value)} /><Button type="button" onClick={addUserLimit}>افزودن</Button></HStack><Flex gap={2} wrap="wrap">{form.policy.allowed_user_limits.map((limit) => <Tag key={limit}><TagLabel>{limit}</TagLabel><TagCloseButton onClick={() => setPolicy("allowed_user_limits", form.policy.allowed_user_limits.filter((value) => value !== limit))} /></Tag>)}</Flex></Stack>}</Section>
                   </SimpleGrid>
                   <Section title="نوع اشتراک‌های مجاز"><SimpleGrid columns={{ base: 1, md: 2 }} gap={2}>{subscriptionModes.map((item) => <Checkbox key={item} minH="42px" isChecked={form.policy.allowed_subscription_modes.includes(item)} onChange={(e) => toggleSubscriptionMode(item, e.target.checked)}>{t(`admins.subscriptionMode.${item}`)}</Checkbox>)}</SimpleGrid></Section>
-                  <SimpleGrid columns={{ base: 1, md: 3 }} gap={2}>{accessPolicyOptions.map((item) => <HStack key={item.key} justify="space-between" align="start" p={3} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="10px"><Box pe={2}><Text fontSize="sm">{t(item.label)}</Text><Text mt={1} fontSize="xs" color="var(--panel-text-muted)">{t(item.help)}</Text></Box><Switch flexShrink={0} isChecked={Boolean(form.policy[item.key])} onChange={(e) => setPolicy(item.key, e.target.checked as never)} /></HStack>)}</SimpleGrid>
+                  <SimpleGrid columns={{ base: 1, md: 3 }} gap={2}>{accessPolicyOptions.map((item) => <HStack key={item.key} className="console-option-row" align="start" gap={2}><Box pe={2}><Text fontSize="sm">{t(item.label)}</Text><Text mt={1} fontSize="xs" color="var(--panel-text-muted)">{t(item.help)}</Text></Box><Switch flexShrink={0} isChecked={Boolean(form.policy[item.key])} onChange={(e) => setPolicy(item.key, e.target.checked as never)} /></HStack>)}</SimpleGrid>
                 </Stack>
               </Box>
             </Stack>

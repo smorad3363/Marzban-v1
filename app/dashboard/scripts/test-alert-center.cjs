@@ -63,6 +63,7 @@ Module._load = function (name, parent, ...rest) {
     if (name === 'utils/authStorage') return { getAuthToken: () => 'synthetic-token' };
     if (name === 'utils/apiError') return { localizedApiError: error => error.message };
     if (name === 'react-router-dom') return { useLocation: () => ({ pathname }), Link: ({ children, to, ...props }) => React.createElement('a', { href: to, ...props }, children) };
+    if (name === './RestrictionFollowup') return { RestrictionFollowup: () => React.createElement('button', null, 'پیگیری از ادمین'), FollowupThread: ({item}) => React.createElement('div', null, ...(item.details.followup_messages || []).map(m=>m.text)) };
     if (name === './AlertAccountActions') return { AlertAccountActions: () => React.createElement('div', null, 'Account actions') };
     if (name === './alerts/presentation') return load(helperFile);
   }
@@ -115,6 +116,9 @@ const trigger = renderer => renderer.root.findAllByType('button').find(n => n.pr
   assert.equal(helpers.alertTime('bad date'), 'زمان نامشخص');
   assert.equal(helpers.alertTime('2026-11-07T07:00:00Z'), helpers.alertTime('2026-11-07T07:00:00'));
 
+  const followup = incident(11,{severity:'warning',details:{followup_messages:[{text:'new'}]}});
+  assert.equal(helpers.takeNewCriticalAlerts('followup', [followup], storage).length,1);
+  assert.equal(helpers.takeNewCriticalAlerts('followup', [followup], storage).length,0);
   const first = await mount(); const r = first.renderer;
   assert.equal(r.root.findAllByType(chakra.DrawerContent).length, 0, 'Drawer must start closed on ordinary pages');
   assert.equal(r.root.findAllByType('section').length, 0, 'Ordinary pages must not receive an alert summary banner');
@@ -173,8 +177,11 @@ const trigger = renderer => renderer.root.findAllByType('button').find(n => n.pr
   assert.ok(text(empty.renderer.toJSON()).includes('هشدار فعالی وجود ندارد'));
   await empty.close();
   actor = { username: 'delegated_test', role: 'ADMIN', is_sudo: false }; active = { ...active, inherited_restriction: true };
+  active = { ...active, own_restriction: { state: 'suspended', reason:'MANUAL' } };
   const delegated = await mount();
-  assert.ok(trigger(delegated.renderer).props['aria-label'].includes('حساب بالادستی محدود شده'));
+  assert.ok(text(delegated.renderer.toJSON()).includes('حساب شما به‌صورت دستی تعلیق شده است.'));
+  assert.ok(text(delegated.renderer.toJSON()).includes('پیگیری از ادمین'));
+  assert.ok(trigger(delegated.renderer).props['aria-label'].includes('حساب شما محدود شده'));
   await act(async () => { trigger(delegated.renderer).props.onClick(); await flush(); });
   assert.ok(text(delegated.renderer.toJSON()).includes('هشدارهای خودتان و زیرمجموعه‌هایتان'));
   assert.ok(!text(delegated.renderer.toJSON()).includes('مدیریت حساب ادمین'));

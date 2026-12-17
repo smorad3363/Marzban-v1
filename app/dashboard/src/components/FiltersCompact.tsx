@@ -210,7 +210,7 @@ export const UserManagementControls: FC = () => {
             onChange={changeAdmin}
             size="sm"
             h="36px"
-            w="170px"
+            w={{ base: "calc(50% - 4px)", md: "170px" }}
             flexShrink={0}
             borderRadius="12px"
             fontSize="xs"
@@ -229,7 +229,7 @@ export const UserManagementControls: FC = () => {
           onChange={changePlan}
           size="sm"
           h="36px"
-          w="190px"
+          w={{ base: "calc(50% - 4px)", md: "190px" }}
           flexShrink={0}
           borderRadius="12px"
           fontSize="xs"
@@ -250,7 +250,7 @@ export const UserManagementControls: FC = () => {
           onChange={(event) => onFilterChange({ sort: event.target.value, offset: 0 })}
           size="sm"
           h="36px"
-          w="175px"
+          w={{ base: "calc(50% - 4px)", md: "175px" }}
           flexShrink={0}
           borderRadius="12px"
           fontSize="xs"
@@ -264,8 +264,8 @@ export const UserManagementControls: FC = () => {
         </Select>
       </Flex>
 
-      <HStack
-        spacing={1.5}
+      <Flex
+        gap={1.5}
         w="full"
         minW={0}
         overflowX="visible"
@@ -339,7 +339,7 @@ export const UserManagementControls: FC = () => {
             پاک کردن
           </Button>
         )}
-      </HStack>
+      </Flex>
     </Stack>
   );
 };
@@ -368,7 +368,7 @@ export const FiltersCompact: FC = () => {
     onFilterChange({ status: value, offset: 0 });
 
   return (
-    <Stack dir={i18n.dir()} spacing={2.5} px={{ base: 3, md: 3 }} pt={3} pb={3} minW={0}>
+    <Stack dir={i18n.dir()} spacing={2} px={2} pt={2} pb={2} minW={0}>
       <Flex align="center" gap={2} wrap="wrap" w="full" minW={0}>
         <InputGroup
           flex="1 1 300px"
@@ -395,9 +395,9 @@ export const FiltersCompact: FC = () => {
           spacing={1.5}
           w={{ base: "full", md: "auto" }}
           minW={0}
-          overflowX={{ base: "auto", md: "visible" }}
-          flexWrap="nowrap"
-          flexShrink={0}
+          overflowX="visible"
+          flexWrap="wrap"
+          flexShrink={1}
           pb={{ base: 1, md: 0 }}
           sx={{ scrollbarWidth: "thin" }}
         >
@@ -420,8 +420,11 @@ export const FiltersCompact: FC = () => {
           />
         </HStack>
 
-        <HStack
-          spacing={1.5}
+        <Flex
+          className="console-status-filters"
+          display={{ base: "grid", sm: "flex" }}
+          gridTemplateColumns={{ base: "repeat(3, minmax(0, 1fr))", sm: "none" }}
+          gap={1}
           w={{ base: "full", lg: "auto" }}
           minW={0}
           overflowX="visible"
@@ -436,7 +439,7 @@ export const FiltersCompact: FC = () => {
           <StatusButton active={filters.status === "limited"} label="محدود" tone="orange" onClick={() => setStatus("limited")} />
           <StatusButton active={filters.status === "expired"} label="منقضی" tone="red" onClick={() => setStatus("expired")} />
           <StatusButton active={filters.status === "on_hold"} label="در انتظار" tone="orange" onClick={() => setStatus("on_hold")} />
-        </HStack>
+        </Flex>
 
 
       </Flex>

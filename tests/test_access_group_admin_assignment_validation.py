@@ -358,3 +358,77 @@ def test_descendant_inherits_group_and_ancestor_can_narrow_or_revoke(db):
     access_groups._replace_admin_access(session, group, _values(group, [child.id]))
     session.commit()
     access_groups._require_group_access(session, group, child.id)
+
+
+def test_selected_group_grant_in_admin_transaction(db):
+    session, owner, target, group = db
+    from app.db.models import ProxyInbound, ProxyHost, AccessGroupHost
+    from app import xray
+    from unittest.mock import patch
+    inbound = ProxyInbound(tag=INBOUND)
+    session.add(inbound)
+    session.flush()
+    host = ProxyHost(remark="fixture", address="example.invalid", inbound=inbound)
+    session.add(host)
+    session.flush()
+    session.add(AccessGroupHost(access_group_id=group.id, inbound_tag=INBOUND, host_id=host.id))
+    _grant(session, group, owner.id)
+    settings = session.get(MarzhelpAdminSettings, target.id)
+    settings.access_group_ids = [group.id]
+    session.commit()
+    with patch.object(xray.config, "inbounds_by_tag", {INBOUND: {}}):
+        access_groups.grant_selected_groups(session, owner, target, [group.id])
+        assert session.get(AccessGroupAdminAccess, (group.id, target.id)) is not None
+        assert group.id in [item.id for item in access_groups.list_groups(session, target)]
+        session.rollback()
+        assert session.get(AccessGroupAdminAccess, (group.id, target.id)) is None
+        with pytest.raises(admin_hierarchy.HierarchyError):
+            access_groups.grant_selected_groups(session, target, target, [group.id])
+
+
+def test_group_editor_grant_opens_explicit_admin_allowlist(db):
+    session, owner, target, group = db
+    settings = session.get(MarzhelpAdminSettings, target.id)
+    settings.access_group_ids = []
+    session.commit()
+    access_groups._replace_admin_access(session, group, _values(group, [target.id]))
+    session.flush()
+    assert settings.access_group_ids == [group.id]
+    access_groups._require_group_access(session, group, target.id)
+
+
+def test_missing_group_selection_rejected(db):
+    session, owner, target, _ = db
+    with pytest.raises(admin_hierarchy.HierarchyError) as raised:
+        access_groups.grant_selected_groups(session, owner, target, [999999])
+    assert raised.value.code == "access_group_unavailable"
+
+
+def test_network_options_preserve_single_multiport_and_range(db, monkeypatch):
+    from app import xray
+    from app.db.models import ProxyInbound, ProxyHost
+    from app.models.admin_hierarchy import AccessGroupNetworkOption
+    from app.models.admin import Admin as APIAdmin
+    from app.routers.admin_hierarchy import get_access_group_network_options
+    from pydantic import TypeAdapter
+    session, owner, target, _ = db
+    ports = {"single": 443, "multi": "8080,8443,9443", "range": "10000-10010", "mixed": "443,10000-10010", "none": None}
+    monkeypatch.setattr(xray.config, "inbounds_by_tag", {
+        tag: {"protocol": "vless", "network": "tcp", "tls": "tls", "port": port}
+        for tag, port in ports.items()
+    })
+    for tag in ports:
+        inbound = ProxyInbound(tag=tag)
+        session.add(inbound)
+        session.flush()
+        session.add(ProxyHost(remark=tag, address="example.invalid", inbound=inbound))
+    session.commit()
+    result = get_access_group_network_options(session, APIAdmin(username=owner.username, is_sudo=True))
+    # Exercise the actual endpoint payload and its declared response model.
+    adapter = TypeAdapter(list[AccessGroupNetworkOption])
+    response = adapter.validate_python(result)
+    assert {item.tag: item.port for item in response} == ports
+    assert {item.tag for item in response if len(item.hosts) == 1} == set(ports)
+    assert adapter.validate_json(adapter.dump_json(response)) == response
+    with pytest.raises(admin_hierarchy.HierarchyError):
+        access_groups.network_options(session, target)
