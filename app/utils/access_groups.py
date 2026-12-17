@@ -71,9 +71,10 @@ def _require_group_access(db: Session, group: AccessGroup, admin_id: int) -> Non
             return
         raise admin_hierarchy.HierarchyError("access_group_forbidden", "Administrator is not allowed to use this Access Group")
 
-    # The Owner sentinel is not a grant. A first-level Admin's grant flows
-    # down its branch, intersecting every ancestor's network and group ceiling.
-    # A descendant's explicit grant cannot resurrect a revoked ancestor grant.
+    # The Owner sentinel is not a grant. Explicit Owner grants at any level
+    # remain valid and flow down that branch. Every ancestor's explicit group
+    # restriction and network ceiling still applies; delegated admins cannot
+    # manufacture a new grant by changing their own policy.
     owner_id = admin_hierarchy.owner_id(db)
     chain = [row[0] for row in db.query(AdminHierarchy.ancestor_id).filter(
         AdminHierarchy.descendant_id == admin_id
@@ -81,7 +82,7 @@ def _require_group_access(db: Session, group: AccessGroup, admin_id: int) -> Non
     if not chain or chain[0] != owner_id or chain[-1] != admin_id or len(chain) < 2:
         raise admin_hierarchy.HierarchyError("access_group_forbidden", "Administrator is outside the active Access Group hierarchy")
     branch = chain[1:]
-    if persisted and branch[0] not in persisted:
+    if persisted and not persisted.intersection(branch):
         raise admin_hierarchy.HierarchyError("access_group_forbidden", "Access Group is not granted to the parent branch")
     inbounds, _, _ = _scope(db, group.id)
     for member_id in branch:

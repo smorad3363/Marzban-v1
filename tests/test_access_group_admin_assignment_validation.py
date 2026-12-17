@@ -350,7 +350,11 @@ def test_descendant_inherits_group_and_ancestor_can_narrow_or_revoke(db):
     with pytest.raises(admin_hierarchy.HierarchyError, match="restricted by an ancestor"):
         access_groups._require_group_access(session, group, child.id)
     session.get(MarzhelpAdminSettings, parent.id).access_group_ids = None
-    access_groups._replace_admin_access(session, group, _values(group, [child.id]))
+    access_groups._replace_admin_access(session, group, _values(group, []))
     session.commit()
     with pytest.raises(admin_hierarchy.HierarchyError, match="parent branch"):
         access_groups._require_group_access(session, group, child.id)
+    # Owner may still grant a leaf directly, including after an Owner transfer.
+    access_groups._replace_admin_access(session, group, _values(group, [child.id]))
+    session.commit()
+    access_groups._require_group_access(session, group, child.id)
