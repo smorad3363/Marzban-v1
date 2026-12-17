@@ -190,7 +190,7 @@ export type AccessGroupNetworkOption = {
   protocol: string;
   network: string;
   tls: string;
-  port?: number;
+  port?: number | string | null;
   hosts: AccessGroupNetworkHostOption[];
 };
 

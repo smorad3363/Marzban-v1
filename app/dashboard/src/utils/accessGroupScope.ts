@@ -3,7 +3,7 @@ export type AccessGroupInboundOption = {
   protocol: string;
   network: string;
   tls: string;
-  port?: number;
+  port?: number | string | null;
 };
 
 export const normalizeAccessGroupInboundTags = (tags: readonly string[]): string[] =>

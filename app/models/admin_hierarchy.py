@@ -413,7 +413,7 @@ class AccessGroupNetworkOption(BaseModel):
     protocol: str
     network: str
     tls: str
-    port: Optional[int] = None
+    port: int | str | None = None
     hosts: list[AccessGroupNetworkHostOption]
 
 
