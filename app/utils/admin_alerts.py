@@ -224,7 +224,7 @@ def conditions(s, *, today=None):
         if percent >= 80:
             result[key] = ('exhausted' if used >= limit else 'near_limit', 'critical' if used >= limit else 'warning',
                            {'used': used, 'limit': limit, 'remaining': max(limit-used,0), 'percent': round(percent,2), 'unit': unit})
-    quota('accounts', s.user_count_used, s.max_users)
+    quota('accounts', int(s.user_count_used or 0) + (int(s.delegated_traffic or 0) if s.billing_mode == 'USER_CREDIT' else 0), s.max_users)
     quota('create_operations', 0, s.user_limit)
     quota('renewals', 0, s.renewal_remaining)
     quota('renewal_budget', s.renewals_used, s.renewal_limit)

@@ -118,7 +118,8 @@ def test_policy_rejects_negative_or_unknown_volume_rules():
     with pytest.raises(ValidationError):
         MarzhelpAdminPolicy(user_limit=-1)
     with pytest.raises(ValidationError):
-        MarzhelpAdminPolicy(max_users=0)
+        MarzhelpAdminPolicy(max_users=-1)
+    assert MarzhelpAdminPolicy(max_users=0).max_users == 0
     with pytest.raises(ValidationError):
         MarzhelpAdminPolicy(calculate_volume="invalid")
     with pytest.raises(ValidationError):

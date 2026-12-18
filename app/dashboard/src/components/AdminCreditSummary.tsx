@@ -59,9 +59,9 @@ export const AdminCreditSummary: FC = () => {
         </HStack>
         <SimpleGrid columns={{ base: 1, md: 3 }}>
           <Box p={{ base: 4, md: 5 }} borderInlineEndWidth={{ base: 0, md: "1px" }} borderColor="var(--panel-border)">
-            <Text color="primary.300" fontSize="xs" fontWeight="700">اعتبار مالی</Text>
-            <Text color="var(--panel-text)" fontSize={{ base: "2xl", md: "3xl" }} fontWeight="700" mt={2} sx={{ fontVariantNumeric: "tabular-nums" }}>{account.role === "OWNER" ? "بدون سقف" : `${account.money_balance_toman.toLocaleString("fa-IR")} تومان`}</Text>
-            {account.role !== "OWNER" && <Text color="var(--panel-text-muted)" fontSize="xs" mt={2}>{account.billing_mode === "USED_TRAFFIC" ? `قیمت خرید هر گیگ: ${(account.used_traffic_price_per_gib_toman || 0).toLocaleString("fa-IR")} تومان` : "هر ساخت یا تمدید، قیمت همان پلن را از کیف پول کم می‌کند."}</Text>}
+            <Text color="primary.300" fontSize="xs" fontWeight="700">{account.billing_mode === "USER_CREDIT" ? "ظرفیت باقی‌مانده اکانت" : "اعتبار مالی"}</Text>
+            <Text color="var(--panel-text)" fontSize={{ base: "2xl", md: "3xl" }} fontWeight="700" mt={2} sx={{ fontVariantNumeric: "tabular-nums" }}>{account.role === "OWNER" ? "بدون سقف" : account.billing_mode === "USER_CREDIT" ? account.available_traffic?.toLocaleString("fa-IR") ?? "بدون سقف" : `${account.money_balance_toman.toLocaleString("fa-IR")} تومان`}</Text>
+            {account.role !== "OWNER" && <Text color="var(--panel-text-muted)" fontSize="xs" mt={2}>{account.billing_mode === "USER_CREDIT" ? "بدون نیاز به شارژ ریالی" : account.billing_mode === "USED_TRAFFIC" ? `قیمت خرید هر گیگ: ${(account.used_traffic_price_per_gib_toman || 0).toLocaleString("fa-IR")} تومان` : "هر ساخت یا تمدید، قیمت همان پلن را از کیف پول کم می‌کند."}</Text>}
           </Box>
           <Box p={{ base: 4, md: 5 }} borderTopWidth={{ base: "1px", md: 0 }} borderInlineEndWidth={{ base: 0, md: "1px" }} borderColor="var(--panel-border)">
             <Text color="var(--panel-text-muted)" fontSize="xs" fontWeight="600">کاربران زیرمجموعه</Text>

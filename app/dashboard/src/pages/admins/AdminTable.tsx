@@ -149,7 +149,7 @@ export const AdminTable: FC<Props> = ({
               inputMode="numeric"
               value={amount}
               onChange={(event) => onCreditAmountChange(item.username, event.target.value)}
-              placeholder="مبلغ (تومان)"
+              placeholder={item.policy.billing_mode === "USER_CREDIT" ? "تعداد اکانت" : "مبلغ (تومان)"}
               size="sm"
               dir="ltr"
               textAlign="center"
@@ -323,9 +323,9 @@ export const AdminTable: FC<Props> = ({
                     </Td>
                     <Td>
                       <Text fontSize="13px" fontWeight="700" sx={{ fontVariantNumeric: "tabular-nums" }}>
-                        {isItemOwner ? "بدون سقف" : item.policy.money_balance_toman.toLocaleString("fa-IR")}
+                        {isItemOwner ? "بدون سقف" : item.policy.billing_mode === "USER_CREDIT" ? "—" : item.policy.money_balance_toman.toLocaleString("fa-IR")}
                       </Text>
-                      {!isItemOwner && <Text mt={1} color="var(--panel-text-muted)" fontSize="xs">تومان</Text>}
+                      {!isItemOwner && <Text mt={1} color="var(--panel-text-muted)" fontSize="xs">{item.policy.billing_mode === "USER_CREDIT" ? "بدون کیف پول" : "تومان"}</Text>}
                     </Td>
                     <Td>
                       <Text fontSize="13px" fontWeight="700">
@@ -396,8 +396,8 @@ export const AdminTable: FC<Props> = ({
                   </HStack>
                 </Box>
                 <Box>
-                  <Text color="var(--panel-text-muted)" fontSize="xs">کیف پول</Text>
-                  <Text mt={1.5} fontWeight="700">{isItemOwner ? "بدون سقف" : `${item.policy.money_balance_toman.toLocaleString("fa-IR")} تومان`}</Text>
+                  <Text color="var(--panel-text-muted)" fontSize="xs">{item.policy.billing_mode === "USER_CREDIT" ? "تعداد اکانت" : "کیف پول"}</Text>
+                  <Text mt={1.5} fontWeight="700">{isItemOwner ? "بدون سقف" : item.policy.billing_mode === "USER_CREDIT" ? `${item.quota.current_users} / ${item.quota.max_users ?? "∞"}` : `${item.policy.money_balance_toman.toLocaleString("fa-IR")} تومان`}</Text>
                 </Box>
               </SimpleGrid>
 
@@ -410,7 +410,7 @@ export const AdminTable: FC<Props> = ({
                     inputMode="numeric"
                     value={amount}
                     onChange={(event) => onCreditAmountChange(item.username, event.target.value)}
-                    placeholder="مبلغ اعتبار (تومان)"
+                    placeholder={item.policy.billing_mode === "USER_CREDIT" ? "تعداد اکانت" : "مبلغ اعتبار (تومان)"}
                     size="sm"
                     dir="ltr"
                     textAlign="center"

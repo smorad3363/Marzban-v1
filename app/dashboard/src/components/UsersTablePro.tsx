@@ -488,7 +488,7 @@ export const UsersTablePro: FC = () => {
                 <option key={plan.id} value={plan.id}>{plan.name} · v{plan.version_number} · {String(formatBytes(plan.version.data_limit))} · {plan.version.duration_days} روز</option>
               ))}
             </Select>
-            {renewalPlanId && (
+            {renewalPlanId && account.data?.billing_mode !== "USER_CREDIT" && (
               <Text mt={2} color="var(--panel-text-muted)" fontSize="sm">قیمت: {(plans.data?.find((plan) => plan.id === Number(renewalPlanId))?.effective_price_toman || 0).toLocaleString("fa-IR")} تومان</Text>
             )}
           </ModalBody>

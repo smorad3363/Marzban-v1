@@ -3,10 +3,16 @@ from datetime import datetime, timezone
 from app.db.models import Admin, AdminAccountAlert, AdminFinancialUserHold, AdminHierarchy, MarzhelpAdminSettings, User, UserUsageResetLogs
 from app.models.user import UserStatus
 from app.utils import admin_hierarchy
+from app.utils.admin_billing import BillingMode
+
+
+def monetary_limits_enabled(settings):
+    return (getattr(settings, "billing_mode", None) != BillingMode.USER_CREDIT.value
+            and settings.money_billing_enabled and settings.financial_limits_enabled)
 
 
 def state(settings):
-    if not settings.money_billing_enabled or not settings.financial_limits_enabled:
+    if not monetary_limits_enabled(settings):
         return 'normal'
     basis = int(settings.last_positive_charge_toman or 0)
     balance = int(settings.money_balance_toman or 0)
@@ -23,7 +29,7 @@ def state(settings):
 def can_spend(settings, amount):
     """A recorded top-up permits bounded debt, never an unbounded overdraft."""
     floor = 0
-    if settings.money_billing_enabled and settings.financial_limits_enabled:
+    if monetary_limits_enabled(settings):
         floor = -(int(settings.last_positive_charge_toman or 0) * int(settings.financial_freeze_percent or 10) // 100)
     return state(settings) not in {'frozen','disabled'} and int(settings.money_balance_toman or 0) - amount >= floor
 
@@ -44,7 +50,7 @@ def require_spending(db, admin_id, *, allow_unfunded=False):
     for settings in db.query(MarzhelpAdminSettings).filter(MarzhelpAdminSettings.admin_id.in_(ids)).all():
         if state(settings) in {'frozen','disabled'}:
             raise admin_hierarchy.HierarchyError('financial_account_frozen','Financial limit blocks new purchases and renewals')
-        if not allow_unfunded and settings.money_billing_enabled and settings.financial_limits_enabled and int(settings.last_positive_charge_toman or 0)<=0 and int(settings.money_balance_toman or 0)<=0:
+        if not allow_unfunded and monetary_limits_enabled(settings) and int(settings.last_positive_charge_toman or 0)<=0 and int(settings.money_balance_toman or 0)<=0:
             raise admin_hierarchy.HierarchyError('money_funding_required','A positive wallet grant is required before provisioning paid service')
 
 

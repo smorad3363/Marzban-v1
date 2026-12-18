@@ -200,10 +200,11 @@ export const AdminsPage: FC = () => {
     ({ item, operation, amount }: { item: ManagedAdmin; operation: CreditOperation; amount: number }) => {
       const key = JSON.stringify([item.username, operation, Math.round(amount)]);
       if (creditRequest.current?.key !== key) creditRequest.current = { key, id: `admin-money-${crypto.randomUUID()}` };
-      return fetch(`/admin-management/${encodeURIComponent(item.username)}/money/${operation}`, {
+      const quota = item.policy.billing_mode === "USER_CREDIT";
+      return fetch(`/admin-management/${encodeURIComponent(item.username)}/${quota ? "credit" : "money"}/${operation}`, {
         method: "POST",
         body: {
-          amount_toman: Math.round(amount),
+          ...(quota ? { amount: Math.round(amount) } : { amount_toman: Math.round(amount) }),
           idempotency_key: creditRequest.current.id,
         },
       });
@@ -241,7 +242,7 @@ export const AdminsPage: FC = () => {
   const activeOnPage = admins.filter((item) => item.account_status === "ACTIVE").length;
   const frozenOnPage = admins.filter((item) => item.account_status === "SUSPENDED").length;
   const walletOnPage = admins.reduce(
-    (sum, item) => item.role === "OWNER" ? sum : sum + Number(item.policy.money_balance_toman || 0),
+    (sum, item) => item.role === "OWNER" ? sum : sum + (item.policy.billing_mode === "USER_CREDIT" ? 0 : Number(item.policy.money_balance_toman || 0)),
     0
   );
 

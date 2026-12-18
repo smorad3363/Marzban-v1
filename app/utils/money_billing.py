@@ -28,7 +28,7 @@ from app.utils.admin_billing import BillingMode
 
 
 GIB = 1024 ** 3
-PRICED_PLAN_MODES = {BillingMode.ALLOCATED_TRAFFIC, BillingMode.USER_CREDIT}
+PRICED_PLAN_MODES = {BillingMode.ALLOCATED_TRAFFIC}
 
 
 def usage_total(db: Session, user: User) -> int:
@@ -250,6 +250,8 @@ def transfer_money(
     from app.utils import financial_controls
     admin_hierarchy.require_active_account(db, actor)
     if operation_type == "grant":
+        if child_settings.billing_mode == BillingMode.USER_CREDIT.value:
+            raise admin_hierarchy.HierarchyError("user_credit_no_money", "Account quota does not require money funding")
         financial_controls.require_spending(db, parent.id)
     parent_settings = settings.get(parent.id)
     direction = 1 if operation_type == "grant" else -1

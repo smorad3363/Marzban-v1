@@ -1,4 +1,5 @@
 from typing import List, Optional
+from uuid import uuid4
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
@@ -105,6 +106,8 @@ def managed_admin_response(
             or "PLAN_ONLY"
         )
     owner_identity = admin_hierarchy.is_owner(db, dbadmin) if owner_identity is None else owner_identity
+    if policy.billing_mode == BillingMode.USER_CREDIT:
+        policy = policy.model_copy(update={"money_billing_enabled": False, "financial_state": "normal"})
     if owner_identity:
         policy = policy.model_copy(update={"billing_mode": None})
     resolved_quota = quota or AdminQuotaSummary.model_validate(marzhelp_policy.quota_summary(db, dbadmin.id))
@@ -697,7 +700,7 @@ def create_managed_admin(
         if hierarchy_on:
             policy = policy.model_copy(
                 update={
-                    "money_billing_enabled": True,
+                    "money_billing_enabled": requested_mode != BillingMode.USER_CREDIT,
                     "money_balance_toman": 0,
                 }
             )
@@ -716,6 +719,11 @@ def create_managed_admin(
             parent_available = admin_hierarchy.available_credit(db, parent_settings) if parent_settings else 0
             if initial_credit is None and parent_available is not None:
                 raise admin_hierarchy.HierarchyError("unlimited_child_credit_forbidden", "A finite parent cannot create an unlimited-credit child")
+        if requested_mode == BillingMode.USER_CREDIT:
+            if initial_credit is None or initial_credit <= 0:
+                raise admin_hierarchy.HierarchyError("user_credit_limit_required", "Account quota requires a positive maximum")
+            if new_admin.initial_money_credit_toman:
+                raise admin_hierarchy.HierarchyError("user_credit_no_money", "Account quota does not require money funding")
         initial_transfer = None
         initial_money_result = None
         if hierarchy_on:
@@ -937,6 +945,8 @@ def modify_managed_admin(
     ):
         current_contract = managed_admin_response(db, dbadmin, current_settings)
         forbidden_changes = []
+        if modified_admin.account_limit is not None:
+            forbidden_changes.append("account_limit")
         fields_set = modified_admin.model_fields_set
         if (
             "policy" in fields_set
@@ -1016,6 +1026,34 @@ def modify_managed_admin(
     )
     dbadmin = crud.update_admin(db, dbadmin, modified_admin, commit=False)
     policy = modified_admin.policy
+    if modified_admin.account_limit is not None:
+        try:
+            if current_settings is None or current_settings.billing_mode != BillingMode.USER_CREDIT.value or actual_parent is None or actor is None:
+                raise admin_hierarchy.HierarchyError("user_credit_limit_required", "Account limit can only be set for a quota Admin with a parent")
+            if not admin_hierarchy.is_owner(db, actor) and actor.id != actual_parent.id:
+                raise admin_hierarchy.HierarchyError("credit_scope_forbidden", "Only the direct parent or Owner can change the account limit")
+            wallets = {row.admin_id: row for row in db.query(MarzhelpAdminSettings)
+                       .filter(MarzhelpAdminSettings.admin_id.in_([actual_parent.id, dbadmin.id]))
+                       .order_by(MarzhelpAdminSettings.admin_id).with_for_update().populate_existing().all()}
+            current_settings = wallets[dbadmin.id]
+            desired = modified_admin.account_limit
+            old = current_settings.max_users
+            if old != desired:
+                if old != modified_admin.expected_account_limit:
+                    raise admin_hierarchy.HierarchyError("credit_concurrent_conflict", "Account limit changed; reload and retry")
+                if old is None and desired == 0:
+                    raise admin_hierarchy.HierarchyError("user_credit_limit_required", "Initial account limit must be positive")
+                delta = desired - int(old or 0)
+                admin_hierarchy.transfer_credit(
+                    db, actor=actor, source=actual_parent, target=dbadmin,
+                    amount=abs(delta), operation_type="grant" if delta > 0 else "reclaim",
+                    idempotency_key=f"account-limit-{uuid4()}", note="Account limit adjustment",
+                    commit=False,
+                )
+                db.refresh(current_settings)
+        except admin_hierarchy.HierarchyError as exc:
+            db.rollback()
+            raise HTTPException(status_code=400, detail={"code": exc.code, "message": str(exc)}) from exc
     if admin_hierarchy.hierarchy_enabled(db) and current_settings is not None:
         current_mode = BillingMode(current_settings.billing_mode or BillingMode.LEGACY_COMPAT.value)
         policy = policy.model_copy(
@@ -1023,7 +1061,7 @@ def modify_managed_admin(
                 "total_traffic": current_settings.total_traffic,
                 "billing_mode": current_mode,
                 "money_balance_toman": int(current_settings.money_balance_toman or 0),
-                "money_billing_enabled": True,
+                "money_billing_enabled": current_mode != BillingMode.USER_CREDIT,
                 "device_capacity_limit": (
                     current_settings.device_capacity_limit
                     if current_mode == BillingMode.SEAT_CREDIT

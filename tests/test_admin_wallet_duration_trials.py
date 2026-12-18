@@ -222,3 +222,58 @@ def test_invalid_group_rolls_back_new_admin(tree):
     assert exc.value.detail["code"] == "access_group_unavailable"
     assert db.query(Admin).filter_by(username="bad-network").count()==0
     assert db.query(AdminMoneyTransaction).count()==before
+
+
+def test_quota_admin_create_edit_and_no_wallet(tree):
+    from app.models.admin import ManagedAdminModify
+    from fastapi import HTTPException
+    db, owner, _, _, _ = tree
+    actor = APIAdmin(username=owner.username, is_sudo=True)
+    created = admin_api.create_managed_admin(request(), ManagedAdminCreate(
+        username="quota-only-new", password="secret123",
+        policy=MarzhelpAdminPolicy(billing_mode="USER_CREDIT", max_users=5),
+    ), db, actor)
+    assert created.policy.max_users == 5
+    assert not created.policy.money_billing_enabled
+    assert created.policy.money_balance_toman == 0
+    target = db.get(Admin, created.id)
+    def update(limit, expected):
+        return admin_api.modify_managed_admin(
+            request(), ManagedAdminModify(policy=created.policy, account_limit=limit,
+                                          expected_account_limit=expected),
+            target, db, actor,
+        )
+    updated = update(10, 5)
+    assert updated.policy.max_users == 10
+    assert update(10, 5).policy.max_users == 10  # replay of absolute limit
+    with pytest.raises(HTTPException) as exc:
+        update(8, 5)
+    assert exc.value.detail["code"] == "credit_concurrent_conflict"
+    assert update(3, 10).policy.max_users == 3
+    assert db.query(AdminMoneyTransaction).filter_by(admin_id=created.id).count() == 0
+    with pytest.raises(HTTPException) as exc:
+        admin_api.create_managed_admin(request(), ManagedAdminCreate(
+            username="quota-money-rejected", password="secret123", initial_money_credit_toman=500,
+            policy=MarzhelpAdminPolicy(billing_mode="USER_CREDIT", max_users=5),
+        ), db, actor)
+    assert exc.value.detail["code"] == "user_credit_no_money"
+    assert db.query(Admin).filter_by(username="quota-money-rejected").count() == 0
+
+
+def test_quota_reservations_cannot_be_used_twice(tree):
+    from app.utils import marzhelp_policy
+    db, _, child, _, settings = tree
+    settings.billing_mode = "USER_CREDIT"
+    settings.max_users = 5
+    settings.delegated_traffic = 4
+    settings.money_balance_toman = -10000
+    db.commit()
+    financial_controls.require_spending(db, child.id)
+    assert admin_hierarchy.available_credit(db, settings) == 0
+    assert marzhelp_policy.quota_summary(db, child.id)["remaining_user_slots"] == 0
+    with pytest.raises(marzhelp_policy.MarzhelpPolicyError) as exc:
+        marzhelp_policy._adjust_user_count(db, settings, 1)
+    assert exc.value.code == "max_users_exceeded"
+    db.rollback()
+    marzhelp_policy._adjust_user_count(db, settings, -1)
+    assert settings.user_count_used == 0

@@ -301,7 +301,7 @@ class MarzhelpAdminPolicy(BaseModel):
     total_traffic: Optional[int] = Field(default=None, ge=0)
     expiry_date: Optional[date] = None
     user_limit: Optional[int] = Field(default=None, ge=0)
-    max_users: Optional[int] = Field(default=None, ge=1)
+    max_users: Optional[int] = Field(default=None, ge=0)
     device_capacity_limit: Optional[int] = Field(default=None, ge=1)
     admin_traffic_warning_percent: int = Field(default=80, ge=1, le=100)
     sudo_traffic_warning_percent: int = Field(default=80, ge=1, le=100)
@@ -474,6 +474,8 @@ class ManagedAdminCreate(AdminCreate):
 
 class ManagedAdminModify(AdminModify):
     policy: MarzhelpAdminPolicy
+    account_limit: Optional[int] = Field(default=None, ge=0)
+    expected_account_limit: Optional[int] = Field(default=None, ge=0)
     plan_category_ids: Optional[list[int]] = None
     user_creation_mode: Optional[Literal["FORM_ONLY", "PLAN_ONLY", "BOTH", "FREE_FORM"]] = None
     can_manage_plans: Optional[bool] = None
