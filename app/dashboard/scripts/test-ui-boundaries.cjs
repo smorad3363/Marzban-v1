@@ -239,7 +239,7 @@ if (process.argv.includes('--record')) {
   "tests/test_device_limit.py": "ac43b12dbc9ff33beb02eac2892efce845572ec163e07c829db0bff092bebc8f",
   "tests/test_marzhelp_migration_backup.py": "f6ddca9ccf9d52135de3b63ac8934bc8bbb8f59aa02b09f5f456d628d7578b0e",
   "tests/test_marzhelp_policy.py": "a02cc2a1d6c31b28746f4f639ca106796c275b657880ee7be9bdae33d9d34672",
-  "tests/test_mysql_admin_hierarchy_migration.py": "7aea37c9982a91d385e3870a6bd156f8c15f5a46b2f4ae6483c8da68666b03e6",
+  "tests/test_mysql_admin_hierarchy_migration.py": "613fcdc3dd8e1f61ad58c124376df9955ba86662a785573e72121e35d66afe9f",
   "tests/test_mysql_financial_refunds.py": "8f68a7d51fdf551fbfec74733976076d134688907d5f2d6e155e3420521f9d78",
   "tests/test_stage6_trials.py": "ef819c08d1abedc6c66439770832651baf1e8365d6dabd4c61c114a63158beb1",
   "tests/test_v102_resource_bandwidth.py": "603e04580c0b234b8b922b9f3c22e692cdb4ed5422a954ebcbc2dba0f2c3fe3f",
