@@ -603,8 +603,8 @@ def test_owner_delegated_plan_scope_payment_and_retry(db,monkeypatch,mode,waive)
     assert created and user.admin_id==child.id and assignment.actor_admin_id==owner.id
     assert settings.user_count_used==1
     assert settings.capacity_used==(2 if mode=="SEAT_CREDIT" else 0)
-    assert settings.money_balance_toman==(10000 if waive or mode=="SEAT_CREDIT" else 7000)
-    assert session.query(AdminMoneyTransaction).filter_by(user_id=user.id).count()==(0 if waive or mode=="SEAT_CREDIT" else 1)
+    assert settings.money_balance_toman==10000
+    assert session.query(AdminMoneyTransaction).filter_by(user_id=user.id).count()==0
     again,_,created=admin_plans.create_user_from_plan(session,**args)
     assert again.id==user.id and not created
     with pytest.raises(admin_hierarchy.HierarchyError,match="Purchase mode"):

@@ -1600,7 +1600,7 @@ def account_summary(
         renewal_enabled=bool(settings.renewal_enabled) if settings else True,
         renewal_remaining=settings.renewal_remaining if settings else None,
         billing_mode=None if admin_hierarchy.is_owner(db, actor) else admin_billing.billing_mode(settings),
-        money_billing_enabled=bool(settings.money_billing_enabled) if settings else False,
+        money_billing_enabled=bool(settings.money_billing_enabled and settings.billing_mode != admin_billing.BillingMode.USER_CREDIT.value) if settings else False,
         money_balance_toman=int(settings.money_balance_toman or 0) if settings else 0,
         used_traffic_price_per_gib_toman=(
             settings.used_traffic_price_per_gib_toman if settings else None

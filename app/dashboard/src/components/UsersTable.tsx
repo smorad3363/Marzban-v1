@@ -1025,7 +1025,7 @@ export const UsersTable: FC<UsersTableProps> = (props) => {
                   </option>
                 ))}
               </Select>
-              {renewalPlanId && <Text mt={2} fontSize="sm" role="status">قیمت پلن: {(plans.data?.find((plan) => plan.id === Number(renewalPlanId))?.effective_price_toman || 0).toLocaleString()} تومان؛ کسر اعتبار مطابق سیاست حساب است.</Text>}
+              {renewalPlanId && account.data?.billing_mode !== "USER_CREDIT" && <Text mt={2} fontSize="sm" role="status">قیمت پلن: {(plans.data?.find((plan) => plan.id === Number(renewalPlanId))?.effective_price_toman || 0).toLocaleString()} تومان؛ کسر اعتبار مطابق سیاست حساب است.</Text>}
               {plans.isError && <Text mt={2} color="var(--panel-danger)" fontSize="sm">دریافت پلن‌ها انجام نشد.</Text>}
               {!plans.isLoading && !plans.isError && (plans.data || []).length === 0 && (
                 <Text mt={2} color="var(--panel-text-muted)" fontSize="sm">پلن فعالی برای این حساب در دسترس نیست.</Text>

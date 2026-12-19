@@ -25,6 +25,11 @@ type ApiErrorDetail = {
 const messages: Record<string, string> = {
   account_read_only: "حساب شما معلق یا غیرفعال است.",
   admin_account_read_only: "حساب شما معلق یا غیرفعال است.",
+  max_users_exceeded: "سقف تعداد اکانت تکمیل شده است.",
+  user_limit_below_usage: "سقف جدید نمی‌تواند کمتر از تعداد اکانت‌های موجود و واگذارشده باشد.",
+  user_credit_limit_required: "حداکثر تعداد اکانت را وارد کنید.",
+  credit_concurrent_conflict: "سقف یا اعتبار تغییر کرده است؛ اطلاعات را دوباره بارگذاری کنید.",
+  user_credit_no_money: "حساب سقف اکانت نیازی به اعتبار ریالی ندارد.",
   financial_account_frozen: "حساب شما به دلیل بدهی تعلیق شده است.",
   followup_unavailable: "در حال حاضر امکان ارسال درخواست پیگیری نیست.",
   followup_cooldown: "برای ارسال پیام بعدی ۵ دقیقه فاصله لازم است.",

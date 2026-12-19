@@ -293,7 +293,7 @@ def _assert_mysql_account_plan_renewal_idempotency(engine: sa.Engine, monkeypatc
             status="active", note=None, access_group_id=group.id,
             idempotency_key="canonical-mysql-create",
         )
-        assert created and settings.money_balance_toman == 200
+        assert created and settings.money_balance_toman == 400
         assert settings.user_count_used == 1
         admin_id, user_id, plan_id = child.id, user.id, plan.id
         assert user.status == UserStatus.on_hold and user.expire is None
@@ -316,17 +316,17 @@ def _assert_mysql_account_plan_renewal_idempotency(engine: sa.Engine, monkeypatc
     with factory() as verify:
         settings = verify.get(MarzhelpAdminSettings, admin_id)
         user = verify.get(User, user_id)
-        assert settings.money_balance_toman == 0
+        assert settings.money_balance_toman == 400
         assert settings.user_count_used == 1
         assert settings.capacity_used == 0
         assert settings.renewal_remaining == 0
         assert settings.renewals_used == 1
         assert user.expire is None and user.on_hold_expire_duration == 60 * 86400
         assert verify.query(UserPlanAssignment).filter_by(user_id=user_id, operation_type="renew").count() == 1
-        assert verify.query(AdminMoneyTransaction).filter_by(admin_id=admin_id, operation_type="plan_renew").count() == 1
+        assert verify.query(AdminMoneyTransaction).filter_by(admin_id=admin_id).count() == 0
 
-    # Independent purchases must also survive contention on the wallet and
-    # idempotency index without leaking a deadlock or losing a debit.
+    # Independent quota renewals must survive contention on shared account settings
+    # and the idempotency index without a deadlock or an unintended wallet debit.
     with factory() as seed:
         settings = seed.get(MarzhelpAdminSettings, admin_id)
         settings.max_users = 2
@@ -341,7 +341,7 @@ def _assert_mysql_account_plan_renewal_idempotency(engine: sa.Engine, monkeypatc
             access_group_id=first.access_group_id,
             idempotency_key="canonical-mysql-create-second",
         )
-        assert created and settings.money_balance_toman == 400
+        assert created and settings.money_balance_toman == 600
         second_id = second.id
     ready = Barrier(2)
     def renew_independent(target_id):
@@ -358,12 +358,12 @@ def _assert_mysql_account_plan_renewal_idempotency(engine: sa.Engine, monkeypatc
         assert list(executor.map(renew_independent, (user_id, second_id))) == [True, True]
     with factory() as verify:
         settings = verify.get(MarzhelpAdminSettings, admin_id)
-        assert settings.money_balance_toman == 0
+        assert settings.money_balance_toman == 600
         assert settings.user_count_used == 2 and settings.capacity_used == 0
         assert settings.renewal_remaining == 0 and settings.renewals_used == 3
         assert verify.get(User, user_id).on_hold_expire_duration == 90 * 86400
         assert verify.get(User, second_id).on_hold_expire_duration == 60 * 86400
-        assert verify.query(AdminMoneyTransaction).filter_by(admin_id=admin_id, operation_type="plan_renew").count() == 3
+        assert verify.query(AdminMoneyTransaction).filter_by(admin_id=admin_id).count() == 0
 
     # Active MySQL schema cannot store either retired commercial mode.
     for retired in ("LEGACY_COMPAT", "SEAT_CREDIT"):

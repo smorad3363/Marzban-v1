@@ -865,7 +865,7 @@ def own_credit_spend(db: Session, settings: MarzhelpAdminSettings) -> int:
     if mode == admin_billing.BillingMode.USED_TRAFFIC:
         return marzhelp_policy.used_traffic_spend(db, settings.admin_id)
     if mode == admin_billing.BillingMode.USER_CREDIT:
-        return int(db.query(User.id).filter(User.admin_id == settings.admin_id).count())
+        return max(int(settings.user_count_used or 0), int(db.query(User.id).filter(User.admin_id == settings.admin_id).count()))
     if (settings.calculate_volume or "used_traffic") == "created_traffic":
         return int(settings.used_traffic or 0)
     return marzhelp_policy.used_traffic_spend(db, settings.admin_id)
@@ -1064,6 +1064,8 @@ def transfer_credit(
                     else source_delegated_before
                 )
                 balance_after = int(balance_before or 0) + amount
+                if user_resource and balance_after < own_credit_spend(db, target_wallet) + int(target_wallet.delegated_traffic or 0):
+                    raise HierarchyError("user_limit_below_usage", "Account limit cannot be below existing or delegated accounts")
 
             updates = {
                 source.id: (

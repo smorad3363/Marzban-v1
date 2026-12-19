@@ -100,7 +100,7 @@ assert.ok(!drawer.includes("نمایش کامل IP کاربر"), "full-IP switch
 assert.ok(admins.includes("lifetime_consumed_traffic") && admins.includes("lifetime_created_traffic"), "Owner must see both lifetime traffic counters");
 assert.ok(admins.includes('onCredit(item, "grant")'), "Admin rows must expose direct quick credit grant beside the amount field");
 assert.ok(admins.includes('onCredit(item, "reclaim")'), "Admin rows must expose direct quick credit reclaim beside the amount field");
-assert.ok(admins.includes("/money/${operation}"), "quick credit actions must reuse the monetary ledger endpoint");
+assert.ok(admins.includes('item.policy.billing_mode === "USER_CREDIT"') && admins.includes('quota ? "credit" : "money"') && admins.includes("amount_toman: Math.round(amount)") && admins.includes("amount: Math.round(amount)"), "quick actions must use account-credit or monetary ledger according to billing mode");
 assert.ok(admins.includes("<FilterButton") && !admins.includes("filtersDisclosure"), "approved Admin status and billing filters must stay directly visible");
 
 // v1.1.21 uses explicit page actions; the earlier floating-launcher assertions were stale on the baseline.

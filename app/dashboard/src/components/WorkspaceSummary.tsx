@@ -29,7 +29,7 @@ export function WorkspaceSummary() {
     { label: "فعالیت اخیر", value: fa(data?.online_users), hint: `فعالیت در ${fa(data?.online_window_seconds)} ثانیهٔ اخیر` },
     { label: "فعال", value: fa(data?.active_users), active: filters.status === "active", onClick: () => onFilterChange({ status: "active", attention: undefined, offset: 0 }) },
     { label: "نیازمند توجه", value: fa(data?.attention_count), active: filters.attention, onClick: () => onFilterChange({ attention: filters.attention ? undefined : true, status: undefined, offset: 0 }) },
-    { label: isOwner ? "مصرف امروز" : "مانده اعتبار", value: isOwner ? data ? String(formatBytes(data.today_traffic)) : "—" : account.data ? `${fa(account.data.money_balance_toman)} تومان` : "—" },
+    { label: isOwner ? "مصرف امروز" : account.data?.billing_mode === "USER_CREDIT" ? "ظرفیت اکانت" : "مانده اعتبار", value: isOwner ? data ? String(formatBytes(data.today_traffic)) : "—" : account.data ? account.data.billing_mode === "USER_CREDIT" ? account.data.available_traffic == null ? "نامحدود" : fa(account.data.available_traffic) : `${fa(account.data.money_balance_toman)} تومان` : "—" },
   ];
   return <Box as="section" aria-label="خلاصه کاربران" className="workspace-summary">
     <SimpleGrid columns={{ base: 2, sm: 3, lg: 5 }} gap={0}>

@@ -106,6 +106,8 @@ export type ManagedAdminPayload = Omit<
 > & {
   password?: string;
   initial_money_credit_toman: number;
+  account_limit?: number;
+  expected_account_limit?: number | null;
 };
 
 export type HierarchyAdminNode = {

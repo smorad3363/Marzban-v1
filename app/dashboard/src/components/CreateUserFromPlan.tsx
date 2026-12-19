@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "react-query";
 import { useDashboard } from "contexts/DashboardContext";
 import { fetch } from "service/http";
-import { AccessGroup, AdminPolicy } from "types/Admin";
+import { AccessGroup, AccountSummary, AdminPolicy } from "types/Admin";
 import { CreationErrorDetails } from "./RestrictionFollowup";
 import { queryClient } from "utils/react-query";
 import { formatBytes } from "utils/formatByte";
@@ -15,7 +15,9 @@ export const usePlanCreation = ({ isOpen, onClose, ownerAdmin, billingMode, user
   const [planId, setPlanId] = useState("");
   const [groupId, setGroupId] = useState("");
   const [waivePurchase, setWaivePurchase] = useState(false);
-  const priced = Boolean(ownerAdmin && (billingMode === "ALLOCATED_TRAFFIC" || billingMode === "USER_CREDIT"));
+  const account = useQuery<AccountSummary>(["account-summary"], () => fetch("/account/summary"), { enabled: isOpen && !ownerAdmin });
+  const quotaOnly = (ownerAdmin ? billingMode : account.data?.billing_mode) === "USER_CREDIT";
+  const priced = Boolean(ownerAdmin && billingMode === "ALLOCATED_TRAFFIC");
   const request = useRef<{ key: string; id: string } | null>(null);
   const toast = useToast();
   const plans = useQuery<AvailableUserPlan[]>(["available-user-plans", ownerAdmin || "self"], () => ownerAdmin ? fetch("/available-user-plans", { query: { owner_admin: ownerAdmin } }) : fetch("/available-user-plans"), { enabled: isOpen });
@@ -35,22 +37,22 @@ export const usePlanCreation = ({ isOpen, onClose, ownerAdmin, billingMode, user
   const group = groups.data?.find(i => i.id === Number(groupId));
   const valid = /^[a-zA-Z0-9_]{3,32}$/.test(username.trim());
   const ready = Boolean(isOpen && plan && group && valid && !create.isLoading && !plans.isLoading && !groups.isLoading && !plans.isError && !groups.isError);
-  return { planId, setPlanId, groupId, setGroupId, waivePurchase, setWaivePurchase, priced, ownerAdmin, plans, groups, create, plan, ready, submit: () => { if (ready) create.mutate(); } };
+  return { planId, setPlanId, groupId, setGroupId, waivePurchase, setWaivePurchase, priced, quotaOnly, ownerAdmin, plans, groups, create, plan, ready, submit: () => { if (ready) create.mutate(); } };
 };
 
 export const PlanCreationFields = ({ state }: { state: ReturnType<typeof usePlanCreation> }) => {
-  const { planId, setPlanId, groupId, setGroupId, waivePurchase, setWaivePurchase, priced, ownerAdmin, plans, groups, create, plan } = state;
+  const { planId, setPlanId, groupId, setGroupId, waivePurchase, setWaivePurchase, priced, quotaOnly, ownerAdmin, plans, groups, create, plan } = state;
   return <Stack spacing={3}>
       {create.isError && <Alert status="error" alignItems="start"><AlertIcon/><Stack spacing={1}><Text fontWeight="600">ساخت کاربر انجام نشد</Text><CreationErrorDetails error={create.error}/></Stack></Alert>}
       {(plans.isError || groups.isError) && <Alert status="error"><AlertIcon />دریافت گزینه‌ها انجام نشد.<Button size="sm" onClick={() => { plans.refetch(); groups.refetch(); }}>تلاش مجدد</Button></Alert>}
       <HStack align="start" flexWrap="wrap" spacing={0} gap={3}>
-      <FormControl isRequired flex="1 1 13rem" minW={0}><FormLabel>پلن</FormLabel><Select value={planId} isDisabled={plans.isLoading || create.isLoading} onChange={e => setPlanId(e.target.value)}><option value="">{plans.isLoading ? "در حال دریافت…" : "انتخاب پلن"}</option>{plans.data?.map(i => <option key={i.id} value={i.id}>{i.name}{!ownerAdmin || priced ? ` · ${i.price_toman.toLocaleString("fa-IR")} تومان` : ""}</option>)}</Select></FormControl>
+      <FormControl isRequired flex="1 1 13rem" minW={0}><FormLabel>پلن</FormLabel><Select value={planId} isDisabled={plans.isLoading || create.isLoading} onChange={e => setPlanId(e.target.value)}><option value="">{plans.isLoading ? "در حال دریافت…" : "انتخاب پلن"}</option>{plans.data?.map(i => <option key={i.id} value={i.id}>{i.name}{!quotaOnly && (!ownerAdmin || priced) ? ` · ${i.price_toman.toLocaleString("fa-IR")} تومان` : ""}</option>)}</Select></FormControl>
       {!plans.isLoading && !plans.isError && !plans.data?.length && <Text role="status" flex="1 0 100%">پلنی در دسترس نیست؛ با ادمین تماس بگیرید.</Text>}
       <FormControl isRequired flex="1 1 12rem" minW={0}><FormLabel>گروه دسترسی</FormLabel><Select value={groupId} isDisabled={groups.isLoading || create.isLoading} onChange={e => setGroupId(e.target.value)}><option value="">{groups.isLoading ? "در حال دریافت…" : "انتخاب مسیر اتصال"}</option>{groups.data?.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}</Select></FormControl>
       {!groups.isLoading && !groups.isError && !groups.data?.length && <Alert status="warning" flex="1 0 100%"><AlertIcon />گروه دسترسی موجود نیست؛ ابتدا یک گروه مجاز تعریف کنید.</Alert>}
       {priced && <FormControl flex="1 1 9rem" minW={0}><FormLabel>حسابداری ساخت</FormLabel><Select value={waivePurchase ? "free" : "paid"} isDisabled={create.isLoading} onChange={e => setWaivePurchase(e.target.value === "free")}><option value="paid">طبق تعرفه</option><option value="free">رایگان</option></Select></FormControl>}
       </HStack>
-      {plan && <Box role="status" p={3} bg="var(--panel-nested)" borderRadius="10px"><HStack justify="space-between" flexWrap="wrap"><Text>{plan.duration_days.toLocaleString("fa-IR")} روز · {plan.data_limit ? String(formatBytes(plan.data_limit)) : "حجم نامحدود"}</Text>{(!ownerAdmin || priced) && <Text fontWeight="700">{(priced && waivePurchase ? 0 : plan.price_toman).toLocaleString("fa-IR")} تومان</Text>}</HStack></Box>}
+      {plan && <Box role="status" p={3} bg="var(--panel-nested)" borderRadius="10px"><HStack justify="space-between" flexWrap="wrap"><Text>{plan.duration_days.toLocaleString("fa-IR")} روز · {plan.data_limit ? String(formatBytes(plan.data_limit)) : "حجم نامحدود"}</Text>{!quotaOnly && (!ownerAdmin || priced) && <Text fontWeight="700">{(priced && waivePurchase ? 0 : plan.price_toman).toLocaleString("fa-IR")} تومان</Text>}</HStack></Box>}
   </Stack>;
 };
 

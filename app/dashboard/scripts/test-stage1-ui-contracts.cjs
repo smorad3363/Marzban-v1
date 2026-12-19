@@ -40,7 +40,7 @@ assert.ok(usersPage.includes("FiltersCompact"), "Users workspace must expose man
 assert.ok(router.includes('path: "/", element: <Users />'), "Users workspace must be the landing page");
 assert.ok(usersPage.includes("WorkspaceSummary") && usersPage.includes("<Analytics embedded"), "Summary and full analytics must remain available");
 assert.ok(usersPage.includes("UsersTablePro"), "Users page must own the users table");
-for (const hiddenCommercialLabel of ["بر اساس حجم مصرفی", "بر اساس حجم ساخته‌شده", "طبق پلن · سقف اکانت"]) {
+for (const hiddenCommercialLabel of ["بر اساس حجم مصرفی", "بر اساس حجم ساخته‌شده", "سقف تعداد اکانت"]) {
   assert.ok(!dashboardOverview.includes(hiddenCommercialLabel), `Admin self dashboard must hide commercial mode label: ${hiddenCommercialLabel}`);
 }
 
@@ -85,7 +85,7 @@ for (const action of ["کپی لینک اشتراک", "ویرایش", "حذف ک
 }
 
 // Admin creation must always expose the three supported billing contracts to the Owner.
-for (const label of ["بر اساس حجم مصرفی", "بر اساس حجم ساخته‌شده", "طبق پلن · سقف اکانت"]) {
+for (const label of ["بر اساس حجم مصرفی", "بر اساس حجم ساخته‌شده", "سقف تعداد اکانت"]) {
   assert.ok(adminForm.includes(label), `Admin billing mode must remain visible: ${label}`);
 }
 assert.ok(adminForm.includes("canonicalOwnerBillingModes"), "Owner billing mode fallback must remain explicit");

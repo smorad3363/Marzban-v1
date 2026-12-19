@@ -265,7 +265,7 @@ export const DashboardOverview: FC<{ embedded?: boolean }> = ({ embedded = false
         {isOwner ? (
           <MetricCard label="مصرف امروز" value={formatTraffic(data.today_traffic)} icon={<TrafficMetricIcon />} tone="blue" />
         ) : (
-          <MetricCard label="اعتبار" value={accountData ? toman(accountData.money_balance_toman) : "—"} icon={<CreditMetricIcon />} tone="gold" />
+          <MetricCard label={accountData?.billing_mode === "USER_CREDIT" ? "ظرفیت اکانت" : "اعتبار"} value={accountData ? accountData.billing_mode === "USER_CREDIT" ? credit(accountData.available_traffic) : toman(accountData.money_balance_toman) : "—"} icon={<CreditMetricIcon />} tone="gold" />
         )}
       </SimpleGrid>}
 
@@ -353,9 +353,9 @@ export const DashboardOverview: FC<{ embedded?: boolean }> = ({ embedded = false
             ) : (
               <Stack spacing={2.5}>
                 {accountData.billing_mode === "USED_TRAFFIC" && <Box p={3} bg="var(--panel-nested)" borderRadius="12px"><Text fontSize="sm" fontWeight="700">نرخ پایه هر گیگ: {accountData.used_traffic_price_per_gib_toman == null ? "تنظیم نشده" : toman(accountData.used_traffic_price_per_gib_toman)}</Text><Text fontSize="xs" color="var(--panel-text-muted)" mt={1}>هر گیگ برابر ۱۰۲۴ مگابایت است.</Text></Box>}
-                <HStack justify="space-between"><Text fontSize="xs" color="var(--panel-text-muted)">مانده اعتبار</Text><Text fontSize="sm" fontWeight="700">{toman(accountData.money_balance_toman)}</Text></HStack>
-                <HStack justify="space-between"><Text fontSize="xs" color="var(--panel-text-muted)">سقف اعتبار</Text><Text fontSize="sm" fontWeight="700">{credit(quota?.credit_limit)}</Text></HStack>
-                <HStack justify="space-between"><Text fontSize="xs" color="var(--panel-text-muted)">اعتبار مصرف‌شده</Text><Text fontSize="sm" fontWeight="700">{quota ? credit(quota.credit_used) : "—"}</Text></HStack>
+                {accountData.billing_mode !== "USER_CREDIT" && <HStack justify="space-between"><Text fontSize="xs" color="var(--panel-text-muted)">مانده اعتبار</Text><Text fontSize="sm" fontWeight="700">{toman(accountData.money_balance_toman)}</Text></HStack>}
+                <HStack justify="space-between"><Text fontSize="xs" color="var(--panel-text-muted)">{accountData.billing_mode === "USER_CREDIT" ? "سقف اکانت" : "سقف اعتبار"}</Text><Text fontSize="sm" fontWeight="700">{credit(quota?.credit_limit)}</Text></HStack>
+                <HStack justify="space-between"><Text fontSize="xs" color="var(--panel-text-muted)">{accountData.billing_mode === "USER_CREDIT" ? "اکانت‌های ساخته‌شده" : "اعتبار مصرف‌شده"}</Text><Text fontSize="sm" fontWeight="700">{quota ? credit(quota.credit_used) : "—"}</Text></HStack>
                 <HStack justify="space-between"><Text fontSize="xs" color="var(--panel-text-muted)">مانده سهمیه</Text><Text fontSize="sm" fontWeight="700">{credit(quota?.credit_remaining)}</Text></HStack>
                 <HStack justify="space-between"><Text fontSize="xs" color="var(--panel-text-muted)">سهمیه تست باقی‌مانده</Text><Text fontSize="sm" fontWeight="700">{fa(trialRemaining)}</Text></HStack>
                 {quota?.credit_usage_percent != null && <Progress value={Math.min(100, quota.credit_usage_percent)} size="sm" borderRadius="full" colorScheme={quota.credit_usage_percent >= 85 ? "red" : "yellow"} />}

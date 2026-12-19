@@ -450,19 +450,20 @@ def _quota_summary_values(
         )
     ) and percent is not None
     maximum_users = settings.max_users if settings is not None else None
+    delegated_users = int(settings.delegated_traffic or 0) if settings is not None and billing_mode == admin_billing.BillingMode.USER_CREDIT.value else 0
     return {
         "current_users": current_users,
         "lifetime_consumed_traffic": lifetime_consumed,
         "lifetime_created_traffic": lifetime_created,
         "max_users": maximum_users,
         "remaining_user_slots": (
-            max(int(maximum_users) - current_users, 0)
+            max(int(maximum_users) - current_users - delegated_users, 0)
             if maximum_users is not None
             else None
         ),
         "credit_limit": limit,
         "credit_used": used,
-        "credit_remaining": max(limit - used, 0) if limit is not None else None,
+        "credit_remaining": max(limit - used - delegated_users, 0) if limit is not None else None,
         "credit_usage_percent": percent,
         "credit_calculation_mode": legacy_mode,
         "billing_mode": billing_mode,
@@ -733,7 +734,8 @@ def _adjust_user_count(db: Session, settings: MarzhelpAdminSettings, delta: int)
         actual = user_count_used(db, settings.admin_id)
         baseline = max(stored, actual)
         target = max(baseline + delta, 0)
-        if settings.max_users is not None and target > int(settings.max_users):
+        delegated = int(settings.delegated_traffic or 0) if admin_billing.billing_mode(settings) == admin_billing.BillingMode.USER_CREDIT else 0
+        if delta > 0 and settings.max_users is not None and target + delegated > int(settings.max_users):
             logger.warning(
                 "quota_rejected admin_id=%s dimension=max_users requested_delta=%s used=%s limit=%s",
                 settings.admin_id,
@@ -759,7 +761,8 @@ def _adjust_user_count(db: Session, settings: MarzhelpAdminSettings, delta: int)
                 MarzhelpAdminSettings.user_count_used == stored,
                 or_(
                     MarzhelpAdminSettings.max_users.is_(None),
-                    target <= MarzhelpAdminSettings.max_users,
+                    delta < 0,
+                    target + delegated <= MarzhelpAdminSettings.max_users,
                 ),
             )
             .values(user_count_used=target, updated_at=func.now())
