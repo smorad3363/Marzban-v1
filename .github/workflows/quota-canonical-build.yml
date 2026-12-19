@@ -1,0 +1,50 @@
+name: Canonical quota dashboard rebuild
+on:
+  push:
+    branches:
+      - fix/newmaster-user-count-quota
+    paths:
+      - .github/workflows/quota-canonical-build.yml
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/fix/newmaster-user-count-quota'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: app/dashboard/package-lock.json
+      - name: Exclude only temporary workflow from final tree
+        run: git rm --cached .github/workflows/quota-canonical-build.yml
+      - name: Verify source and build
+        working-directory: app/dashboard
+        run: |
+          npm ci
+          node scripts/test-stage1-ui-contracts.cjs
+          node scripts/test-autofill-contract.cjs
+          node scripts/test-admin-ux.cjs
+          node scripts/test-hosts-form.cjs
+          node scripts/test-admin-form-submit.cjs
+          node scripts/test-ui-errors.cjs
+          python3 scripts/test-ui-deploy.py
+          VITE_BASE_API=/api/ npm run build
+      - name: Commit only built assets and temporary workflow removal
+        run: |
+          git add -A app/dashboard/build
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Rebuild canonical account quota dashboard assets"
+      - name: Verify committed bundle reproducibility
+        working-directory: app/dashboard
+        run: |
+          VITE_BASE_API=/api/ npm run build
+          git diff --exit-code -- build
+          test -z "$(git ls-files --others --exclude-standard -- build)"
+      - name: Push only verified branch bundle
+        run: git push origin HEAD:refs/heads/fix/newmaster-user-count-quota
