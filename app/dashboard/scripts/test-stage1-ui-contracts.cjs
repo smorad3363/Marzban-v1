@@ -93,7 +93,7 @@ assert.ok(adminForm.includes('accountQuery.data?.role === "OWNER"'), "Owner fall
 assert.ok(adminForm.includes("allowedModes.length === 0"), "Missing delegated billing modes must show a visible warning instead of a blank selector");
 
 // Plans use the scoped endpoint; custom Form duration is positive and priced by the daily curve.
-assert.ok(createUserFromPlan.includes('fetch("/available-user-plans")'), "Plan user creation must load only effective plans");
+assert.ok(createUserFromPlan.includes('fetch("/available-user-plans",') && createUserFromPlan.includes("access_group_id: Number(groupId)") && createUserFromPlan.includes("!!groupId"), "Plan user creation must load only effective plans");
 assert.ok(createUserFromPlan.includes('fetch("/users/from-plan"'), "Plan user creation must use the dedicated Plan endpoint");
 assert.ok(createUserFromPlan.includes("access_group_id: Number(groupId)"), "Plan user creation must keep explicit Access Group selection");
 assert.ok(userDialog.includes("Number.isInteger(selectedRestrictedDuration)") && userDialog.includes("selectedRestrictedDuration > 0"), "custom creation must require positive whole days");

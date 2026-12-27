@@ -129,6 +129,18 @@ async function mount(Component, account) {
   assert.deepEqual(requests[0].options.body,{expected_version:1,price_toman:55000,state:"enabled"});
   await act(async()=>{requests[0].resolve(fixtures["/tariff-catalog"]);await flush();});
   requests.length=0;
+  await act(async()=>{click(p,"پلن‌ها و قیمت‌های گروه");await flush();});
+  const groupSelect=p.root.findAllByType("select").find(i=>i.children.some(c=>typeof c!=="string"&&c.type==="option"&&text(c)==="انتخاب گروه"));
+  await act(async()=>{groupSelect.props.onChange({target:{value:"2"}});await flush();});
+  const sourceSelect=p.root.findAllByType("select").find(i=>i.children.some(c=>typeof c!=="string"&&c.type==="option"&&text(c)==="انتخاب مبدأ"));
+  await act(async()=>{sourceSelect.props.onChange({target:{value:"1"}});await flush();});
+  await act(async()=>{p.root.findAllByType("input").find(i=>i.props["aria-label"]==="مقدار تغییر کپی").props.onChange({target:{value:"10"}});await flush();});
+  await act(async()=>{click(p,"پیش‌نمایش کپی");await flush();});
+  assert.equal(requests.length,0,"Preview must not write");
+  await act(async()=>{click(p,"تأیید کپی");await flush();});
+  assert.equal(requests[0].url,"/plan-tariffs/copy");
+  assert.deepEqual(requests[0].options.body,{source_group_id:1,destination_group_id:2,items:[{source_tariff_id:8,expected_source_version_id:9,expected_template_version_id:5,price_toman:53900}]});
+  await act(async()=>{requests[0].resolve(fixtures["/tariff-catalog"]);await flush();});
   p.unmount(); plans.client.clear();
   const delegated = await mount(Plans, { role: 'ADMIN', account_status: 'ACTIVE', can_manage_plans: true });
   assert.equal(delegated.renderer.root.findAllByType('group-workspace').length, 0, 'Delegated manager must not mount Owner network management');

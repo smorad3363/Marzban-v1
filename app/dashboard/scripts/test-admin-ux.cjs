@@ -117,7 +117,7 @@ assert.ok(dashboardStyles.includes("--panel-accent-soft") && dashboardStyles.inc
 assert.ok(overview.includes('refetchInterval: 30000') && overview.includes('keepPreviousData: true'), "dashboard must preserve bounded polling");
 assert.ok(!dashboard.includes("<AdminCreditSummary") && !dashboard.includes("<Statistics"), "dashboard must not repeat legacy summaries");
 assert.ok(overview.includes('["FREE_FORM", "FORM_ONLY", "BOTH"]') && overview.includes("CreateUserFromPlan"), "quick creation must respect explicit modes without Owner-only routing");
-assert.ok(planCreate.includes('fetch("/available-user-plans")') && !planCreate.includes('fetch("/user-plans")'), "Admin Plan picker must use the scoped available-user-plans endpoint");
+assert.ok(planCreate.includes('fetch("/available-user-plans",') && planCreate.includes("access_group_id: Number(groupId)") && planCreate.includes("!!groupId") && !planCreate.includes('fetch("/user-plans")'), "Admin Plan picker must use the scoped available-user-plans endpoint");
 assert.ok(planCreate.includes('"available-user-plans"') && planCreate.includes("price_toman"), "scoped Plan picker must use its own cache shape and effective price summary");
 assert.ok(userDialog.includes('isOpen && customCreateAllowed'), "user dialog must fail closed until free-form creation is explicitly allowed");
 assert.ok(userDialog.includes('["FREE_FORM", "FORM_ONLY", "BOTH"]') && userDialog.includes('billing_mode !== "USER_CREDIT"'), "Form creation must support Core modes and exclude USER_CREDIT");
@@ -162,5 +162,6 @@ console.log("admin UX contract: assertions passed");
 const checkedBulk = read("src/components/CheckedBulkDialog.tsx");
 const settings = read("src/pages/Settings.tsx");
 assert.ok(checkedBulk.includes("previewKey !== payloadKey") && checkedBulk.includes("operation_id: execution.current.id"), "bulk preview and retry must stay bound to the same payload");
-assert.ok(usersTable.includes("idempotency_key: renewalRequest.current.id"), "renewal retry must retain its idempotency key");
+const tariffActions=read("src/components/plans/TariffUserActions.tsx");
+assert.ok(usersTable.includes("<TariffUserActions")&&usersTablePro.includes("<TariffUserActions")&&tariffActions.includes("if(!request.current) request.current=crypto.randomUUID()")&&tariffActions.includes("idempotency_key=request.current"), "shared renewal dialog must retain its retry key");
 assert.ok(!settings.includes('fetch("/owner/backups/restore"') && settings.includes("بازیابی آنلاین برای حفاظت از داده فعال غیرفعال است"), "UI must honor offline-only recovery");

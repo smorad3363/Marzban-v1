@@ -288,7 +288,7 @@ export const Plans: FC = () => {
       <Stack spacing={{ base: 6, md: 8 }} minW={0}>
         {isOwner && accountActive && <>
           <HStack spacing={2} flexWrap="wrap">{([["templates","پلن‌های فنی"],["matrix","تعرفه‌ها"],["group","پلن‌ها و قیمت‌های گروه"],["network","گروه‌های دسترسی"]] as const).map(([v,label])=><Button key={v} size="sm" minH="36px" variant={tariffView===v?"solid":"outline"} colorScheme={tariffView===v?"primary":undefined} onClick={()=>setTariffView(v)}>{label}</Button>)}</HStack>
-          {tariffView!=="network"&&<TariffCatalog key={tariffView} view={tariffView}/>}
+          {tariffView!=="network"&&<><Box><Button size="sm" variant="outline" onClick={categoryModal.onOpen}>مدیریت دسته‌ها</Button></Box><TariffCatalog key={tariffView} view={tariffView}/></>}
           {tariffView==="network"&&<Box id="access-groups" minW={0}><AccessGroupManager/></Box>}
         </>}
         {!isOwner && <Stack spacing={4}>

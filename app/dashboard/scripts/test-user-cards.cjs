@@ -9,12 +9,13 @@ const { QueryClient, QueryClientProvider, setLogger } = require('react-query');
 const file = path.resolve(__dirname, '../src/components/UsersTablePro.tsx');
 const events = [], requests = [];
 let owner = true;
-const fixture = (id, values = {}) => ({ id, username:`user_${id}`, status:'active', used_traffic:375, data_limit:12000, expire:Math.floor(Date.now()/1000)+86400*24, online_at:null, note:'', concurrent_user_limit:2, subscription_url:'/sub/demo', links:['vless://synthetic'], inbounds:{vless:['test']}, proxies:{vless:{id:'synthetic'}}, data_limit_reset_strategy:'no_reset', on_hold_expire_duration:null, admin:{username:'child'}, ...values });
+let renewalFailure = false;
+const fixture = (id, values = {}) => ({ id, username:`user_${id}`, status:'active', used_traffic:375, data_limit:12000, expire:Math.floor(Date.now()/1000)+86400*24, online_at:null, note:'', concurrent_user_limit:2, subscription_url:'/sub/demo', links:['vless://synthetic'], inbounds:{vless:['test']}, proxies:{vless:{id:'synthetic'}}, data_limit_reset_strategy:'no_reset', on_hold_expire_duration:null, admin:{username:'child'}, access_group_id:4, ...values });
 const users = [fixture(1), fixture(2,{status:'expired',expire:1}), fixture(3,{username:'long_نام_کاربری_'.repeat(8),data_limit:null,concurrent_user_limit:null})];
 let state = { users:{ users,plan_meta:{user_2:{plan_id:7,plan_name:'Test',version_number:1,is_trial:true}} },
  onEditingUser:u=>events.push(['edit',u]),onDeletingUser:u=>events.push(['delete',u]),setQRCode:v=>events.push(['qr',v]),setSubLink:v=>events.push(['subscription',v]),refetchUsers:()=>events.push(['refresh']),editUser:async u=>events.push(['status',u]),resetDataUsage:async u=>events.push(['reset',u]),revokeSubscription:async u=>events.push(['revoke',u]) };
-const api = (url,options) => { requests.push({url,options});if(options?.method)return Promise.resolve({ok:true});if(url==='/account/summary')return Promise.resolve({account_status:'ACTIVE'});if(url==='/user-plans')return Promise.resolve([{id:7,name:'Plan',version_number:1,effective_price_toman:2333,version:{data_limit:1000,duration_days:20}}]);throw Error('Unexpected API '+url); };
-const primitives = ['Badge','Box','Button','Checkbox','HStack','IconButton','Modal','ModalBody','ModalCloseButton','ModalContent','ModalFooter','ModalHeader','ModalOverlay','Progress','Select','Stack','Text','Tooltip'];
+const api = (url,options) => { requests.push({url,options});if(options?.method)return renewalFailure?Promise.reject(new Error('Synthetic retry')):Promise.resolve({ok:true});if(url==='/account/summary')return Promise.resolve({account_status:'ACTIVE'});if(url==='/access-groups')return Promise.resolve([{id:4,name:'Allowed network'}]);if(url==='/available-user-plans'){assert.equal(options.query.access_group_id,4);assert.equal(options.query.operation,'renew');return Promise.resolve([{id:7,name:'Plan',data_limit:1000,duration_days:20,price_toman:2333}]);}if(url.endsWith('/tariff-reservation'))return Promise.resolve(null);throw Error('Unexpected API '+url); };
+const primitives = ['Alert','AlertIcon','FormControl','FormLabel','Badge','Box','Button','Checkbox','HStack','IconButton','Modal','ModalBody','ModalCloseButton','ModalContent','ModalFooter','ModalHeader','ModalOverlay','Progress','Select','Stack','Text','Tooltip'];
 const chakra = { useToast:()=>()=>{},useDisclosure:()=>{const [isOpen,set]=React.useState(false);return {isOpen,onOpen:()=>set(true),onClose:()=>set(false)};},chakra:()=>props=>React.createElement('span',props) };
 for(const name of primitives)chakra[name]=React.forwardRef(({children,...props},ref)=>{
  if(name==='Modal'&&!props.isOpen)return null;
@@ -22,7 +23,10 @@ for(const name of primitives)chakra[name]=React.forwardRef(({children,...props},
  return React.createElement(tag,{...props,ref,type:name==='Checkbox'?'checkbox':props.type,disabled:props.isDisabled||props.isLoading},children);
 });
 const original = Module._load;
-Module._load=function(name,parent,...rest){if(parent?.filename===file){
+const actionsFile=path.resolve(path.dirname(file),'plans/TariffUserActions.tsx');
+function loadActions(){const mod=new Module(actionsFile,module);mod.filename=actionsFile;mod.paths=Module._nodeModulePaths(path.dirname(actionsFile));mod._compile(ts.transpileModule(fs.readFileSync(actionsFile,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2020}}).outputText,actionsFile);return mod.exports;}
+Module._load=function(name,parent,...rest){if(parent?.filename===file||parent?.filename===actionsFile){
+ if(name==='components/plans/TariffUserActions')return loadActions();
  if(name==='@chakra-ui/react')return chakra;
  if(name==='contexts/DashboardContext')return {useDashboard:()=>state};
  if(name==='hooks/useGetUser')return {default:()=>({userData:{username:'actor',is_sudo:owner,role:owner?'OWNER':'ADMIN'},getUserIsSuccess:true})};
@@ -30,7 +34,7 @@ Module._load=function(name,parent,...rest){if(parent?.filename===file){
  if(name==='react-router-dom')return {useNavigate:()=>url=>events.push(['navigate',url])};
  if(name==='service/http')return {fetch:api};
  if(name==='utils/formatByte')return {formatBytes:value=>`${value} B`};
- if(name==='utils/apiError')return {localizedApiError:e=>e.message};
+ if(name==='utils/apiError')return {localizedApiError:e=>e.message,apiErrorInfo:e=>({code:e.code})};
  if(name==='design-system/Console')return {EmptyState:props=>React.createElement('empty-state',props)};
  if(name==='./BulkUserActions')return {BulkUserActions:props=>React.createElement('bulk-actions',props)};
  if(name==='./UserDetailsDrawer')return {UserDetailsDrawer:props=>React.createElement('user-details',props)};
@@ -62,9 +66,12 @@ const text=n=>typeof n==='string'?n:Array.isArray(n)?n.map(text).join(''):(n?.ch
  await click('گزارش فعالیت');assert(events.some(e=>e[0]==='navigate'&&e[1].includes('search=user_1')));
  await click('غیرفعال‌سازی');assert.equal(events.find(e=>e[0]==='status')[1].status,'disabled');
  await click('بازنشانی مصرف');await click('ابطال لینک اشتراک');await click('حذف کاربر');assert(events.some(e=>e[0]==='reset'));assert(events.some(e=>e[0]==='revoke'));assert(events.some(e=>e[0]==='delete'));
- await click('تمدید با پلن');await act(async()=>{renderer.root.findByType('select').props.onChange({target:{value:'7'}});});
- await act(async()=>{renderer.root.findAllByType('button').find(n=>!n.props['aria-label']&&text(n)==='تمدید').props.onClick();await flush();});
- const renewal=requests.find(r=>r.options?.method==='POST');assert.equal(renewal.url,'/users/user_1/renew-from-plan');assert.equal(renewal.options.body.plan_id,7);assert.match(renewal.options.body.idempotency_key,/^renew-/);
+ await click('تمدید با پلن');await act(async()=>{await flush();});assert.deepEqual(renderer.root.findAllByType('select').map(n=>n.props.value),['4','7']);
+ const submit=async()=>act(async()=>{renderer.root.findAllByType('button').find(n=>!n.props['aria-label']&&text(n)==='تأیید تمدید').props.onClick();await flush();});
+ renewalFailure=true;await submit();
+ const renewal=requests.find(r=>r.options?.method==='POST');assert.equal(renewal.url,'/users/user_1/renew-from-plan');assert.equal(renewal.options.body.plan_id,7);assert.equal(renewal.options.body.access_group_id,4);assert.match(renewal.options.body.idempotency_key,/^[a-f0-9-]{36}$/);
+ renewalFailure=false;await submit();
+ const retry=requests.filter(r=>r.options?.method==='POST').at(-1);assert.deepEqual(retry.options.body,renewal.options.body,'renewal retry must reuse exact request key and body');
  await act(async()=>{cards()[0].findByType('input').props.onChange({target:{checked:true}});});
  assert.equal(cards()[0].props['data-selected'],true);
  state={...state,users:{users:[fixture(4)],plan_meta:{}}};await act(async()=>{renderer.update(element());await flush();});

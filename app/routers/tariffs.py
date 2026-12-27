@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 
 from app.db import Session, get_db
-from app.db.models import AccessGroup
+from app.db.models import AccessGroup, AdminUserPlan
 from app.db.tariff_models import (
     GroupTransferRule, PlanTariff, PlanTariffVersion, PlanTemplate, PlanTemplateVersion,
 )
@@ -65,10 +65,26 @@ class TariffUpdate(BaseModel):
     expected_version: int = Field(gt=0)
     price_toman: int = Field(ge=0)
     state: SaleState
+    category_id: int | None = Field(default=None, gt=0)
 
 
 class TariffBatchItem(TariffUpdate):
     tariff_id: int = Field(gt=0)
+
+
+class TariffCopyItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_tariff_id: int = Field(gt=0)
+    expected_source_version_id: int = Field(gt=0)
+    expected_template_version_id: int = Field(gt=0)
+    price_toman: int = Field(ge=0, le=9_007_199_254_740_991)
+
+
+class TariffCopyInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_group_id: int = Field(gt=0)
+    destination_group_id: int = Field(gt=0)
+    items: list[TariffCopyItem] = Field(min_length=1, max_length=500)
 
 
 class TransferRuleInput(BaseModel):
@@ -107,6 +123,7 @@ def catalog_response(db, actor):
             version = catalog._latest(db, PlanTariffVersion, PlanTariffVersion.tariff_id, tariff.id)
             if version is not None:
                 offers.append({"id": tariff.id, "access_group_id": tariff.access_group_id,
+                               "category_id": db.get(AdminUserPlan, tariff.id).category_id,
                                **{"version": version_response(version)}})
         if current is not None:
             rows.append({"id": template.id, "name": template.name,
@@ -185,6 +202,21 @@ def create_offer(template_id: int, values: OfferInput, request: Request,
     return catalog_response(db, actor)
 
 
+@router.post("/plan-tariffs/copy")
+def copy_tariffs(values: TariffCopyInput, request: Request,
+                 db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    actor = owner(db, admin)
+    try:
+        rows = catalog.copy_group_offers(db, actor, **values.model_dump())
+        finish(db, actor, request, "tariff.group_copy",
+               {"source_group_id": values.source_group_id,
+                "destination_group_id": values.destination_group_id,
+                "tariff_ids": [row.id for row in rows]})
+    except Exception as exc:
+        fail(db, exc)
+    return catalog_response(db, actor)
+
+
 @router.put("/plan-tariffs/batch")
 def change_tariffs(values: list[TariffBatchItem], request: Request,
                    db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
@@ -194,7 +226,7 @@ def change_tariffs(values: list[TariffBatchItem], request: Request,
         if not ids or len(ids) != len(set(ids)) or len(ids) > 500:
             catalog.fail("invalid_tariff_batch")
         for value in sorted(values, key=lambda x: x.tariff_id):
-            catalog.change_tariff(db, actor, **value.model_dump())
+            catalog.change_tariff(db, actor, **value.model_dump(exclude_unset=True))
         finish(db, actor, request, "tariff.batch_update", {"tariff_ids": ids})
     except Exception as exc:
         fail(db, exc)
@@ -206,7 +238,7 @@ def change_tariff(tariff_id: int, values: TariffUpdate, request: Request,
                   db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
     actor = owner(db, admin)
     try:
-        catalog.change_tariff(db, actor, tariff_id=tariff_id, **values.model_dump())
+        catalog.change_tariff(db, actor, tariff_id=tariff_id, **values.model_dump(exclude_unset=True))
         finish(db, actor, request, "tariff.offer_update", {"tariff_id": tariff_id})
     except Exception as exc:
         fail(db, exc)

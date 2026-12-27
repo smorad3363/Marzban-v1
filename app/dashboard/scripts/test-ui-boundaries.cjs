@@ -89,7 +89,20 @@ if (process.argv.includes('--record')) {
   "src/components/UserDialog.tsx": "9205eda446cd9d072fe84f1c399c3450c5902293a5c86ef3312e53aeb51ed7c7",
   "src/pages/admins/RequestsAlerts.tsx": "67ffadc3fa756edfdbdb70bdce62822df3f083c962a9c297af12057493ef3a58"
 };
+  // Approved tariff redesign: exact reviewed contracts, including the two new components.
+  const tariffUI = {
+  "src/components/CreateUserFromPlan.tsx": "0cb2d706ecb071e62f988ebe95fb7e9a766e5b7ac5234e827e22091f07a242fb",
+  "src/components/UsersTable.tsx": "25125cc70f58da738865c653e2158442f6b40593e22145720e784bde8cf9ea0e",
+  "src/components/UsersTablePro.tsx": "84f74630ddd14f71fcb77193b96d65987dca671ff0098f9f92092d01b8e91542",
+  "src/components/plans/TariffCatalog.tsx": "f496fc8f6c2ed06f99a45c747254002a0c0035323621b1db84258e987956ce90",
+  "src/components/plans/TariffUserActions.tsx": "5b1762bd8dd59ff2697fcb0f8495c4dfb866b907c62d5bff9a6b0c6d6aa55858",
+  "src/pages/Plans.tsx": "6616b1ae5df6ec2ba651b3125877d9090c59d0ce0818eea9133947c84b096753"
+};
+  for(const [file,digest] of Object.entries(tariffUI)) {
+    assert.equal(crypto.createHash("sha256").update(JSON.stringify(extract(file,fs.readFileSync(path.join(root,file),"utf8")))).digest("hex"),digest,file+": tariff UI contract changed");
+  }
   for (const [file, expected] of Object.entries(contracts)) {
+    if(tariffUI[file]) continue;
     const actual = extract(file, fs.readFileSync(path.join(root, file), 'utf8'));
     if (approvedFollowupUI[file]) {
       assert.equal(crypto.createHash('sha256').update(JSON.stringify(actual)).digest('hex'),
@@ -246,10 +259,33 @@ if (process.argv.includes('--record')) {
   "app/subscription/share.py": "5a98d19e8bf536253b6b259e0190e88cf2e6f80e2202692253dbfa4464512649",
   "tests/test_access_group_live_sync.py": "592f6ab36b92e9d35d702caeeda7033f11944159ef46afccc1e4a309b1c16693"
 };
+  // Exact scope of the tariff feature; no blanket backend exemption.
+  const tariffSources = {
+  "app/db/crud.py": "c6f7925f647a50061af50c22c826180ca02095d9244353ec4918033fcf6c5f5e",
+  "app/db/migrations/versions/4d8c6a9b210f_plan_tariff_catalog.py": "b0adaef446893a428cd941d6850501f7ce4c25989b88cd2b15fb0ba0ed75208d",
+  "app/db/migrations/versions/5ea9c71b302d_paid_tariff_reservations.py": "4f1e67e8ce9c29b202f245301223147bfc06545e6fb526ccb3f58f4380f0c6fd",
+  "app/db/models.py": "0e20fa49fafbff244dc0af0c07b3f69d0791a04d295d9d391a6f8648e3239b58",
+  "app/db/tariff_models.py": "3b5f8a3fa077215c868383130b063780c1b59f8815aa5cac49c8c6133a1e9081",
+  "app/jobs/review_users.py": "db004fedfde489ba57db817f548dc8172331a9f62d128739c29507f4c89d8fb7",
+  "app/routers/__init__.py": "a654432b008f9685c0c6acaefebde64631070b00de98b572a0f4ad47b02bc230",
+  "app/routers/admin_hierarchy.py": "1814a8f4d9bc281285d862af1517a41a7843fb4c58a2ae93f8325d97f06c2d01",
+  "app/routers/tariffs.py": "fe5f81a5086bbcfb6bf0a13e25b210fd8a36f3b3cc0cfffd537c28e1df2c2cdb",
+  "app/utils/admin_plans.py": "a88cf44eff2b66114ba44dabc3afa09ab54a90d3210d08f21bb0ddd7e4cf04fd",
+  "app/utils/money_billing.py": "94a60b21b6bfa29347147805c0df77b551f781f99a1493239d74738c4a8a73ff",
+  "app/utils/tariff_catalog.py": "a6cb68a9a5e8b0264ab2ed6aac43da812cdc4201fb2eb659fda622ee7b3018d6",
+  "app/utils/tariff_policy.py": "ae22fb255e7f116e126448a0ab600ab9141d33474d3fed20f58192672c4119d2",
+  "app/utils/tariff_reservation.py": "4c40392b64d1069a806f2585372848a8e5b7ac9e8e09e63edcb289cf2bf5abe8",
+  "app/utils/tariff_transfer.py": "2163fdcc10fb3bbe483dcd5f0dce3db88ab90def2d8cfeb0a381d27d97ea1089",
+  "app/utils/user_deletion_finance.py": "c32796f85b77bc0114040df69273a78c97376ca901c06629bead1d5b27958218",
+  "docs/NEWMASTER-TARIFFS.md": "eb37ba70854bd471eb99cf22cd4b5d75307d41acd27d5c1f4f854a2903849b32",
+  "tests/test_tariff_catalog.py": "5df0c86c57df9a6f2f7f78e730bd8163786d41b413f3db87740743ae0f12f3f9",
+  "tests/test_tariff_policy.py": "c03fda4417bde6f4f0e006568d8bd5dee5bf31072108f608fcac8c97247dbdd1",
+  "tests/test_tariff_http.py": "5dc583021f7c2d8526ecd6f56994226c4691e571a742b0ee529ba0c39f3cab39"
+};
   const approvedFeatureFile = file => file === 'docs/NEWMASTER_CHECKPOINT.md' || ss2022Allowlist.has(file) || nodeMemoryAllowlist.has(file) || workspaceReleaseFiles.has(file);
   assert.deepEqual(Object.keys(protectedFiles).filter(file => !protectedNames.includes(file)), [],
     'Previously protected files were removed');
-  assert.deepEqual(protectedNames.filter(file => !(file in protectedFiles) && !(file in approvedRoleCleanup) && !(file in approvedFollowupSources) && !approvedFeatureFile(file)), [],
+  assert.deepEqual(protectedNames.filter(file => !(file in protectedFiles) && !(file in approvedRoleCleanup) && !(file in approvedFollowupSources) && !(file in tariffSources) && !approvedFeatureFile(file)), [],
     'Unexpected files outside presentation scope were added');
   // Owner-reviewed CLI password correction: only these exact source digests are permitted.
   const approvedCliPasswordFix = {
@@ -287,7 +323,7 @@ if (process.argv.includes('--record')) {
   for (const file of protectedNames) {
     if (approvedFeatureFile(file) && file !== 'scripts/marzban.sh') continue;
     const digest = crypto.createHash('sha256').update(fs.readFileSync(path.join(repository, file))).digest('hex');
-    assert.equal(digest, approvedFollowupSources[file] || approvedRoleCleanup[file] || approvedHierarchyAudit[file] || approvedNewMasterFix[file] || approvedCliPasswordFix[file] || protectedFiles[file], file + ': protected backend, API or policy source changed');
+    assert.equal(digest, tariffSources[file] || approvedFollowupSources[file] || approvedRoleCleanup[file] || approvedHierarchyAudit[file] || approvedNewMasterFix[file] || approvedCliPasswordFix[file] || protectedFiles[file], file + ': protected backend, API or policy source changed');
   }
   console.log(`Preserved original API payloads, unaffected query/action contracts and protected backend sources across ${Object.keys(contracts).length} files; approved workspace interactions have behavioral coverage.`);
 }

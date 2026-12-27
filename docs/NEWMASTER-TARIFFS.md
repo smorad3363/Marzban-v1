@@ -150,3 +150,26 @@ reservation requests), 19/19 SQLite tariff tests. TypeScript check, initial
 production UI build and mocked Plans/Access UX test succeeded. Production
 database and services untouched. Final visual/HTTP regression and real-data
 migration dry-run remain required before deployment.
+
+## Atomic group copy and API contract checkpoint
+
+Group-copy preview now accepts percent/fixed adjustment and rounding; the
+owner-only batch endpoint validates source price and technical versions and
+creates all missing destination offers in one transaction. Existing
+destination prices, network permissions, category grants and representative
+overrides are not overwritten or copied. Trial tariffs remain zero.
+SQLite service tests include stale-source and existing-destination rejection;
+HTTP ASGI tests exercise real route validation, owner authorization and
+legacy available-plan create/renew filters against synthetic accounts.
+UI tests exercise preview without writes, confirmation payload, group-first
+creation and renewal and retry keys. The UI boundary checks retain exact
+hashes for this authorized feature scope, without changing unrelated files.
+Fresh installation is prioritized per the owner's clarification; no existing
+NewMaster test accounts have been deleted, migrated or restarted.
+
+Category management remains reachable for the Owner. New offers can carry
+an explicit representative-access category, and category-only edits create
+a new revision without changing unrelated grants or financial overrides.
+Legacy tariff edits that omit category_id preserve it. HTTP tests verify
+the category assignment and preservation during a subsequent price change.
+Current targeted backend suite: 21/21 passed.

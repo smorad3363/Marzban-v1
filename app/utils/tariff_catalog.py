@@ -237,8 +237,53 @@ def create_offer(db: Session, actor: Admin, *, template_id: int, group_id: int,
     return tariff
 
 
+def copy_group_offers(db: Session, actor: Admin, *, source_group_id: int,
+                      destination_group_id: int, items: list[dict]):
+    """Copy missing offers atomically, retaining prices explicitly confirmed
+    in the preview and source sale states. Never copy admin grants or overrides."""
+    _require_owner(db, actor)
+    ids = [row["source_tariff_id"] for row in items]
+    if source_group_id == destination_group_id or not ids or len(ids) > 500 or len(set(ids)) != len(ids):
+        fail("invalid_tariff_copy")
+    with db.begin_nested():
+        # Lock sale projections first, consistent with tariff updates.
+        plans = {i: _locked(db, AdminUserPlan, i) for i in sorted(ids)}
+        tariffs = {i: _locked(db, PlanTariff, i) for i in sorted(ids)}
+        prepared = []
+        for row in sorted(items, key=lambda x: x["source_tariff_id"]):
+            i = row["source_tariff_id"]
+            plan, tariff = plans[i], tariffs[i]
+            if (plan is None or plan.archived_at or plan.owner_admin_id != actor.id
+                    or tariff is None or tariff.access_group_id != source_group_id):
+                fail("tariff_unavailable")
+            template = _locked(db, PlanTemplate, tariff.template_id)
+            if template is None or template.archived_at or template.owner_admin_id != actor.id:
+                fail("tariff_unavailable")
+            version = _latest(db, PlanTariffVersion, PlanTariffVersion.tariff_id, i, lock=True)
+            terms = _latest(db, PlanTemplateVersion, PlanTemplateVersion.template_id, template.id, lock=True)
+            if (version is None or terms is None or version.id != row["expected_source_version_id"]
+                    or terms.id != row["expected_template_version_id"]):
+                fail("tariff_version_conflict", "Source offer changed; preview again")
+            state = SaleState(version.state)
+            _validate_price(row["price_toman"], state, bool(terms.is_trial))
+            prepared.append((template.id, row["price_toman"], state))
+        for group_id in sorted((source_group_id, destination_group_id)):
+            group = _locked(db, AccessGroup, group_id)
+            if group is None or group.archived_at or group.owner_admin_id != actor.id:
+                fail("access_group_unavailable")
+        for template_id, _, _ in prepared:
+            if db.query(PlanTariff.id).filter_by(template_id=template_id, access_group_id=destination_group_id).with_for_update().first():
+                fail("tariff_copy_destination_conflict", "Destination already has an offer; preview again")
+        return [create_offer(db, actor, template_id=template_id,
+                             group_id=destination_group_id, price_toman=price, state=state)
+                for template_id, price, state in prepared]
+
+
+_CATEGORY_UNSET = object()
+
+
 def change_tariff(db: Session, actor: Admin, *, tariff_id: int, expected_version: int,
-                  price_toman: int, state: SaleState):
+                  price_toman: int, state: SaleState, category_id=_CATEGORY_UNSET):
     """Append a price revision and update only that offer's legacy projection."""
     _require_owner(db, actor)
     plan = _locked(db, AdminUserPlan, tariff_id)
@@ -267,7 +312,12 @@ def change_tariff(db: Session, actor: Admin, *, tariff_id: int, expected_version
         parent_price = overrides.get(admin.parent_admin_id, price_toman)
         if child_price < parent_price:
             fail("plan_price_below_parent", "Adjust reseller overrides before changing this tariff")
-    if current.price_toman == price_toman and current.state == state.value:
+    category_changed = category_id is not _CATEGORY_UNSET and category_id != plan.category_id
+    if category_changed:
+        from app.utils import admin_plans
+        admin_plans._validate_category(db, actor, category_id)
+        plan.category_id = category_id
+    if current.price_toman == price_toman and current.state == state.value and not category_changed:
         return current
     row = _append_tariff_version(db, actor, tariff, price_toman, state)
     _append_projection(db, actor, plan, _terms(actor.id, terms.is_trial, terms), price_toman)

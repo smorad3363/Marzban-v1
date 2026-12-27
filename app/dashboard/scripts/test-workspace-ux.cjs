@@ -14,7 +14,7 @@ const admin = { id: 2, username: 'child', role: 'ADMIN', trial_quota: 2, trial_q
 const actor = { username: 'owner', is_sudo: true, role: 'OWNER' };
 const api = (url, options) => {
   if (options?.method) { requests.push({ url, options }); return failure ? Promise.reject(new Error('Synthetic failure')) : Promise.resolve({ ok: true }); }
-  if (url === '/available-user-plans') return Promise.resolve([plan]);
+  if (url === '/available-user-plans') { assert.equal(options.query.access_group_id,4); assert.equal(options.query.operation,'create'); return Promise.resolve([plan]); }
   if (url === '/access-groups') return Promise.resolve([{ id: 4, name: 'Allowed network' }]);
   if (url === '/account/summary') return Promise.resolve({ money_balance_toman:2333, account_status:'SUSPENDED' });
   if (url.startsWith('/dashboard/overview?')) return Promise.resolve({ total_users:5, online_users:2, active_users:3, attention_count:1, online_window_seconds:60, today_traffic:100 });
@@ -73,8 +73,9 @@ async function mount(Component,props) {
 async function click(r,label){const b=r.root.findAllByType('button').find(n=>text(n)===label);assert(b,'Missing '+label);assert(!b.props.disabled,'Disabled '+label);await act(async()=>{b.props.onClick();await flush();});}
 (async()=>{
  let r=await mount(CreateUserFromPlan,{isOpen:true,onClose:()=>closes++});
+ await act(async()=>{await flush();});
  let input=r.root.findByType('input');assert.match(input.props.value,/^u_[a-f0-9]{12}$/);
- assert.deepEqual(r.root.findAllByType('select').map(n=>n.props.value),['7','4'],'only available options should preselect');
+ assert.deepEqual(r.root.findAllByType('select').map(n=>n.props.value),['4','7'],'group must preselect before its available plan');
  failure=true;
  await act(async()=>{r.root.findByType('form').props.onSubmit({preventDefault(){}});await flush();});
  assert.equal(closes,0,'failure must retain the creation form');

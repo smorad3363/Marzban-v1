@@ -23,6 +23,8 @@ type ApiErrorDetail = {
 };
 
 const messages: Record<string, string> = {
+  tariff_copy_destination_conflict: "تعرفه‌ای در مقصد اضافه شده است؛ پیش‌نمایش را دوباره بررسی کنید.",
+  tariff_version_conflict: "نسخه تعرفه تغییر کرده است؛ اطلاعات را دوباره دریافت کنید.",
   tariff_quote_conflict: "تعرفه یا حجم باقی‌مانده تغییر کرده است؛ هزینه را دوباره محاسبه کنید.",
   tariff_reservation_pending: "این کاربر رزرو فعال دارد؛ ابتدا وضعیت رزرو را مشخص کنید.",
   tariff_reservation_not_found: "رزرو فعالی برای این کاربر وجود ندارد.",

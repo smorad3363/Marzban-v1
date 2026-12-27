@@ -68,6 +68,42 @@ class CatalogTests(unittest.TestCase):
             function(**kwargs)
         self.assertEqual(err.exception.code, code)
 
+    def test_group_copy_atomic_versions_and_no_overwrite(self):
+        first, second, _, _ = self.import_pair()
+        source = self.db.get(PlanTariff, first.id)
+        target = self.db.get(PlanTariff, second.id)
+        third = AccessGroup(owner_admin_id=self.owner.id, name="Solo")
+        self.db.add(third)
+        self.db.flush()
+        t2, _ = catalog.create_template(self.db, self.owner, name="50 GB",
+                                       terms=replace(self.terms, data_limit=50*2**30))
+        source2 = catalog.create_offer(self.db, self.owner, template_id=t2.id, group_id=self.a.id,
+                                      price_toman=99000, state=SaleState.RENEW_ONLY)
+        self.db.commit()
+        def item(row, price):
+            v = catalog._latest(self.db, PlanTariffVersion, PlanTariffVersion.tariff_id, row.id)
+            t = catalog._latest(self.db, PlanTemplateVersion, PlanTemplateVersion.template_id, row.template_id)
+            return dict(source_tariff_id=row.id, expected_source_version_id=v.id,
+                        expected_template_version_id=t.id, price_toman=price)
+        items = [item(source, 44000), item(source2, 108900)]
+        before = self.db.query(PlanTariff).count()
+        args = dict(db=self.db, actor=self.owner, source_group_id=self.a.id,
+                    destination_group_id=third.id, items=items)
+        self.code("tariff_version_conflict", catalog.copy_group_offers,
+                  **{**args, "items":[items[0],{**items[1],"expected_source_version_id":9999}]})
+        self.assertEqual(self.db.query(PlanTariff).count(),before)
+        self.code("tariff_copy_destination_conflict",catalog.copy_group_offers,
+                  **{**args,"destination_group_id":self.b.id})
+        self.assertEqual(self.db.query(PlanTariff).count(),before)
+        rows = catalog.copy_group_offers(**args)
+        self.db.commit()
+        self.assertEqual(len(rows),2)
+        versions = [catalog._latest(self.db,PlanTariffVersion,PlanTariffVersion.tariff_id,r.id) for r in rows]
+        self.assertEqual([(v.price_toman,v.state) for v in versions],[(44000,"enabled"),(108900,"renew_only")])
+        self.assertEqual(catalog._latest(self.db,PlanTariffVersion,PlanTariffVersion.tariff_id,target.id).price_toman,70000)
+        self.code("tariff_copy_destination_conflict",catalog.copy_group_offers,**args)
+        self.assertEqual(self.db.query(PlanTariff).count(),before+2)
+
     def test_import_keeps_offer_ids_history_and_distinct_prices(self):
         first, second, old1, old2 = self.import_pair()
         a = catalog.resolve_offer(self.db, plan=first, group_id=self.a.id, operation=Operation.CREATE)

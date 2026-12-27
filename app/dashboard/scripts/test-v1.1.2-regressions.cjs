@@ -35,7 +35,7 @@ assert.ok(
   "dashboard creation actions must preserve Form-only, Plan-only, Both and USER_CREDIT behavior"
 );
 assert.ok(
-  planCreate.includes('fetch("/available-user-plans")'),
+  planCreate.includes('fetch("/available-user-plans",') && planCreate.includes("access_group_id: Number(groupId)") && planCreate.includes("!!groupId"),
   "Plan creation must use the scoped available-user-plans endpoint"
 );
 assert.ok(
