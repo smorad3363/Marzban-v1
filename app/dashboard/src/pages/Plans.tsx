@@ -229,8 +229,8 @@ export const Plans: FC = () => {
   );
 
   const isOwner = account.data?.role === "OWNER";
-  const [tariffView,setTariffView]=useState<"templates"|"matrix"|"group"|"network">("templates");
-  useEffect(()=>{if(searchParams.get("view")==="access-groups")setTariffView("network");},[searchParams]);
+  const [tariffView, setTariffView] = useState<"groups" | "matrix">("groups");
+  useEffect(()=>{if(searchParams.get("view")==="access-groups")setTariffView("groups");},[searchParams]);
 
   useEffect(() => {
     if (isOwner && searchParams.get("view") === "access-groups") document.getElementById("access-groups")?.scrollIntoView({ block: "start" });
@@ -287,9 +287,19 @@ export const Plans: FC = () => {
       <PageHeader title="پلن‌ها و گروه‌های دسترسی" />
       <Stack spacing={{ base: 6, md: 8 }} minW={0}>
         {isOwner && accountActive && <>
-          <HStack spacing={2} flexWrap="wrap">{([["templates","پلن‌های فنی"],["matrix","تعرفه‌ها"],["group","پلن‌ها و قیمت‌های گروه"],["network","گروه‌های دسترسی"]] as const).map(([v,label])=><Button key={v} size="sm" minH="36px" variant={tariffView===v?"solid":"outline"} colorScheme={tariffView===v?"primary":undefined} onClick={()=>setTariffView(v)}>{label}</Button>)}</HStack>
-          {tariffView!=="network"&&<><Box><Button size="sm" variant="outline" onClick={categoryModal.onOpen}>مدیریت دسته‌ها</Button></Box><TariffCatalog key={tariffView} view={tariffView}/></>}
-          {tariffView==="network"&&<Box id="access-groups" minW={0}><AccessGroupManager/></Box>}
+          <Stack spacing={4} minW={0} dir="rtl">
+            <Flex align="center" justify="space-between" wrap="wrap" gap={2} borderBottomWidth="1px" borderColor="var(--panel-border)">
+              <HStack spacing={4}>
+                {([["groups", "گروه‌های دسترسی"], ["matrix", "جدول تعرفه‌ها"]] as const).map(([v,label]) =>
+                  <Button key={v} variant="ghost" px={1} minH="44px" borderRadius={0} borderBottomWidth="2px"
+                    borderColor={tariffView===v?"currentColor":"transparent"} aria-pressed={tariffView===v}
+                    color={tariffView===v?"inherit":"var(--panel-text-muted)"} onClick={()=>setTariffView(v)}>{label}</Button>)}
+              </HStack>
+              <Button size="sm" variant="ghost" onClick={categoryModal.onOpen}>مدیریت دسته‌ها</Button>
+            </Flex>
+            <Box hidden={tariffView!=="groups"} id="access-groups" minW={0}><AccessGroupManager/></Box>
+            {tariffView==="matrix" && <TariffCatalog view="matrix"/>}
+          </Stack>
         </>}
         {!isOwner && <Stack spacing={4}>
               <Flex justify="space-between" align="center" gap={3} flexWrap="wrap">

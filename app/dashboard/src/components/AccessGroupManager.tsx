@@ -1,3 +1,4 @@
+import { TariffCatalog, useTariffCatalog } from "./plans/TariffCatalog";
 import {
   Alert, AlertIcon, Badge, Box, Button, Checkbox, FormControl, Flex,
   Modal, ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader, ModalOverlay,
@@ -80,6 +81,9 @@ export const AccessGroupManager = () => {
   const [networkSearch, setNetworkSearch] = useState("");
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [draft, setDraft] = useState<Draft>(emptyDraft());
+  const [activeId, setActiveId] = useState<number | null>(null);
+  const catalog = useTariffCatalog();
+  const planCount = (id:number) => catalog.data?.templates.filter(t=>t.tariffs.some(o=>o.access_group_id===id)).length;
   const groups = useQuery<AccessGroup[], Error>("access-groups", () => fetch("/access-groups"));
   const network = useQuery<AccessGroupNetworkOption[], Error>(
     "access-group-network-options",
@@ -109,7 +113,9 @@ export const AccessGroupManager = () => {
     }),
     {
       onSuccess: (group) => {
+        if (!draft.id) setActiveId(group.id);
         queryClient.invalidateQueries("access-groups");
+        queryClient.invalidateQueries("tariff-catalog");
         queryClient.invalidateQueries("users");
         setDraft(emptyDraft());
         toast({ title: `گروه دسترسی «${group.name}» ذخیره شد`, status: "success", duration: 3000 });
@@ -130,6 +136,7 @@ export const AccessGroupManager = () => {
     {
       onSuccess: () => {
         queryClient.invalidateQueries("access-groups");
+        queryClient.invalidateQueries("tariff-catalog");
         setDraft(emptyDraft());
         toast({ title: "گروه دسترسی بایگانی شد", status: "success", duration: 3000 });
       },
@@ -199,9 +206,21 @@ export const AccessGroupManager = () => {
 
   const loadError = (groups.isError || network.isError || nodes.isError || admins.isError) && <Alert status="error"><AlertIcon /><Box>بخشی از اطلاعات گروه‌های دسترسی دریافت نشد.<Button ms={3} onClick={() => { groups.refetch(); network.refetch(); nodes.refetch(); admins.refetch(); }}>تلاش دوباره</Button></Box></Alert>;
 
-  return <Stack spacing={4}>
+  const active = groups.data?.find(g=>g.id===activeId);
+  const plansButton = (group:AccessGroup) => <Button size="sm" minH={{base:"44px",md:"34px"}} colorScheme="primary" variant="outline"
+    onClick={()=>setActiveId(group.id)}>پلن‌ها{planCount(group.id)!=null ? " ("+planCount(group.id)?.toLocaleString("fa-IR")+")" : ""}</Button>;
+  return <Stack spacing={4} minW={0}>
+    {active ? <>
+      <Flex align="center" gap={3} wrap="wrap">
+        <Button size="sm" variant="ghost" onClick={()=>setActiveId(null)}>همه گروه‌ها</Button>
+        <Text aria-hidden color="var(--panel-text-muted)">/</Text>
+        <Text as="h2" fontSize="lg" fontWeight="700" flex="1" overflowWrap="anywhere"><bdi>{active.name}</bdi></Text>
+        <Button variant="outline" size="sm" minH="40px" onClick={()=>edit(active)}>تنظیمات اتصال و دسترسی</Button>
+      </Flex>
+      <TariffCatalog key={active.id} view="group" group={active}/>
+    </> : <>
     <Flex justify="space-between" align="center" gap={3} flexWrap="wrap">
-      <Box minW={0}><Text as="h2" fontSize="lg" fontWeight="700">گروه‌های دسترسی</Text></Box>
+      <Box minW={0}><Text as="h2" fontSize="lg" fontWeight="700">فهرست گروه‌ها</Text></Box>
       <Button colorScheme="primary" onClick={openCreate}>گروه دسترسی جدید</Button>
     </Flex>
     {loadError}
@@ -218,7 +237,7 @@ export const AccessGroupManager = () => {
               <Td>{Object.values(group.hosts).reduce((sum, ids) => sum + ids.length, 0).toLocaleString("fa-IR")}</Td>
               <Td whiteSpace="nowrap">{group.node_ids.length ? group.node_ids.length.toLocaleString("fa-IR") : "همه"}</Td>
               <Td>{group.active_user_count.toLocaleString("fa-IR")}</Td>
-              <Td><HStack spacing={1} justify="flex-end"><Button size="sm" variant="outline" onClick={() => edit(group)}>ویرایش</Button><Button size="sm" colorScheme="red" variant="ghost" isDisabled={group.active_user_count > 0} title={group.active_user_count > 0 ? "گروه دارای کاربر فعال است" : undefined} isLoading={archive.isLoading} onClick={() => { if (window.confirm(`گروه دسترسی «${group.name}» بایگانی شود؟`)) archive.mutate(group); }}>بایگانی</Button></HStack></Td>
+              <Td><HStack spacing={1} justify="flex-end">{plansButton(group)}<Button size="sm" variant="ghost" onClick={() => edit(group)}>اتصال</Button><Button size="sm" colorScheme="red" variant="ghost" isDisabled={group.active_user_count > 0} title={group.active_user_count > 0 ? "گروه دارای کاربر فعال است" : undefined} isLoading={archive.isLoading} onClick={() => { if (window.confirm(`گروه دسترسی «${group.name}» بایگانی شود؟`)) archive.mutate(group); }}>بایگانی</Button></HStack></Td>
             </Tr>)}</Tbody>
           </Table>
         </Box>}
@@ -230,7 +249,7 @@ export const AccessGroupManager = () => {
                 <Text mt={2} color="var(--panel-text-muted)" fontSize="xs">{group.inbounds.length.toLocaleString("fa-IR")} اینباند · {Object.values(group.hosts).reduce((sum, ids) => sum + ids.length, 0).toLocaleString("fa-IR")} هاست · {group.node_ids.length ? `${group.node_ids.length.toLocaleString("fa-IR")} نود` : "همه نودها"}</Text>
                 {group.description && <Text mt={2} fontSize="sm" color="var(--panel-text-muted)" noOfLines={2} title={group.description}>{group.description}</Text>}
               </Box>
-              <HStack spacing={1} flexWrap="wrap"><Button minH="44px" variant="outline" onClick={() => edit(group)}>ویرایش</Button><Button minH="44px" colorScheme="red" variant="ghost" isDisabled={group.active_user_count > 0} isLoading={archive.isLoading} onClick={() => { if (window.confirm(`گروه دسترسی «${group.name}» بایگانی شود؟`)) archive.mutate(group); }}>بایگانی</Button></HStack>
+              <HStack spacing={1} flexWrap="wrap">{plansButton(group)}<Button minH="44px" variant="outline" onClick={() => edit(group)}>اتصال</Button><Button minH="44px" colorScheme="red" variant="ghost" isDisabled={group.active_user_count > 0} isLoading={archive.isLoading} onClick={() => { if (window.confirm(`گروه دسترسی «${group.name}» بایگانی شود؟`)) archive.mutate(group); }}>بایگانی</Button></HStack>
             </Flex>
             {group.active_user_count > 0 && <Text fontSize="xs" color="var(--panel-text-muted)" mt={2}>تا زمانی که کاربر فعال دارد، بایگانی غیرفعال است.</Text>}
           </Box>)}
@@ -239,6 +258,7 @@ export const AccessGroupManager = () => {
         <CatalogPager count={filteredGroups.length} page={currentPage.current} onPageChange={setPage} noun="گروه" />
       </>}
     </Surface>
+    </>}
     <Modal isOpen={editorOpen} onClose={closeEditor} size="3xl" scrollBehavior="inside" closeOnEsc={!save.isLoading} closeOnOverlayClick={!save.isLoading}>
       <ModalOverlay /><ModalContent as="form" onSubmit={submit} mx={3} my={3} maxH="calc(100dvh - 24px)">
         <ModalHeader ps={14}>{draft.id ? "ویرایش گروه دسترسی" : "گروه دسترسی جدید"}</ModalHeader><ModalCloseButton isDisabled={save.isLoading} />
