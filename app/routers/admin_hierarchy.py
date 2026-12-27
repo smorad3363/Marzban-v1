@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request
 from sqlalchemy import exists, func
@@ -1686,9 +1687,18 @@ def get_available_user_plan_summaries(
     db: Session = Depends(get_db),
     admin: Admin = Depends(Admin.get_current),
     owner_admin: str | None = None,
+    access_group_id: int | None = None,
+    operation: Literal["create", "renew"] = "create",
 ):
     actor = _provisioning_target(db, _db_actor(db, admin), owner_admin)
     plans = admin_plans.effective_plans_query(db, actor).order_by(AdminUserPlan.name, AdminUserPlan.id).all()
+    from app.utils import tariff_catalog
+    from app.utils.tariff_policy import Operation
+    try:
+        plans = tariff_catalog.eligible_plans(db, actor, plans, group_id=access_group_id,
+                                              operation=Operation(operation))
+    except admin_hierarchy.HierarchyError as exc:
+        _raise_domain(exc)
     return [
         PlanSummary(
             id=plan.id,
@@ -2010,6 +2020,10 @@ def archive_user_plan(
         raise HTTPException(status_code=404, detail="Plan not found")
     if not admin_hierarchy.is_owner(db, actor):
         raise HTTPException(status_code=403, detail="Only Owner can archive Plans")
+    from app.db.tariff_models import PlanTariff
+    if db.get(PlanTariff, plan.id) is not None:
+        raise HTTPException(status_code=409, detail={"code": "tariff_catalog_managed",
+                                                      "message": "Disable the offer through the tariff catalog"})
     plan.archived_at = admin_hierarchy.utc_now_naive()
     db.commit()
     AuditLogService.log(

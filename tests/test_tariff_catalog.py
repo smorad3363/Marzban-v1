@@ -1,0 +1,317 @@
+"""Integration of tariff catalog with existing ORM; isolated database only."""
+import importlib.util
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+
+import sqlalchemy as sa
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy.orm import Session
+
+from app.db.models import (
+    Base, Admin, AccessGroup, AdminUserPlan, AdminUserPlanVersion, AdminUserPlanPrice,
+)
+from app.db.tariff_models import (
+    PlanTemplate, PlanTemplateVersion, PlanTariff, PlanTariffVersion,
+)
+from app.utils import tariff_catalog as catalog, admin_hierarchy
+from app.utils.tariff_policy import Operation, PlanTerms, SaleState
+
+
+NEW_TABLES = {
+    "plan_templates", "plan_template_versions", "plan_tariffs",
+    "plan_tariff_versions", "plan_group_transfer_rules", "plan_tariff_purchases",
+}
+
+
+class CatalogTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = sa.create_engine("sqlite+pysqlite:///:memory:")
+        Base.metadata.create_all(self.engine)
+        self.db = Session(self.engine)
+        self.owner = Admin(username="owner", hashed_password="x", is_sudo=True)
+        self.db.add(self.owner)
+        self.db.flush()
+        self.a = AccessGroup(owner_admin_id=self.owner.id, name="Standard")
+        self.b = AccessGroup(owner_admin_id=self.owner.id, name="Luxury")
+        self.db.add_all([self.a, self.b])
+        self.db.flush()
+        self.terms = PlanTerms(self.owner.id, 20 * 2**30, 30, None,
+                               "no_reset", "replace", "extend_max", False)
+
+    def tearDown(self):
+        self.db.close()
+        self.engine.dispose()
+
+    def legacy(self, group, price, *, terms=None):
+        terms = terms or self.terms
+        row = AdminUserPlan(owner_admin_id=self.owner.id, name=group.name + str(price),
+                            is_trial=terms.is_trial)
+        self.db.add(row)
+        self.db.flush()
+        old = catalog._append_projection(self.db, self.owner, row, terms, price)
+        return row, old
+
+    def import_pair(self):
+        first, old1 = self.legacy(self.a, 40000)
+        second, old2 = self.legacy(self.b, 70000)
+        result = catalog.import_legacy_catalog(
+            self.db, self.owner, {first.id: self.a.id, second.id: self.b.id})
+        self.assertEqual(result, {"templates": 1, "tariffs": 2})
+        self.db.commit()
+        return first, second, old1, old2
+
+    def code(self, code, function, **kwargs):
+        with self.assertRaises(admin_hierarchy.HierarchyError) as err:
+            function(**kwargs)
+        self.assertEqual(err.exception.code, code)
+
+    def test_import_keeps_offer_ids_history_and_distinct_prices(self):
+        first, second, old1, old2 = self.import_pair()
+        a = catalog.resolve_offer(self.db, plan=first, group_id=self.a.id, operation=Operation.CREATE)
+        b = catalog.resolve_offer(self.db, plan=second, group_id=self.b.id, operation=Operation.CREATE)
+        self.assertEqual(a.template.id, b.template.id)
+        self.assertEqual([a.price_toman, b.price_toman], [40000, 70000])
+        self.assertEqual([a.legacy_version.id, b.legacy_version.id], [old1.id, old2.id])
+        self.code("plan_access_group_mismatch", catalog.resolve_offer,
+                  db=self.db, plan=first, group_id=self.b.id, operation=Operation.CREATE)
+        self.assertEqual(self.db.query(AdminUserPlanVersion).count(), 2)
+
+    def test_tariff_update_does_not_change_other_price_or_terms(self):
+        first, second, old1, _ = self.import_pair()
+        rev = catalog.change_tariff(self.db, self.owner, tariff_id=first.id, expected_version=1,
+                                    price_toman=45000, state=SaleState.ENABLED)
+        self.assertEqual(rev.version_number, 2)
+        self.assertEqual(old1.price_toman, 40000)
+        a = catalog.resolve_offer(self.db, plan=first, group_id=self.a.id, operation=Operation.CREATE)
+        b = catalog.resolve_offer(self.db, plan=second, group_id=self.b.id, operation=Operation.CREATE)
+        self.assertEqual((a.price_toman, b.price_toman), (45000, 70000))
+        self.assertEqual(a.template_version.id, b.template_version.id)
+        self.code("tariff_version_conflict", catalog.change_tariff, db=self.db, actor=self.owner,
+                  tariff_id=first.id, expected_version=1, price_toman=50000, state=SaleState.ENABLED)
+
+    def test_technical_update_changes_both_offers_but_not_prices(self):
+        first, second, old1, old2 = self.import_pair()
+        template = self.db.query(PlanTemplate).one()
+        rev = catalog.update_template(self.db, self.owner, template_id=template.id,
+                                      expected_version=1, terms=replace(self.terms, duration_days=60))
+        self.assertEqual(rev.version_number, 2)
+        for plan, group, price in ((first, self.a, 40000), (second, self.b, 70000)):
+            offer = catalog.resolve_offer(self.db, plan=plan, group_id=group.id,
+                                          operation=Operation.CREATE)
+            self.assertEqual(offer.legacy_version.duration_days, 60)
+            self.assertEqual(offer.price_toman, price)
+            self.assertEqual(offer.template_version.id, rev.id)
+        self.assertEqual((old1.duration_days, old2.duration_days), (30, 30))
+        self.assertEqual(self.db.query(PlanTariffVersion).count(), 2)
+
+    def test_new_template_new_group_free_and_renew_only(self):
+        template, _ = catalog.create_template(self.db, self.owner, name="20 GB", terms=self.terms)
+        self.assertEqual(self.db.query(PlanTariff).count(), 0)
+        a = catalog.create_offer(self.db, self.owner, template_id=template.id, group_id=self.a.id,
+                                 price_toman=0, state=SaleState.ENABLED)
+        b = catalog.create_offer(self.db, self.owner, template_id=template.id, group_id=self.b.id,
+                                 price_toman=70000, state=SaleState.RENEW_ONLY)
+        self.assertEqual(catalog.resolve_offer(self.db, plan=self.db.get(AdminUserPlan, a.id),
+                         group_id=self.a.id, operation=Operation.CREATE).price_toman, 0)
+        self.code("tariff_renew_only", catalog.resolve_offer, db=self.db,
+                  plan=self.db.get(AdminUserPlan, b.id), group_id=self.b.id, operation=Operation.CREATE)
+        self.assertEqual(catalog.resolve_offer(self.db, plan=self.db.get(AdminUserPlan, b.id),
+                         group_id=self.b.id, operation=Operation.RENEW).price_toman, 70000)
+        self.code("tariff_already_exists", catalog.create_offer, db=self.db, actor=self.owner,
+                  template_id=template.id, group_id=self.a.id, price_toman=1, state=SaleState.ENABLED)
+
+    def test_unmapped_and_disabled_are_not_free(self):
+        first, second, _, _ = self.import_pair()
+        unbound, _ = self.legacy(self.a, 0, terms=replace(self.terms, duration_days=90))
+        self.code("tariff_unavailable", catalog.resolve_offer, db=self.db, plan=unbound,
+                  group_id=self.a.id, operation=Operation.CREATE)
+        catalog.change_tariff(self.db, self.owner, tariff_id=second.id, expected_version=1,
+                              price_toman=0, state=SaleState.DISABLED)
+        self.code("tariff_unavailable", catalog.resolve_offer, db=self.db, plan=second,
+                  group_id=self.b.id, operation=Operation.RENEW)
+        plans = [first, second, unbound]
+        self.assertEqual([p.id for p in catalog.eligible_plans(
+            self.db, self.owner, plans, group_id=self.a.id)], [first.id])
+
+    def test_incomplete_mapping_fails_before_writes(self):
+        first, _ = self.legacy(self.a, 40000)
+        self.legacy(self.b, 70000)
+        self.code("tariff_mapping_incomplete", catalog.import_legacy_catalog, db=self.db,
+                  actor=self.owner, mapping={first.id: self.a.id})
+        self.assertEqual(self.db.query(PlanTemplate).count(), 0)
+        self.assertEqual(self.db.query(PlanTariff).count(), 0)
+
+    def test_unequal_terms_are_not_merged(self):
+        first, _ = self.legacy(self.a, 40000)
+        second, _ = self.legacy(self.b, 70000, terms=replace(self.terms, duration_days=60))
+        result = catalog.import_legacy_catalog(self.db, self.owner,
+                                               {first.id:self.a.id, second.id:self.b.id})
+        self.assertEqual(result, {"templates": 2, "tariffs": 2})
+
+    def test_legacy_price_override_remains_offer_specific(self):
+        first, second, _, _ = self.import_pair()
+        child = Admin(username="child", hashed_password="x", parent_admin_id=self.owner.id)
+        self.db.add(child)
+        self.db.flush()
+        self.db.add(AdminUserPlanPrice(admin_id=child.id, plan_id=first.id, price_toman=50000,
+                                      assigned_by_admin_id=self.owner.id))
+        self.db.flush()
+        from app.utils import money_billing
+        self.assertEqual(money_billing.effective_plan_price(self.db, child, first), 50000)
+        self.assertEqual(money_billing.effective_plan_price(self.db, child, second), 70000)
+        self.code("plan_price_below_parent", catalog.change_tariff, db=self.db, actor=self.owner,
+                  tariff_id=first.id, expected_version=1, price_toman=60000, state=SaleState.ENABLED)
+
+
+class PurchaseIntegrationTests(unittest.TestCase):
+    def test_create_renew_current_price_and_idempotency(self):
+        from unittest.mock import patch
+        from app import xray
+        from app.db.models import (
+            AdminRole, AdminUserCreationMode, AdminAccountStatus, AdminSuspensionReason,
+            AdminHierarchySettings, MarzhelpAdminSettings, ProxyInbound, ProxyHost,
+            AdminMoneyTransaction, User, UserPlanAssignment,
+        )
+        from app.db.tariff_models import PlanTariffPurchase
+        from app.models.admin_hierarchy import AccessGroupInput
+        from app.utils import access_groups, admin_plans
+
+        engine = sa.create_engine("sqlite+pysqlite:///:memory:")
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            db.add_all([
+                AdminRole(id=1, code="OWNER"),
+                AdminRole(id=2, code="SUPER_ADMIN"),
+                AdminRole(id=3, code="ADMIN"),
+                AdminUserCreationMode(id=1, code="FREE_FORM"),
+                AdminUserCreationMode(id=2, code="PLAN_ONLY"),
+                AdminAccountStatus(id=1, code="ACTIVE"),
+                AdminAccountStatus(id=2, code="SUSPENDED"),
+                AdminAccountStatus(id=3, code="DISABLED"),
+                AdminSuspensionReason(id=1, code="MANUAL"),
+                AdminSuspensionReason(id=2, code="CREDIT_EXHAUSTED"),
+                AdminSuspensionReason(id=3, code="ACCOUNT_EXPIRED"),
+                AdminHierarchySettings(id=1, enabled=False, max_depth=64),
+            ])
+            owner = Admin(username="owner", hashed_password="x", is_sudo=True)
+            db.add(owner)
+            db.flush()
+            db.add(MarzhelpAdminSettings(admin_id=owner.id, total_traffic=None))
+            db.commit()
+            admin_hierarchy.set_owner(db, owner.username)
+            child = Admin(username="reseller", hashed_password="x",
+                          parent_admin_id=owner.id, role_id=3)
+            db.add(child)
+            db.flush()
+            settings = MarzhelpAdminSettings(
+                admin_id=child.id, billing_mode="ALLOCATED_TRAFFIC",
+                user_creation_mode_id=2, money_billing_enabled=True,
+                money_balance_toman=1_000_000, last_positive_charge_toman=1_000_000,
+                total_traffic=None, renewal_enabled=True, all_inbounds=True,
+                all_user_limits=True,
+            )
+            db.add(settings)
+            db.commit()
+            admin_hierarchy.reparent_subtree(db, owner, child, owner)
+            tag = "VLESS TCP"
+            inbound_config = {"tag":tag, "protocol":"vless", "network":"tcp", "tls":"none",
+                              "port":443, "sni":[], "host":[], "path":"", "header_type":"none"}
+            with patch.object(xray.config, "inbounds_by_tag", {tag: inbound_config}), patch.object(
+                    xray.config, "inbounds_by_protocol", {"vless":[inbound_config]}):
+                inbound = ProxyInbound(tag=tag)
+                db.add(inbound)
+                db.flush()
+                host = ProxyHost(remark="selected {USERNAME}", address="one.example", inbound=inbound)
+                db.add(host)
+                db.flush()
+                a = access_groups.create(db, owner, AccessGroupInput(
+                    name="Standard", inbounds=[tag], hosts={tag:[host.id]}))
+                b = access_groups.create(db, owner, AccessGroupInput(
+                    name="Luxury", inbounds=[tag], hosts={tag:[host.id]}))
+                terms = PlanTerms(owner.id, 20 * 2**30, 30, None,
+                                  "no_reset", "replace", "extend_max", False)
+                template, _ = catalog.create_template(db, owner, name="20 GB", terms=terms)
+                offer = catalog.create_offer(db, owner, template_id=template.id, group_id=a.id,
+                                              price_toman=40000, state=SaleState.ENABLED)
+                catalog.create_offer(db, owner, template_id=template.id, group_id=b.id,
+                                     price_toman=70000, state=SaleState.ENABLED)
+                offer_id, a_id, b_id = offer.id, a.id, b.id
+                db.commit()
+
+                def create(group_id):
+                    return admin_plans.create_user_from_plan(
+                        db, actor=child, plan_id=offer_id, username="tariff-customer",
+                        status="active", note=None, idempotency_key="new-tariff-create",
+                        access_group_id=group_id)
+
+                with self.assertRaises(admin_hierarchy.HierarchyError) as err:
+                    create(b_id)
+                self.assertEqual(err.exception.code, "plan_access_group_mismatch")
+                db.rollback()
+                self.assertEqual(db.query(User).count(), 0)
+                self.assertEqual(settings.money_balance_toman, 1_000_000)
+                user, assignment, created = create(a_id)
+                self.assertTrue(created)
+                self.assertEqual(user.access_group_id, a_id)
+                self.assertEqual(settings.money_balance_toman, 960000)
+                snapshot = db.query(PlanTariffPurchase).filter_by(assignment_id=assignment.id).one()
+                self.assertEqual(snapshot.price_toman, 40000)
+                self.assertEqual(snapshot.billing_snapshot["charged_toman"], 40000)
+                catalog.change_tariff(db, owner, tariff_id=offer_id, expected_version=1,
+                                      price_toman=50000, state=SaleState.ENABLED)
+                db.commit()
+                _, _, created = create(a_id)
+                self.assertFalse(created)
+                self.assertEqual(settings.money_balance_toman, 960000)
+                with self.assertRaises(admin_hierarchy.HierarchyError) as err:
+                    create(b_id)
+                self.assertEqual(err.exception.code, "idempotency_conflict")
+                db.rollback()
+                user, renewed_assignment, renewed = admin_plans.renew_user_from_plan(
+                    db, actor=child, user=user, plan_id=offer_id,
+                    idempotency_key="new-tariff-renew", access_group_id=a_id)
+                self.assertTrue(renewed)
+                self.assertEqual(settings.money_balance_toman, 910000)
+                self.assertEqual(snapshot.price_toman, 40000)
+                next_snapshot = db.query(PlanTariffPurchase).filter_by(
+                    assignment_id=renewed_assignment.id).one()
+                self.assertEqual(next_snapshot.price_toman, 50000)
+                _, _, renewed = admin_plans.renew_user_from_plan(
+                    db, actor=child, user=user, plan_id=offer_id,
+                    idempotency_key="new-tariff-renew", access_group_id=a_id)
+                self.assertFalse(renewed)
+                self.assertEqual(settings.money_balance_toman, 910000)
+                self.assertEqual(db.query(AdminMoneyTransaction).count(), 2)
+                self.assertEqual(db.query(UserPlanAssignment).count(), 2)
+                self.assertEqual(db.query(PlanTariffPurchase).count(), 2)
+        engine.dispose()
+
+
+class MigrationTests(unittest.TestCase):
+    def test_additive_schema_empty_rollback_and_retry(self):
+        engine = sa.create_engine("sqlite+pysqlite:///:memory:")
+        path = Path(__file__).resolve().parents[1] / "app/db/migrations/versions/4d8c6a9b210f_plan_tariff_catalog.py"
+        spec = importlib.util.spec_from_file_location("tariff_migration", path)
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+        with engine.begin() as conn:
+            Base.metadata.create_all(conn, tables=[
+                t for t in Base.metadata.sorted_tables if t.name not in NEW_TABLES])
+            before = set(sa.inspect(conn).get_table_names())
+            with Operations.context(MigrationContext.configure(conn)):
+                migration.upgrade()
+                migration.upgrade()
+                self.assertEqual(set(sa.inspect(conn).get_table_names()) - before, NEW_TABLES)
+                for name in NEW_TABLES:
+                    columns = {c["name"] for c in sa.inspect(conn).get_columns(name)}
+                    self.assertEqual(columns, set(Base.metadata.tables[name].columns.keys()))
+                migration.downgrade()
+                self.assertEqual(set(sa.inspect(conn).get_table_names()), before)
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    unittest.main()

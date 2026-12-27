@@ -2,6 +2,7 @@ from fastapi import APIRouter
 from . import (
     admin,
     admin_hierarchy,
+    tariffs,
     bulk,
     audit,
     core, 
@@ -23,6 +24,7 @@ api_router = APIRouter()
 routers = [
     admin.router,
     admin_hierarchy.router,
+    tariffs.router,
     bulk.router,
     audit.router,
     core.router,

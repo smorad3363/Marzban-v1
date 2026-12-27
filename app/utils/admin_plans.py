@@ -41,7 +41,8 @@ from app.models.admin_hierarchy import (
 from app.models.proxy import ProxySettings, ProxyTypes
 from app.models.user import UserCreate, UserDataLimitResetStrategy, UserResponse, UserStatus, UserStatusCreate
 from app.device_limit.slots import sync_device_slots
-from app.utils import admin_billing, admin_hierarchy, marzhelp_policy, money_billing
+from app.utils import admin_billing, admin_hierarchy, marzhelp_policy, money_billing, tariff_catalog
+from app.utils.tariff_policy import Operation
 
 
 def _can_manage_plans(db: Session, actor: Admin) -> bool:
@@ -323,6 +324,8 @@ def _add_version(
 def create_plan(db: Session, actor: Admin, values: PlanCreate) -> AdminUserPlan:
     if not _can_manage_plans(db, actor):
         raise admin_hierarchy.HierarchyError("plan_management_forbidden", "Plan management is not enabled")
+    if tariff_catalog.catalog_enabled(db, actor.id):
+        raise admin_hierarchy.HierarchyError("tariff_catalog_managed", "Use the shared Plan and Tariff catalog")
     _validate_version(db, actor, values.version)
     _validate_category(db, actor, values.category_id)
     _validate_access_targets(db, actor, values.allowed_admin_ids)
@@ -355,6 +358,8 @@ def update_plan(db: Session, actor: Admin, plan: AdminUserPlan, values: PlanUpda
         raise admin_hierarchy.HierarchyError("plan_update_forbidden", "Only plan owner can update this plan")
     if not _can_manage_plans(db, actor):
         raise admin_hierarchy.HierarchyError("plan_management_forbidden", "Plan management is not enabled")
+    if tariff_catalog.catalog_enabled(db, actor.id):
+        raise admin_hierarchy.HierarchyError("tariff_catalog_managed", "Use the shared Plan and Tariff catalog")
     _validate_version(db, actor, values.version)
     _validate_category(db, actor, values.category_id)
     _validate_access_targets(db, actor, values.allowed_admin_ids)
@@ -736,6 +741,8 @@ def create_user_from_plan(
     def find_replay():
         replay = _assignment_replay(db, actor=actor, plan_id=plan_id, username=username,
                                     operation_type="create", idempotency_key=idempotency_key)
+        if replay:
+            tariff_catalog.require_replay_group(db, replay[1], access_group_id)
         if replay and delegated:
             from app.db.models import AdminAuditLog
             rows = db.query(AdminAuditLog).filter_by(admin_id=actor.id, action="user.create_from_plan", target_id=str(replay[0].id)).all()
@@ -767,6 +774,10 @@ def create_user_from_plan(
     from app.utils import access_groups
 
     group_inbounds, _, _ = access_groups.validated_scope(db, access_group_id, beneficiary.id)
+    offer = tariff_catalog.resolve_offer(db, plan=plan, group_id=access_group_id,
+                                         operation=Operation.CREATE)
+    if offer is not None:
+        plan, version = offer.legacy_plan, offer.legacy_version
     if plan.is_trial:
         replay = find_replay()
         if replay:
@@ -795,8 +806,9 @@ def create_user_from_plan(
         )
         db.add(assignment)
         db.flush()
+        billing = None
         if not waive_purchase:
-            money_billing.charge_plan_purchase(
+            billing = money_billing.charge_plan_purchase(
                 db,
                 buyer=beneficiary,
                 actor=actor,
@@ -806,6 +818,8 @@ def create_user_from_plan(
                 idempotency_key=idempotency_key,
                 user_id=user.id,
             )
+        tariff_catalog.record_purchase(db, offer=offer, assignment=assignment,
+                                       buyer=beneficiary, billing=billing, waived=waive_purchase)
         if delegated:
             from app.utils.audit import AuditLogService
             AuditLogService.log(db, actor, "user.create_from_plan", "user",
@@ -871,6 +885,7 @@ def _renew_user_from_plan_once(
         idempotency_key=idempotency_key,
     )
     if replay:
+        tariff_catalog.require_replay_group(db, replay[1], access_group_id)
         return replay[0], replay[1], False
     user = (
         db.query(User)
@@ -889,6 +904,7 @@ def _renew_user_from_plan_once(
         current_read=True,
     )
     if replay:
+        tariff_catalog.require_replay_group(db, replay[1], access_group_id)
         return replay[0], replay[1], False
     requested_access_group_id = access_group_id
     if access_group_id is None:
@@ -918,6 +934,21 @@ def _renew_user_from_plan_once(
     plan = db.get(AdminUserPlan, plan_id)
     if plan.archived_at is not None:
         raise admin_hierarchy.HierarchyError("plan_archived", "Archived plan cannot be renewed")
+    from app.utils import access_groups
+
+    access_groups.validated_scope(db, access_group_id, user.admin_id)
+    if actor.id != user.admin_id and not admin_hierarchy.is_owner(db, actor):
+        access_groups.validated_scope(db, access_group_id, actor.id)
+    offer = tariff_catalog.resolve_offer(db, plan=plan, group_id=access_group_id,
+                                         operation=Operation.RENEW)
+    if offer is not None:
+        if owner_account is None or not can_use_plan(db, owner_account, plan_id):
+            raise admin_hierarchy.HierarchyError("plan_access_forbidden", "Plan unavailable to the user owner")
+        plan = offer.legacy_plan
+        if change_access_group:
+            tariff_catalog.require_renewal_group_transfer(
+                db, actor=actor, buyer=owner_account, user=user, destination=offer)
+
     if plan.is_trial:
         latest = db.query(UserPlanAssignment).filter_by(user_id=user.id).order_by(UserPlanAssignment.id.desc()).first()
         if latest is None or not latest.is_trial:
@@ -947,9 +978,6 @@ def _renew_user_from_plan_once(
         and version.concurrent_user_limit not in settings.allowed_user_limits
     ):
         raise admin_hierarchy.HierarchyError("user_limit_forbidden", "Plan device limit is not allowed")
-    from app.utils import access_groups
-
-    access_groups.validated_scope(db, access_group_id, user.admin_id)
     available = admin_hierarchy.available_credit(db, settings)
     seat_cost = 0
     if mode == admin_billing.BillingMode.SEAT_CREDIT:
@@ -1044,7 +1072,7 @@ def _renew_user_from_plan_once(
         buyer = db.get(Admin, user.admin_id)
         if buyer is None:
             raise admin_hierarchy.HierarchyError("user_owner_missing", "User owner Admin is missing")
-        money_billing.charge_plan_purchase(
+        billing = money_billing.charge_plan_purchase(
             db,
             buyer=buyer,
             actor=actor,
@@ -1054,6 +1082,8 @@ def _renew_user_from_plan_once(
             idempotency_key=idempotency_key,
             user_id=user.id,
         )
+        tariff_catalog.record_purchase(db, offer=offer, assignment=assignment,
+                                       buyer=buyer, billing=billing)
         db.commit()
         db.refresh(user)
         db.refresh(assignment)
@@ -1069,5 +1099,6 @@ def _renew_user_from_plan_once(
             idempotency_key=idempotency_key,
         )
         if replay:
+            tariff_catalog.require_replay_group(db, replay[1], requested_access_group_id)
             return replay[0], replay[1], False
         raise

@@ -1,0 +1,252 @@
+"""Owner-only management of shared technical plans and Access Group tariffs."""
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.exc import IntegrityError
+
+from app.db import Session, get_db
+from app.db.models import AccessGroup
+from app.db.tariff_models import (
+    GroupTransferRule, PlanTariff, PlanTariffVersion, PlanTemplate, PlanTemplateVersion,
+)
+from app.models.admin import Admin
+from app.models.admin_hierarchy import PlanVersionInput
+from app.routers.admin_hierarchy import _db_actor, _raise_domain
+from app.utils import admin_hierarchy, admin_plans, tariff_catalog as catalog
+from app.utils.audit import AuditLogService
+from app.utils.tariff_policy import PlanTerms, SaleState, TransferPolicy
+
+router = APIRouter(prefix="/api", tags=["Tariffs"])
+
+
+class TermsInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    data_limit: int = Field(ge=0)
+    duration_days: int = Field(ge=1, le=3650)
+    concurrent_user_limit: int | None = Field(default=None, ge=1)
+    reset_strategy: Literal["no_reset", "day", "week", "month", "year"] = "no_reset"
+    renewal_volume_strategy: Literal["replace"] = "replace"
+    renewal_time_strategy: Literal["extend_max"] = "extend_max"
+    is_trial: bool = False
+
+    def terms(self, db, actor):
+        values = self.model_dump(exclude={"is_trial"})
+        admin_plans._validate_version(db, actor, PlanVersionInput(**values))
+        return PlanTerms(owner_admin_id=actor.id, **self.model_dump())
+
+
+class OfferInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    group_id: int = Field(gt=0)
+    price_toman: int = Field(ge=0)
+    state: SaleState = SaleState.ENABLED
+    name: str | None = Field(default=None, max_length=128)
+    category_id: int | None = None
+    allowed_admin_ids: list[int] = Field(default_factory=list)
+    include_subtree: bool = False
+
+
+class TemplateCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=128)
+    terms: TermsInput
+    offers: list[OfferInput] = Field(default_factory=list)
+
+
+class TemplateUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_version: int = Field(gt=0)
+    terms: TermsInput
+
+
+class TariffUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_version: int = Field(gt=0)
+    price_toman: int = Field(ge=0)
+    state: SaleState
+
+
+class TariffBatchItem(TariffUpdate):
+    tariff_id: int = Field(gt=0)
+
+
+class TransferRuleInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    policy: TransferPolicy
+
+
+def owner(db, admin):
+    actor = _db_actor(db, admin)
+    if not admin_hierarchy.is_owner(db, actor):
+        raise HTTPException(status_code=403, detail="Only Owner can manage tariffs")
+    return actor
+
+
+def terms_response(row):
+    return {field: getattr(row, field) for field in (
+        "id", "version_number", "data_limit", "duration_days", "concurrent_user_limit",
+        "reset_strategy", "renewal_volume_strategy", "renewal_time_strategy", "is_trial",
+    )}
+
+
+def version_response(row):
+    return {field: getattr(row, field) for field in (
+        "id", "version_number", "price_toman", "state", "created_at",
+    )}
+
+
+def catalog_response(db, actor):
+    templates = db.query(PlanTemplate).filter_by(
+        owner_admin_id=actor.id, archived_at=None).order_by(PlanTemplate.id).all()
+    rows = []
+    for template in templates:
+        current = catalog._latest(db, PlanTemplateVersion, PlanTemplateVersion.template_id, template.id)
+        offers = []
+        for tariff in db.query(PlanTariff).filter_by(template_id=template.id).order_by(PlanTariff.id):
+            version = catalog._latest(db, PlanTariffVersion, PlanTariffVersion.tariff_id, tariff.id)
+            if version is not None:
+                offers.append({"id": tariff.id, "access_group_id": tariff.access_group_id,
+                               **{"version": version_response(version)}})
+        if current is not None:
+            rows.append({"id": template.id, "name": template.name,
+                         "version": terms_response(current), "tariffs": offers})
+    groups = db.query(AccessGroup).filter_by(owner_admin_id=actor.id, archived_at=None).order_by(
+        AccessGroup.name, AccessGroup.id).all()
+    group_ids = {g.id for g in groups}
+    rules = db.query(GroupTransferRule).filter(
+        GroupTransferRule.source_group_id.in_(group_ids),
+        GroupTransferRule.destination_group_id.in_(group_ids)).all() if groups else []
+    return {"templates": rows, "groups": [{"id": g.id, "name": g.name} for g in groups],
+            "transfer_rules": [{"source_group_id": r.source_group_id,
+                                "destination_group_id": r.destination_group_id,
+                                "policy": r.policy} for r in rules]}
+
+
+def finish(db, actor, request, action, details):
+    AuditLogService.log(db, actor, action, "tariff_catalog", action,
+                        details=details, request=request, commit=False)
+    db.commit()
+
+
+def fail(db, exc):
+    db.rollback()
+    if isinstance(exc, IntegrityError):
+        raise HTTPException(status_code=409, detail={"code": "tariff_conflict",
+                                                     "message": "Duplicate or conflicting catalog entry"}) from exc
+    _raise_domain(exc)
+
+
+@router.get("/tariff-catalog")
+def read_tariff_catalog(db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    return catalog_response(db, owner(db, admin))
+
+
+@router.post("/tariff-templates")
+def create_template(values: TemplateCreate, request: Request,
+                    db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    actor = owner(db, admin)
+    try:
+        if len({offer.group_id for offer in values.offers}) != len(values.offers):
+            catalog.fail("invalid_duplicate_group")
+        template, _ = catalog.create_template(db, actor, name=values.name,
+                                              terms=values.terms.terms(db, actor))
+        for offer in sorted(values.offers, key=lambda x: x.group_id):
+            catalog.create_offer(db, actor, template_id=template.id, **offer.model_dump())
+        finish(db, actor, request, "tariff.template_create", {"template_id": template.id})
+    except Exception as exc:
+        fail(db, exc)
+    return catalog_response(db, actor)
+
+
+@router.put("/tariff-templates/{template_id}")
+def update_template(template_id: int, values: TemplateUpdate, request: Request,
+                    db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    actor = owner(db, admin)
+    try:
+        catalog.update_template(db, actor, template_id=template_id,
+                                expected_version=values.expected_version,
+                                terms=values.terms.terms(db, actor))
+        finish(db, actor, request, "tariff.template_update", {"template_id": template_id})
+    except Exception as exc:
+        fail(db, exc)
+    return catalog_response(db, actor)
+
+
+@router.post("/tariff-templates/{template_id}/offers")
+def create_offer(template_id: int, values: OfferInput, request: Request,
+                 db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    actor = owner(db, admin)
+    try:
+        tariff = catalog.create_offer(db, actor, template_id=template_id, **values.model_dump())
+        finish(db, actor, request, "tariff.offer_create", {"tariff_id": tariff.id})
+    except Exception as exc:
+        fail(db, exc)
+    return catalog_response(db, actor)
+
+
+@router.put("/plan-tariffs/batch")
+def change_tariffs(values: list[TariffBatchItem], request: Request,
+                   db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    actor = owner(db, admin)
+    try:
+        ids = [row.tariff_id for row in values]
+        if not ids or len(ids) != len(set(ids)) or len(ids) > 500:
+            catalog.fail("invalid_tariff_batch")
+        for value in sorted(values, key=lambda x: x.tariff_id):
+            catalog.change_tariff(db, actor, **value.model_dump())
+        finish(db, actor, request, "tariff.batch_update", {"tariff_ids": ids})
+    except Exception as exc:
+        fail(db, exc)
+    return catalog_response(db, actor)
+
+
+@router.put("/plan-tariffs/{tariff_id}")
+def change_tariff(tariff_id: int, values: TariffUpdate, request: Request,
+                  db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    actor = owner(db, admin)
+    try:
+        catalog.change_tariff(db, actor, tariff_id=tariff_id, **values.model_dump())
+        finish(db, actor, request, "tariff.offer_update", {"tariff_id": tariff_id})
+    except Exception as exc:
+        fail(db, exc)
+    return catalog_response(db, actor)
+
+
+@router.get("/plan-tariffs/{tariff_id}/history")
+def tariff_history(tariff_id: int, db: Session = Depends(get_db),
+                   admin: Admin = Depends(Admin.get_current)):
+    actor = owner(db, admin)
+    tariff = db.get(PlanTariff, tariff_id)
+    template = db.get(PlanTemplate, tariff.template_id) if tariff else None
+    if template is None or template.owner_admin_id != actor.id:
+        raise HTTPException(status_code=404, detail="Tariff not found")
+    return [version_response(row) for row in db.query(PlanTariffVersion).filter_by(
+        tariff_id=tariff_id).order_by(PlanTariffVersion.version_number.desc())]
+
+
+@router.put("/tariff-transfer-rules/{source_group_id}/{destination_group_id}")
+def set_transfer_rule(source_group_id: int, destination_group_id: int, values: TransferRuleInput,
+                      request: Request, db: Session = Depends(get_db),
+                      admin: Admin = Depends(Admin.get_current)):
+    actor = owner(db, admin)
+    try:
+        if source_group_id == destination_group_id:
+            catalog.fail("invalid_group_transfer_policy")
+        for group_id in sorted((source_group_id, destination_group_id)):
+            group = catalog._locked(db, AccessGroup, group_id)
+            if group is None or group.archived_at or group.owner_admin_id != actor.id:
+                catalog.fail("access_group_unavailable")
+        row = db.get(GroupTransferRule, (source_group_id, destination_group_id))
+        if row is None:
+            row = GroupTransferRule(source_group_id=source_group_id,
+                                    destination_group_id=destination_group_id)
+            db.add(row)
+        row.policy = values.policy.value
+        row.updated_by_admin_id = actor.id
+        finish(db, actor, request, "tariff.transfer_rule_update",
+               {"source": source_group_id, "destination": destination_group_id,
+                "policy": values.policy.value})
+    except Exception as exc:
+        fail(db, exc)
+    return catalog_response(db, actor)

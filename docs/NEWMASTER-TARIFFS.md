@@ -55,3 +55,37 @@ This is a development branch, not a released or deployed implementation.
   9 tests passed on NewMaster's isolated development worktree.
 - Not yet verified: migration, accounting integration, application API,
   live user lifecycle, UI and deployment. No live database changes.
+
+## Backend catalog checkpoint — 2026-12-27
+
+Owner clarified NewMaster and the bot are test installations and will be
+reinstalled. Prioritize correct business behavior and fresh-schema support;
+do not spend time on unnecessary test-data migration or releases. No request
+to delete current data. No production migration/deployment in this step.
+
+Implemented additive migration 4d8c6a9b210f and ORM models: shared technical
+templates and versions, stable legacy offer IDs, independent tariff versions,
+group transfer rules and immutable purchase snapshots. An explicit import
+service groups identical technical terms; it never guesses group assignments.
+Legacy purchase endpoints retain the existing payload and reject mismatched
+offers in a configured catalog. The catalog query supports group and operation
+filters. New creation and renewal use the existing billing transaction and
+record price, tariff/template revision, group and actual charge chain. Old
+unconfigured catalogs retain legacy behavior until explicitly configured.
+
+Owner-only management API: list catalog, create/update shared template,
+create/edit tariff, atomic batch edit, history, and transfer rule update.
+Legacy price/plan edits cannot silently change a mapped tariff. Generic user
+edit blocks paid transfer and unpaid reservation bypasses; permitted zero-cost
+group transfers and renewal policies are checked. The dedicated paid transfer
+and paid reservation operations remain to be implemented.
+
+Verification on the NewMaster development worktree: 19/19 unittest cases
+passed inside the existing application image, network disabled, using isolated
+SQLite fixtures. The tests exercise schema upgrade/retry/empty rollback,
+independent tariffs, shared technical edits, existing IDs, free/renew-only,
+explicit group mismatch, actual create/renew and wallet debit (40k then 50k),
+immutable original purchase price and idempotent retry. MySQL migration,
+full existing regression suite, concurrent transaction tests, browser UI,
+paid transfer/reservation, copying and preview tools are NOT VERIFIED / not
+complete. No production DB write, container restart, build or release.

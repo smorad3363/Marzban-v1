@@ -127,6 +127,28 @@ def replace_child_plan_prices(
                 "plan_price_above_child_resale",
                 "Raise direct-child resale prices before raising this Admin purchase price",
             )
+    # In the shared catalog, removing an override is also a price edit.
+    # A descendant falling back to the base tariff must not be overlooked.
+    from app.db.tariff_models import PlanTariff
+    existing = {row.plan_id for row in db.query(AdminUserPlanPrice).filter_by(admin_id=child.id)}
+    changed_ids = set(requested) | existing
+    tariff_ids = {row[0] for row in db.query(PlanTariff.id).filter(
+        PlanTariff.id.in_(changed_ids)).all()} if changed_ids else set()
+    for plan_id in sorted(tariff_ids):
+        plan = db.query(AdminUserPlan).filter_by(id=plan_id).with_for_update().populate_existing().one()
+        version = db.get(AdminUserPlanVersion, plan.current_version_id)
+        base = int(version.price_toman or 0)
+        child_price = requested.get(plan_id, base)
+        if child_price < effective_plan_price(db, parent, plan, version):
+            raise admin_hierarchy.HierarchyError("plan_price_below_parent", "Default or override is below parent price")
+        descendants = db.query(Admin).filter(
+            Admin.parent_admin_id == child.id, Admin.deleted_at.is_(None)).all()
+        for descendant in descendants:
+            override = db.get(AdminUserPlanPrice, (descendant.id, plan_id))
+            price = int(override.price_toman) if override is not None else base
+            if price < child_price:
+                raise admin_hierarchy.HierarchyError(
+                    "plan_price_above_child_resale", "Adjust descendant prices before changing this purchase price")
     db.query(AdminUserPlanPrice).filter(AdminUserPlanPrice.admin_id == child.id).delete(
         synchronize_session=False
     )
@@ -304,7 +326,7 @@ def charge_plan_purchase(
     operation_type: str,
     idempotency_key: str,
     user_id: int | None = None,
-) -> None:
+) -> dict | None:
     from app.utils.financial_controls import require_spending
     require_spending(db, buyer.id, allow_unfunded=bool(plan.is_trial))
     require_spending(db, actor.id, allow_unfunded=bool(plan.is_trial))
@@ -396,6 +418,12 @@ def charge_plan_purchase(
             )
         )
     financial_controls.reconcile(db, set(settings))
+    return {
+        "buyer_price_toman": edges[0][2] if edges else 0,
+        "charged_toman": -deltas.get(buyer.id, 0),
+        "edges": [{"buyer_admin_id": child.id, "parent_admin_id": parent.id,
+                   "price_toman": price} for child, parent, price in edges],
+    }
 
 
 def charge_form_purchase(

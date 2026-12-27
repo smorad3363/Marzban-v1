@@ -1807,3 +1807,7 @@ class SystemBrandingSettings(Base):
     logo_filename = Column(String(255), nullable=True)
     favicon_filename = Column(String(255), nullable=True)
     updated_at = Column(DateTime, nullable=False, default=utc_now_naive, onupdate=utc_now_naive)
+
+
+# Register additive tariff tables with the existing metadata.
+from app.db import tariff_models as _tariff_models  # noqa: E402,F401

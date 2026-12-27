@@ -626,6 +626,8 @@ def update_user(
                          status=modify.status or dbuser.status,
                          on_hold_duration=modify.on_hold_expire_duration if "on_hold_expire_duration" in fields else dbuser.on_hold_expire_duration,
                          allow_unlimited=owner_service)
+    from app.utils import tariff_catalog
+    tariff_catalog.guard_legacy_user_edit(db, dbuser, modify, actor)
     renewal, allowance_consumed = marzhelp_policy.validate_update(
         db,
         dbuser,
