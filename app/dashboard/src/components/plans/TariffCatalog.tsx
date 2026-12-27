@@ -18,13 +18,7 @@ import {
   ModalOverlay,
   Select,
   Stack,
-  Table,
-  Tbody,
-  Td,
   Text,
-  Th,
-  Thead,
-  Tr,
   useToast,
 } from "@chakra-ui/react";
 import { useState } from "react";
@@ -108,11 +102,7 @@ const integer = (s: string) =>
 
 export const useTariffCatalog = () =>
   useQuery<Catalog>("tariff-catalog", () => fetch("/tariff-catalog"));
-export function TariffCatalog(
-  props: { view: "matrix" } | { view: "group"; group: Group }
-) {
-  const view = props.view;
-  const current = props.view === "group" ? props.group : null;
+export function TariffCatalog({ group: current }: { group: Group }) {
   const qc = useQueryClient(),
     toast = useToast();
   const catalog = useTariffCatalog();
@@ -121,7 +111,7 @@ export function TariffCatalog(
     "plan-categories",
     () => fetch("/plan-categories")
   );
-  const groupId = current ? String(current.id) : "";
+  const groupId = String(current.id);
   const [panel, setPanel] = useState<"plans" | "copy" | "rules">("plans");
   const [adding, setAdding] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
@@ -186,14 +176,14 @@ export function TariffCatalog(
     () => fetch("/plan-tariffs/" + historyId + "/history"),
     { enabled: historyId !== null }
   );
-  const visibleGroups = (data?.groups || []).filter(
-    (g) => view !== "group" || String(g.id) === groupId
-  );
   const visibleOffers = (data?.templates || []).flatMap((t) =>
-    t.tariffs.filter((o) =>
-      visibleGroups.some((g) => g.id === o.access_group_id)
-    )
+    t.tariffs.filter((o) => o.access_group_id === current.id)
   );
+  const adjustable = (data?.templates || [])
+    .filter((t) => !t.version.is_trial)
+    .flatMap((t) =>
+      t.tariffs.filter((o) => o.access_group_id === current.id).map((o) => o.id)
+    );
   const chosen = visibleOffers.filter((o) => selected.includes(o.id));
   const toggle = (ids: number[]) =>
     setSelected((current) =>
@@ -225,7 +215,7 @@ export function TariffCatalog(
     );
     setReset(t?.version.reset_strategy || "no_reset");
     setTrial(t?.version.is_trial || false);
-    setNewOffers(current ? { [current.id]: "" } : {});
+    setNewOffers({ [current.id]: "" });
     setNewCategory("");
   };
   const validTerms =
@@ -353,10 +343,7 @@ export function TariffCatalog(
               fontSize="sm"
               color="var(--panel-text-muted)"
             >
-              {current
-                ? n(visibleOffers.length) + " پلن"
-                : "برای ویرایش مشخصات مشترک، نام پلن را انتخاب کنید."}{" "}
-              · قیمت به تومان
+              {n(visibleOffers.length)} پلن · قیمت به تومان
             </Text>
             {current && (
               <Button
@@ -377,225 +364,103 @@ export function TariffCatalog(
               ساخت پلن جدید
             </Button>
           </Flex>
-          {current ? (
-            <Surface px={3}>
-              {!visibleOffers.length && (
-                <Text py={6} textAlign="center">
-                  هنوز پلنی برای این گروه تعریف نشده است.
-                </Text>
-              )}
-              {data.templates.map((t) => {
-                const offer = t.tariffs.find(
-                  (o) => o.access_group_id === current.id
-                );
-                if (!offer) return null;
-                return (
-                  <Flex
-                    key={t.id}
-                    align="center"
-                    wrap="wrap"
-                    gap={3}
-                    py={3}
-                    borderBottomWidth="1px"
-                    borderColor="var(--panel-border)"
-                    _last={{ borderBottomWidth: 0 }}
-                  >
-                    <Box flex="1 1 150px" minW={0} overflowWrap="anywhere">
-                      <Text fontWeight="600">
-                        <bdi>{t.name}</bdi>
-                      </Text>
-                      <Text fontSize="sm" color="var(--panel-text-muted)">
-                        {t.version.data_limit
-                          ? n(t.version.data_limit / GIB) + " گیگ"
-                          : "نامحدود"}{" "}
-                        · {n(t.version.duration_days)} روز
-                        {t.version.is_trial ? " · تست" : ""}
-                      </Text>
-                    </Box>
-                    <Box textAlign="end" minW="90px">
-                      <Text
-                        fontWeight="600"
-                        sx={{ fontVariantNumeric: "tabular-nums" }}
-                      >
-                        {offer.version.price_toman
-                          ? n(offer.version.price_toman)
-                          : "رایگان"}
-                      </Text>
-                      <Text color="var(--panel-text-muted)" fontSize="xs">
-                        {stateLabels[offer.version.state]}
-                      </Text>
-                    </Box>
-                    <Flex gap={1} wrap="wrap">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        minH="40px"
-                        onClick={() => openEdit(t, current, offer)}
-                      >
-                        ویرایش قیمت
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        minH="40px"
-                        onClick={() => setHistoryId(offer.id)}
-                      >
-                        تاریخچه
-                      </Button>
-                    </Flex>
-                  </Flex>
-                );
-              })}
-            </Surface>
-          ) : (
-            <Surface p={3}>
-              <Box overflowX="auto">
-                <Table
-                  size="sm"
-                  sx={{
-                    td: { py: 2, whiteSpace: "nowrap" },
-                    th: { textAlign: "start", whiteSpace: "nowrap" },
-                    fontVariantNumeric: "tabular-nums",
-                  }}
+          {adjustable.length > 0 && (
+            <Checkbox
+              isChecked={
+                selected.length > 0 &&
+                adjustable.every((id) => selected.includes(id))
+              }
+              isIndeterminate={
+                chosen.length > 0 && chosen.length < adjustable.length
+              }
+              onChange={() => toggle(adjustable)}
+            >
+              انتخاب همه برای تغییر قیمت
+            </Checkbox>
+          )}
+          <Surface px={3}>
+            {!visibleOffers.length && (
+              <Text py={6} textAlign="center">
+                هنوز پلنی برای این گروه تعریف نشده است.
+              </Text>
+            )}
+            {data.templates.map((t) => {
+              const offer = t.tariffs.find(
+                (o) => o.access_group_id === current.id
+              );
+              if (!offer) return null;
+              return (
+                <Flex
+                  key={t.id}
+                  align="center"
+                  wrap="wrap"
+                  gap={3}
+                  py={3}
+                  borderBottomWidth="1px"
+                  borderColor="var(--panel-border)"
+                  _last={{ borderBottomWidth: 0 }}
                 >
-                  <Thead>
-                    <Tr>
-                      <Th>پلن</Th>
-                      {visibleGroups.map((g) => (
-                        <Th key={g.id}>
-                          <HStack spacing={2}>
-                            <Checkbox
-                              aria-label={"انتخاب ستون " + g.name}
-                              isChecked={
-                                visibleOffers.filter(
-                                  (o) => o.access_group_id === g.id
-                                ).length > 0 &&
-                                visibleOffers
-                                  .filter((o) => o.access_group_id === g.id)
-                                  .every((o) => selected.includes(o.id))
-                              }
-                              onChange={() =>
-                                toggle(
-                                  visibleOffers
-                                    .filter((o) => o.access_group_id === g.id)
-                                    .map((o) => o.id)
-                                )
-                              }
-                            />
-                            <bdi>{g.name}</bdi>
-                          </HStack>
-                        </Th>
-                      ))}
-                    </Tr>
-                  </Thead>
-                  <Tbody>
-                    {data.templates.map((t) => (
-                      <Tr key={t.id}>
-                        <Td>
-                          <HStack>
-                            <Checkbox
-                              aria-label={"انتخاب ردیف " + t.name}
-                              isChecked={
-                                t.tariffs.filter((o) =>
-                                  visibleGroups.some(
-                                    (g) => g.id === o.access_group_id
-                                  )
-                                ).length > 0 &&
-                                t.tariffs
-                                  .filter((o) =>
-                                    visibleGroups.some(
-                                      (g) => g.id === o.access_group_id
-                                    )
-                                  )
-                                  .every((o) => selected.includes(o.id))
-                              }
-                              onChange={() =>
-                                toggle(
-                                  t.tariffs
-                                    .filter((o) =>
-                                      visibleGroups.some(
-                                        (g) => g.id === o.access_group_id
-                                      )
-                                    )
-                                    .map((o) => o.id)
-                                )
-                              }
-                            />
-                            <Button
-                              variant="link"
-                              color="inherit"
-                              size="sm"
-                              onClick={() => openTemplate(t)}
-                              title="ویرایش مشخصات مشترک"
-                            >
-                              <bdi>{t.name}</bdi>
-                            </Button>
-                          </HStack>
-                        </Td>
-                        {visibleGroups.map((g) => {
-                          const o = t.tariffs.find(
-                            (o) => o.access_group_id === g.id
-                          );
-                          return (
-                            <Td key={g.id}>
-                              <HStack spacing={2}>
-                                {o && (
-                                  <Checkbox
-                                    aria-label={
-                                      "انتخاب تعرفه " + t.name + " " + g.name
-                                    }
-                                    isChecked={selected.includes(o.id)}
-                                    onChange={() => toggle([o.id])}
-                                  />
-                                )}
-                                <Button
-                                  size="sm"
-                                  minH="44px"
-                                  variant="ghost"
-                                  onClick={() => openEdit(t, g, o)}
-                                >
-                                  <Stack spacing={0} align="start">
-                                    <Text fontWeight="500">
-                                      {o
-                                        ? n(o.version.price_toman)
-                                        : "تعریف تعرفه"}
-                                    </Text>
-                                    {o && (
-                                      <Text
-                                        fontSize="xs"
-                                        color="var(--panel-text-muted)"
-                                      >
-                                        {stateLabels[o.version.state]}
-                                      </Text>
-                                    )}
-                                  </Stack>
-                                </Button>
-                                {o && (
-                                  <Button
-                                    size="xs"
-                                    variant="ghost"
-                                    onClick={() => setHistoryId(o.id)}
-                                  >
-                                    تاریخچه
-                                  </Button>
-                                )}
-                              </HStack>
-                            </Td>
-                          );
-                        })}
-                      </Tr>
-                    ))}
-                  </Tbody>
-                </Table>
-              </Box>
-            </Surface>
-          )}
-          {!current && (
-            <Text fontSize="sm">
-              صفر یعنی رایگان. برای قیمت‌گذاری خانه‌های خالی، «تعریف تعرفه» را
-              انتخاب کنید.
-            </Text>
-          )}
+                  {!t.version.is_trial && (
+                    <Checkbox
+                      aria-label={"انتخاب " + t.name}
+                      isChecked={selected.includes(offer.id)}
+                      onChange={() => toggle([offer.id])}
+                    />
+                  )}
+                  <Box flex="1 1 150px" minW={0} overflowWrap="anywhere">
+                    <Button
+                      variant="link"
+                      color="inherit"
+                      whiteSpace="normal"
+                      textAlign="start"
+                      onClick={() => openTemplate(t)}
+                      title="ویرایش مشخصات مشترک"
+                    >
+                      <bdi>{t.name}</bdi>
+                    </Button>
+                    <Text fontSize="sm" color="var(--panel-text-muted)">
+                      {t.version.data_limit
+                        ? n(t.version.data_limit / GIB) + " گیگ"
+                        : "نامحدود"}{" "}
+                      · {n(t.version.duration_days)} روز
+                      {t.version.is_trial ? " · تست" : ""}
+                    </Text>
+                  </Box>
+                  <Box textAlign="end" minW="90px">
+                    <Text
+                      fontWeight="600"
+                      sx={{ fontVariantNumeric: "tabular-nums" }}
+                    >
+                      {offer.version.price_toman
+                        ? n(offer.version.price_toman)
+                        : "رایگان"}
+                    </Text>
+                    <Text color="var(--panel-text-muted)" fontSize="xs">
+                      {stateLabels[offer.version.state]}
+                    </Text>
+                  </Box>
+                  <Flex gap={1} wrap="wrap">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      minH="40px"
+                      onClick={() => openEdit(t, current, offer)}
+                    >
+                      ویرایش قیمت
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      minH="40px"
+                      onClick={() => setHistoryId(offer.id)}
+                    >
+                      تاریخچه
+                    </Button>
+                  </Flex>
+                </Flex>
+              );
+            })}
+          </Surface>
           {!!chosen.length && (
             <Surface p={3}>
               <Stack spacing={3}>
@@ -645,7 +510,7 @@ export function TariffCatalog(
           )}
         </>
       )}
-      {view === "group" && panel === "copy" && (
+      {panel === "copy" && (
         <Surface p={3}>
           <Stack spacing={3}>
             <Text fontWeight="500">کپی تعرفه از گروه دیگر</Text>
@@ -1034,39 +899,20 @@ export function TariffCatalog(
                       ))}
                     </Select>
                   </FormControl>
-                  {visibleGroups.map((g) => (
-                    <Flex key={g.id} align="center" gap={3}>
-                      <Checkbox
-                        isDisabled={!!current}
-                        isChecked={g.id in newOffers}
-                        onChange={(e) =>
-                          setNewOffers((old) => {
-                            const next = { ...old };
-                            if (e.target.checked) next[g.id] = trial ? "0" : "";
-                            else delete next[g.id];
-                            return next;
-                          })
-                        }
-                      >
-                        <bdi>{g.name}</bdi>
-                      </Checkbox>
-                      {g.id in newOffers && (
-                        <Input
-                          aria-label={"قیمت " + g.name}
-                          type="number"
-                          min={0}
-                          maxW="144px"
-                          value={newOffers[g.id]}
-                          onChange={(e) =>
-                            setNewOffers((old) => ({
-                              ...old,
-                              [g.id]: e.target.value,
-                            }))
-                          }
-                        />
-                      )}
-                    </Flex>
-                  ))}
+                  <FormControl>
+                    <FormLabel>
+                      <bdi>{current.name}</bdi>
+                    </FormLabel>
+                    <Input
+                      aria-label={"قیمت " + current.name}
+                      type="number"
+                      min={0}
+                      value={newOffers[current.id] ?? ""}
+                      onChange={(e) =>
+                        setNewOffers({ [current.id]: e.target.value })
+                      }
+                    />
+                  </FormControl>
                 </>
               )}
             </Stack>

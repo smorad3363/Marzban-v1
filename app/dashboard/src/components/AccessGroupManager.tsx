@@ -70,7 +70,7 @@ const fetchAdmins = async (): Promise<ManagedAdmin[]> => {
   return result;
 };
 
-export const AccessGroupManager = () => {
+export const AccessGroupManager = ({onCategories}: {onCategories: () => void}) => {
   const toast = useToast();
   const queryClient = useQueryClient();
   const submitLock = useRef(false);
@@ -217,11 +217,14 @@ export const AccessGroupManager = () => {
         <Text as="h2" fontSize="lg" fontWeight="700" flex="1" overflowWrap="anywhere"><bdi>{active.name}</bdi></Text>
         <Button variant="outline" size="sm" minH="40px" onClick={()=>edit(active)}>تنظیمات اتصال و دسترسی</Button>
       </Flex>
-      <TariffCatalog key={active.id} view="group" group={active}/>
+      <TariffCatalog key={active.id} group={active}/>
     </> : <>
     <Flex justify="space-between" align="center" gap={3} flexWrap="wrap">
       <Box minW={0}><Text as="h2" fontSize="lg" fontWeight="700">فهرست گروه‌ها</Text></Box>
-      <Button colorScheme="primary" onClick={openCreate}>گروه دسترسی جدید</Button>
+      <HStack flexWrap="wrap">
+        <Button variant="ghost" size="sm" onClick={onCategories}>مدیریت دسته‌ها</Button>
+        <Button colorScheme="primary" onClick={openCreate}>گروه دسترسی جدید</Button>
+      </HStack>
     </Flex>
     {loadError}
     <Surface p={{ base: 3, md: 4 }}>
