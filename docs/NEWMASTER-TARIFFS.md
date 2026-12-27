@@ -89,3 +89,21 @@ immutable original purchase price and idempotent retry. MySQL migration,
 full existing regression suite, concurrent transaction tests, browser UI,
 paid transfer/reservation, copying and preview tools are NOT VERIFIED / not
 complete. No production DB write, container restart, build or release.
+
+## Confirmed transfer checkpoint
+
+The explicit transfer quote/confirmation APIs now use the same wallet ledger
+as Plan purchases. They compare matching technical offers, apply the
+remaining-volume fraction at each reseller edge, check the quoted tariff
+versions and price, reject a cheaper destination and replay the recorded
+result for a matching idempotency key. Quota, usage and expiry stay unchanged.
+Pending queue blocks a transfer. Owner finite transfers remain free.
+The integration test extended the original purchase/renewal case: with
+10/20 GiB remaining and a 20,000 toman difference, exactly 10,000 was charged;
+a changed confirmation, cheaper destination and duplicate charge were
+rejected or prevented. All 19 targeted tests passed before reservation work.
+MySQL concurrency and browser integration remain unverified.
+
+Paid reservation service and schema are separate in-progress work in the
+server development worktree. Its API and tests are incomplete and excluded
+from this commit; do not deploy the worktree as a finished feature.

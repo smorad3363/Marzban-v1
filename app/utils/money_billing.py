@@ -326,20 +326,35 @@ def charge_plan_purchase(
     operation_type: str,
     idempotency_key: str,
     user_id: int | None = None,
+    transfer_source: tuple[AdminUserPlan, AdminUserPlanVersion] | None = None,
+    transfer_volume: tuple[int, int] | None = None,
+    expected_transfer_toman: int | None = None,
 ) -> dict | None:
     from app.utils.financial_controls import require_spending
     require_spending(db, buyer.id, allow_unfunded=bool(plan.is_trial))
     require_spending(db, actor.id, allow_unfunded=bool(plan.is_trial))
+    is_transfer = transfer_source is not None
+    if is_transfer and (operation_type != "transfer" or transfer_volume is None
+                        or expected_transfer_toman is None):
+        raise admin_hierarchy.HierarchyError("invalid_tariff_transfer", "Missing transfer confirmation")
     if plan.is_trial or admin_hierarchy.is_owner(db, buyer):
+        if is_transfer and expected_transfer_toman != 0:
+            raise admin_hierarchy.HierarchyError("tariff_transfer_billing_unavailable", "Transfer cannot be charged")
         return
     buyer_settings = db.get(MarzhelpAdminSettings, buyer.id)
     if buyer_settings is None or not buyer_settings.money_billing_enabled:
+        if is_transfer and expected_transfer_toman != 0:
+            raise admin_hierarchy.HierarchyError("tariff_transfer_billing_unavailable", "Wallet billing is required")
         return
     if BillingMode(buyer_settings.billing_mode) not in PRICED_PLAN_MODES:
+        if is_transfer and expected_transfer_toman != 0:
+            raise admin_hierarchy.HierarchyError("tariff_transfer_billing_unavailable", "Wallet billing is required")
         # USED_TRAFFIC may provision from Plans, but pays only for consumption.
         return
     operation_key = f"plan-money:{idempotency_key}"
     if db.query(AdminMoneyTransaction.id).filter(AdminMoneyTransaction.operation_key == operation_key).first():
+        if is_transfer:
+            raise admin_hierarchy.HierarchyError("idempotency_conflict", "Transfer key already has a financial operation")
         return
 
     chain: list[tuple[Admin, Admin]] = []
@@ -363,7 +378,7 @@ def charge_plan_purchase(
             AdminUserPlanPrice.plan_id == plan.id,
             AdminUserPlanPrice.admin_id.in_([child.id for child, _ in chain]),
         )
-        .all()
+        .with_for_update().populate_existing().all()
     } if chain else {}
     base_price = int(version.price_toman or 0)
     edges: list[tuple[Admin, Admin, int]] = []
@@ -377,6 +392,38 @@ def charge_plan_purchase(
             )
         edges.append((child, parent, price))
         downstream_price = price
+
+    if is_transfer:
+        from app.utils.tariff_policy import remaining_volume_difference, TariffPolicyError
+        source_plan, source_version = transfer_source
+        total, remaining = transfer_volume
+        source_overrides = {
+            row.admin_id: int(row.price_toman)
+            for row in db.query(AdminUserPlanPrice).filter(
+                AdminUserPlanPrice.plan_id == source_plan.id,
+                AdminUserPlanPrice.admin_id.in_([child.id for child, _ in chain]),
+            ).with_for_update().populate_existing().all()
+        }
+        adjusted = []
+        previous_source = previous_difference = None
+        for child, parent, destination_price in edges:
+            source_price = source_overrides.get(child.id, int(source_version.price_toman))
+            if previous_source is not None and previous_source < source_price:
+                raise admin_hierarchy.HierarchyError("plan_price_below_parent", "Source resale is below parent price")
+            try:
+                difference = remaining_volume_difference(
+                    source_price_toman=source_price, destination_price_toman=destination_price,
+                    total_bytes=total, remaining_bytes=remaining)
+            except TariffPolicyError as exc:
+                raise admin_hierarchy.HierarchyError(exc.code, str(exc)) from exc
+            if previous_difference is not None and previous_difference < difference:
+                raise admin_hierarchy.HierarchyError(
+                    "plan_price_below_parent", "Transfer difference is below parent purchase difference")
+            adjusted.append((child, parent, difference))
+            previous_source, previous_difference = source_price, difference
+        edges = adjusted
+        if not edges or edges[0][2] != expected_transfer_toman:
+            raise admin_hierarchy.HierarchyError("tariff_quote_conflict", "Transfer quote changed; confirm again")
 
     non_owner_ids = {
         item.id for edge in edges for item in edge[:2] if not admin_hierarchy.is_owner(db, item)

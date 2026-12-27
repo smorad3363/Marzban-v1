@@ -1,7 +1,7 @@
 """Owner-only management of shared technical plans and Access Group tariffs."""
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 
@@ -250,3 +250,56 @@ def set_transfer_rule(source_group_id: int, destination_group_id: int, values: T
     except Exception as exc:
         fail(db, exc)
     return catalog_response(db, actor)
+
+
+class TransferQuoteInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    destination_group_id: int = Field(gt=0)
+
+
+class TransferConfirmInput(TransferQuoteInput):
+    expected_source_group_id: int = Field(gt=0)
+    expected_source_tariff_version_id: int = Field(gt=0)
+    expected_destination_tariff_version_id: int = Field(gt=0)
+    expected_price_toman: int = Field(ge=0)
+    idempotency_key: str = Field(min_length=8, max_length=128)
+
+
+@router.post("/users/{username}/tariff-transfer/quote")
+def quote_transfer(username: str, values: TransferQuoteInput,
+                   db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    from app.db import crud
+    from app.utils import tariff_transfer
+    actor = _db_actor(db, admin)
+    user = crud.get_user(db, username)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    try:
+        return tariff_transfer.quote(db, actor=actor, user_id=user.id, **values.model_dump()).public()
+    except Exception as exc:
+        fail(db, exc)
+
+
+@router.post("/users/{username}/tariff-transfer")
+def confirm_transfer(username: str, values: TransferConfirmInput, request: Request,
+                     bg: BackgroundTasks, db: Session = Depends(get_db),
+                     admin: Admin = Depends(Admin.get_current)):
+    from app import xray
+    from app.db import crud
+    from app.utils import tariff_transfer
+    actor = _db_actor(db, admin)
+    user = crud.get_user(db, username)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    try:
+        user, price, changed = tariff_transfer.transfer(
+            db, actor=actor, user_id=user.id, **values.model_dump())
+        if changed:
+            finish(db, actor, request, "tariff.group_transfer",
+                   {"user_id": user.id, "price_toman": price,
+                    "destination_group_id": values.destination_group_id})
+            bg.add_task(xray.operations.update_user_by_id, user_id=user.id)
+        return {"user": admin_plans.scoped_user_response(db, user, actor=actor),
+                "price_toman": price, "changed": changed}
+    except Exception as exc:
+        fail(db, exc)

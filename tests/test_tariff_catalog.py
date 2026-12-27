@@ -287,6 +287,49 @@ class PurchaseIntegrationTests(unittest.TestCase):
                 self.assertEqual(db.query(AdminMoneyTransaction).count(), 2)
                 self.assertEqual(db.query(UserPlanAssignment).count(), 2)
                 self.assertEqual(db.query(PlanTariffPurchase).count(), 2)
+                from app.utils import tariff_transfer
+                from app.db.tariff_models import GroupTransferRule
+                from app.utils.tariff_policy import TransferPolicy
+                db.add(GroupTransferRule(source_group_id=a_id, destination_group_id=b_id,
+                                         policy=TransferPolicy.DIFFERENCE.value,
+                                         updated_by_admin_id=owner.id))
+                db.add(GroupTransferRule(source_group_id=b_id, destination_group_id=a_id,
+                                         policy=TransferPolicy.DIFFERENCE.value,
+                                         updated_by_admin_id=owner.id))
+                user.used_traffic = 10 * 2**30
+                db.commit()
+                expiry = (user.expire, user.on_hold_expire_duration)
+                quote = tariff_transfer.quote(db, actor=child, user_id=user.id,
+                                              destination_group_id=b_id)
+                self.assertEqual(quote.price_toman, 10000)
+                args = dict(actor=child, user_id=user.id, destination_group_id=b_id,
+                            expected_source_group_id=a_id,
+                            expected_source_tariff_version_id=quote.source.tariff_version.id,
+                            expected_destination_tariff_version_id=quote.destination.tariff_version.id,
+                            expected_price_toman=10000, idempotency_key="new-tariff-transfer")
+                with self.assertRaises(admin_hierarchy.HierarchyError) as err:
+                    tariff_transfer.transfer(db, **{**args, "expected_price_toman": 9999})
+                self.assertEqual(err.exception.code, "tariff_quote_conflict")
+                db.rollback()
+                self.assertEqual(settings.money_balance_toman, 910000)
+                user, price, changed = tariff_transfer.transfer(db, **args)
+                db.commit()
+                self.assertTrue(changed)
+                self.assertEqual(price, 10000)
+                self.assertEqual(settings.money_balance_toman, 900000)
+                self.assertEqual(user.access_group_id, b_id)
+                self.assertEqual(user.data_limit, 20 * 2**30)
+                self.assertEqual(user.used_traffic, 10 * 2**30)
+                self.assertEqual((user.expire, user.on_hold_expire_duration), expiry)
+                _, _, changed = tariff_transfer.transfer(db, **args)
+                self.assertFalse(changed)
+                self.assertEqual(settings.money_balance_toman, 900000)
+                with self.assertRaises(admin_hierarchy.HierarchyError) as err:
+                    tariff_transfer.quote(db, actor=child, user_id=user.id, destination_group_id=a_id)
+                self.assertEqual(err.exception.code, "cheaper_group_transfer_forbidden")
+                db.rollback()
+                self.assertEqual(db.query(AdminMoneyTransaction).count(), 3)
+                self.assertEqual(db.query(PlanTariffPurchase).count(), 3)
         engine.dispose()
 
 
