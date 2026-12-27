@@ -330,6 +330,73 @@ class PurchaseIntegrationTests(unittest.TestCase):
                 db.rollback()
                 self.assertEqual(db.query(AdminMoneyTransaction).count(), 3)
                 self.assertEqual(db.query(PlanTariffPurchase).count(), 3)
+                from app.utils import tariff_reservation, user_deletion_finance
+                from app.db import crud
+                from app.db.tariff_models import PlanTariffReservation
+                luxury = db.query(PlanTariff).filter_by(access_group_id=b_id).one()
+                luxury_offer = catalog.resolve_offer(db, plan=db.get(AdminUserPlan, luxury.id),
+                                                      group_id=b_id, operation=Operation.RESERVE_RENEWAL)
+                reservation_args = dict(actor=child, user_id=user.id, plan_id=luxury.id,
+                                        access_group_id=b_id, expected_tariff_version_id=luxury_offer.tariff_version.id,
+                                        expected_price_toman=70000, idempotency_key="new-tariff-reserve")
+                before = settings.money_balance_toman
+                old_volume = user.data_limit
+                old_expiry = (user.expire, user.on_hold_expire_duration)
+                row, changed = tariff_reservation.reserve(db, **reservation_args)
+                self.assertTrue(changed)
+                reservation_id = row.id
+                db.commit()
+                self.assertEqual(settings.money_balance_toman, before - 70000)
+                self.assertEqual(user.data_limit, old_volume)
+                self.assertEqual((user.expire, user.on_hold_expire_duration), old_expiry)
+                self.assertEqual(user.used_traffic, 10 * 2**30)
+                _, changed = tariff_reservation.reserve(db, **reservation_args)
+                self.assertFalse(changed)
+                self.assertEqual(settings.money_balance_toman, before - 70000)
+                with self.assertRaises(admin_hierarchy.HierarchyError) as err:
+                    tariff_reservation.reserve(db, **{**reservation_args, "idempotency_key":"another-reservation"})
+                self.assertEqual(err.exception.code, "tariff_reservation_pending")
+                db.rollback()
+                catalog.change_tariff(db, owner, tariff_id=luxury.id, expected_version=1,
+                                      price_toman=90000, state=SaleState.ENABLED)
+                db.commit()
+                reserved_quota = settings.used_traffic
+                reserved_renewals = settings.renewals_used
+                user = crud.reset_user_by_next(db, user)
+                self.assertEqual(settings.money_balance_toman, before - 70000)
+                self.assertEqual(settings.used_traffic, reserved_quota)
+                self.assertEqual(settings.renewals_used, reserved_renewals)
+                self.assertEqual(user.used_traffic, 0)
+                self.assertEqual(user.data_limit, 20 * 2**30)
+                self.assertIsNone(user.next_plan)
+                self.assertEqual(db.get(PlanTariffReservation, reservation_id).state, "activated")
+                self.assertEqual(user_deletion_finance.purchase(db, user)[0], 70000)
+                self.assertEqual(db.query(AdminMoneyTransaction).count(), 4)
+                self.assertIsNone(crud.reset_user_by_next(db, user))
+                self.assertEqual(db.query(AdminMoneyTransaction).count(), 4)
+                latest = catalog.resolve_offer(db, plan=db.get(AdminUserPlan, luxury.id),
+                                               group_id=b_id, operation=Operation.RESERVE_RENEWAL)
+                new_args = {**reservation_args, "expected_tariff_version_id": latest.tariff_version.id,
+                            "expected_price_toman": 90000, "idempotency_key": "new-tariff-cancel"}
+                cancelled, changed = tariff_reservation.reserve(db, **new_args)
+                self.assertTrue(changed)
+                db.commit()
+                balance_after_reserve = settings.money_balance_toman
+                with self.assertRaises(admin_hierarchy.HierarchyError) as err:
+                    tariff_reservation.cancel(db, actor=child, user_id=user.id, confirm_no_refund=True)
+                self.assertEqual(err.exception.code, "tariff_owner_only")
+                db.rollback()
+                with self.assertRaises(admin_hierarchy.HierarchyError) as err:
+                    tariff_reservation.cancel(db, actor=owner, user_id=user.id, confirm_no_refund=False)
+                self.assertEqual(err.exception.code, "invalid_reservation_cancel_confirmation")
+                db.rollback()
+                cancelled = tariff_reservation.cancel(db, actor=owner, user_id=user.id, confirm_no_refund=True)
+                db.commit()
+                self.assertEqual(cancelled.state, "cancelled")
+                self.assertEqual(settings.money_balance_toman, balance_after_reserve)
+                self.assertIsNone(user.next_plan)
+                self.assertIsNone(tariff_reservation.pending(db, user.id))
+                self.assertEqual(db.query(AdminMoneyTransaction).count(), 5)
         engine.dispose()
 
 
@@ -342,7 +409,7 @@ class MigrationTests(unittest.TestCase):
         spec.loader.exec_module(migration)
         with engine.begin() as conn:
             Base.metadata.create_all(conn, tables=[
-                t for t in Base.metadata.sorted_tables if t.name not in NEW_TABLES])
+                t for t in Base.metadata.sorted_tables if t.name not in NEW_TABLES | {"plan_tariff_reservations"}])
             before = set(sa.inspect(conn).get_table_names())
             with Operations.context(MigrationContext.configure(conn)):
                 migration.upgrade()
@@ -351,6 +418,15 @@ class MigrationTests(unittest.TestCase):
                 for name in NEW_TABLES:
                     columns = {c["name"] for c in sa.inspect(conn).get_columns(name)}
                     self.assertEqual(columns, set(Base.metadata.tables[name].columns.keys()))
+                reservation_path = path.with_name("5ea9c71b302d_paid_tariff_reservations.py")
+                reservation_spec = importlib.util.spec_from_file_location("reservation_migration", reservation_path)
+                reservation_migration = importlib.util.module_from_spec(reservation_spec)
+                reservation_spec.loader.exec_module(reservation_migration)
+                reservation_migration.upgrade()
+                reservation_migration.upgrade()
+                self.assertEqual(set(sa.inspect(conn).get_table_names()) - before,
+                                 NEW_TABLES | {"plan_tariff_reservations"})
+                reservation_migration.downgrade()
                 migration.downgrade()
                 self.assertEqual(set(sa.inspect(conn).get_table_names()), before)
         engine.dispose()

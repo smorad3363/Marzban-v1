@@ -30,11 +30,29 @@ def request_response(db,row):
 def purchase(db,user):
     # Only the latest paid entitlement can be refunded. A renewal cannot refund
     # already consumed previous cycles, and a manual counter reset cannot hide usage.
-    row=db.query(AdminMoneyTransaction).filter(AdminMoneyTransaction.user_id==user.id,AdminMoneyTransaction.operation_type.in_(PURCHASE_TYPES),AdminMoneyTransaction.delta_toman<0).order_by(AdminMoneyTransaction.id.desc()).first()
+    from app.db.models import UserPlanAssignment
+    from app.db.tariff_models import PlanTariffReservation, PlanTariffPurchase
+    active = db.query(UserPlanAssignment).filter_by(user_id=user.id).filter(
+        UserPlanAssignment.operation_type.in_(("create", "renew", "reserve_activate"))
+    ).order_by(UserPlanAssignment.id.desc()).first()
+    activation_baseline = None
+    if active is not None and active.operation_type == "reserve_activate":
+        reservation = db.query(PlanTariffReservation).filter_by(
+            activation_assignment_id=active.id, state="activated").one_or_none()
+        if reservation is None:
+            raise admin_hierarchy.HierarchyError("tariff_reservation_conflict", "Missing paid renewal history")
+        paid = db.get(PlanTariffPurchase, reservation.purchase_id)
+        row = db.query(AdminMoneyTransaction).filter_by(
+            operation_key=f"plan-money:{paid.idempotency_key}", admin_id=paid.buyer_admin_id,
+            operation_type="plan_reserve").filter(AdminMoneyTransaction.delta_toman < 0).one_or_none()
+        activation_baseline = int(reservation.activation_usage_baseline or 0)
+    else:
+        row=db.query(AdminMoneyTransaction).filter(AdminMoneyTransaction.user_id==user.id,AdminMoneyTransaction.operation_type.in_(PURCHASE_TYPES),AdminMoneyTransaction.delta_toman<0).order_by(AdminMoneyTransaction.id.desc()).first()
     if row is None: return 0,[],usage_total(db,user),int(user.data_limit or 0)
     rows=db.query(AdminMoneyTransaction).filter(AdminMoneyTransaction.operation_key==row.operation_key).order_by(AdminMoneyTransaction.admin_id).all()
     details=row.details or {}
     baseline = int(details.get('usage_baseline',0)) if row.operation_type != 'form_create' else 0
+    if activation_baseline is not None: baseline = activation_baseline
     used=max(0,usage_total(db,user)-baseline)
     quota=int(details.get('quota_bytes',user.data_limit or 0))
     return -int(row.delta_toman),[{'admin_id':r.admin_id,'delta':int(r.delta_toman),'source_id':r.id} for r in rows],used,quota
@@ -47,6 +65,8 @@ def low_usage(used,quota):
 
 def request_deletion(db,actor,user,*,refund_requested=True,suppress_refund=False):
     user=db.query(User).filter(User.id==user.id).with_for_update().populate_existing().one()
+    from app.utils import tariff_reservation
+    tariff_reservation.require_no_pending(db, user.id)
     if not admin_hierarchy.can_access_user(db,actor,user):
         raise admin_hierarchy.HierarchyError('user_scope_forbidden','User is outside actor scope')
     settings=db.get(MarzhelpAdminSettings,user.admin_id)
@@ -133,6 +153,8 @@ def decide(db,actor,request_id,approve,amount,note):
 
 def capture_financial_delete(db,user,*,suppress_refund=False):
     """Central guard also covers bulk, cleanup and retirement deletion paths."""
+    from app.utils import tariff_reservation
+    tariff_reservation.require_no_pending(db, user.id)
     policy=db.query(MarzhelpAdminSettings).filter(MarzhelpAdminSettings.admin_id==user.admin_id).with_for_update().one_or_none()
     if policy is not None:
         policy.financial_runtime_revision=int(policy.financial_runtime_revision or 0)+1

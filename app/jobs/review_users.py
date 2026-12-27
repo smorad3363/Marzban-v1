@@ -72,6 +72,7 @@ def review():
                     if exc.code not in {
                         "queued_paid_renewal_forbidden",
                         "seat_plan_renewal_required",
+                        "paid_reservation_activation_blocked",
                     }:
                         raise
                     # Do not let an unpaid queued renewal prevent normal

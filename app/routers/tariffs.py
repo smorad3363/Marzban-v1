@@ -303,3 +303,116 @@ def confirm_transfer(username: str, values: TransferConfirmInput, request: Reque
                 "price_toman": price, "changed": changed}
     except Exception as exc:
         fail(db, exc)
+
+
+class ReservationQuoteInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    plan_id: int = Field(gt=0)
+    access_group_id: int = Field(gt=0)
+
+
+class ReservationConfirmInput(ReservationQuoteInput):
+    expected_tariff_version_id: int = Field(gt=0)
+    expected_price_toman: int = Field(ge=0)
+    idempotency_key: str = Field(min_length=8, max_length=128)
+
+
+class ReservationCancelInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm_no_refund: bool
+
+
+@router.post("/users/{username}/tariff-reservation/quote")
+def quote_reservation(username: str, values: ReservationQuoteInput,
+                      db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    from app.db import crud
+    from app.db.models import AdminUserPlan, Admin as DBAdmin
+    from app.utils import access_groups, money_billing, tariff_reservation
+    from app.utils.tariff_policy import Operation
+    actor = _db_actor(db, admin)
+    user = crud.get_user(db, username)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    try:
+        user = tariff_reservation._authorized_user(db, actor, user.id)
+        tariff_reservation.require_no_pending(db, user.id)
+        if user.next_plan is not None:
+            catalog.fail("tariff_reservation_pending")
+        buyer = db.get(DBAdmin, user.admin_id)
+        if buyer is None or not admin_plans.can_use_plan(db, actor, values.plan_id) or not admin_plans.can_use_plan(db, buyer, values.plan_id):
+            catalog.fail("plan_access_forbidden")
+        offer = catalog.resolve_offer(db, plan=db.get(AdminUserPlan, values.plan_id),
+                                     group_id=values.access_group_id,
+                                     operation=Operation.RESERVE_RENEWAL)
+        if offer is None or offer.legacy_plan.is_trial:
+            catalog.fail("tariff_unavailable")
+        access_groups.validated_scope(db, values.access_group_id, buyer.id)
+        if actor.id != buyer.id and not admin_hierarchy.is_owner(db, actor):
+            access_groups.validated_scope(db, values.access_group_id, actor.id)
+        if user.access_group_id != values.access_group_id:
+            catalog.require_renewal_group_transfer(db, actor=actor, buyer=buyer,
+                                                   user=user, destination=offer)
+        return {"plan_id": values.plan_id, "access_group_id": values.access_group_id,
+                "tariff_version_id": offer.tariff_version.id,
+                "price_toman": money_billing.effective_plan_price(
+                    db, buyer, offer.legacy_plan, offer.legacy_version),
+                "duration_days": offer.legacy_version.duration_days,
+                "data_limit": offer.legacy_version.data_limit}
+    except Exception as exc:
+        fail(db, exc)
+
+
+@router.post("/users/{username}/tariff-reservation")
+def purchase_reservation(username: str, values: ReservationConfirmInput, request: Request,
+                         db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    from app.db import crud
+    from app.utils import tariff_reservation
+    actor = _db_actor(db, admin)
+    user = crud.get_user(db, username)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    try:
+        row, changed = tariff_reservation.reserve(db, actor=actor, user_id=user.id,
+                                                  **values.model_dump())
+        if changed:
+            finish(db, actor, request, "tariff.reservation_purchase",
+                   {"reservation_id": row.id, "user_id": user.id})
+        return {**tariff_reservation._response(db, row), "changed": changed}
+    except Exception as exc:
+        fail(db, exc)
+
+
+@router.get("/users/{username}/tariff-reservation")
+def read_reservation(username: str, db: Session = Depends(get_db),
+                     admin: Admin = Depends(Admin.get_current)):
+    from app.db import crud
+    from app.utils import tariff_reservation
+    actor = _db_actor(db, admin)
+    user = crud.get_user(db, username)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    try:
+        user = tariff_reservation._authorized_user(db, actor, user.id)
+        row = tariff_reservation.pending(db, user.id)
+        return tariff_reservation._response(db, row) if row is not None else None
+    except Exception as exc:
+        fail(db, exc)
+
+
+@router.post("/users/{username}/tariff-reservation/cancel")
+def cancel_reservation(username: str, values: ReservationCancelInput, request: Request,
+                       db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    from app.db import crud
+    from app.utils import tariff_reservation
+    actor = owner(db, admin)
+    user = crud.get_user(db, username)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    try:
+        row = tariff_reservation.cancel(db, actor=actor, user_id=user.id,
+                                        confirm_no_refund=values.confirm_no_refund)
+        finish(db, actor, request, "tariff.reservation_cancel",
+               {"reservation_id": row.id, "user_id": user.id, "automatic_refund": False})
+        return tariff_reservation._response(db, row)
+    except Exception as exc:
+        fail(db, exc)

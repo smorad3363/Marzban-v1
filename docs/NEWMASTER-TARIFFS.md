@@ -107,3 +107,23 @@ MySQL concurrency and browser integration remain unverified.
 Paid reservation service and schema are separate in-progress work in the
 server development worktree. Its API and tests are incomplete and excluded
 from this commit; do not deploy the worktree as a finished feature.
+
+## Prepaid reservation checkpoint
+
+Implemented a durable paid reservation model and additive migration
+5ea9c71b302d, a quote/purchase/read/cancel API, and activation via the existing
+next-plan scheduler. Purchase records exact price and technical versions and
+consumes the applicable quota; activation applies the purchased version
+without a second debit or quota consumption. One pending reservation per
+account. Cancellation requires Owner confirmation and does not issue an
+automatic refund. Guards protect pending reservations against direct
+renewal, transfer, reset, deletion, or queue replacement.
+Refund lookup after activation uses the original purchase ledger and the
+activation usage baseline.
+
+Targeted SQLite suite: 19/19 passed including extended integration
+assertions for reservation purchase, repeated request, a price change
+from 70,000 to 90,000 toman, activation without another charge, and Owner
+cancellation without refund. Migration upgrade/retry/empty downgrade tested
+on SQLite. MySQL concurrency, full regression suite, HTTP/browser runtime
+and live deployment remain unverified. No active database/service changes.

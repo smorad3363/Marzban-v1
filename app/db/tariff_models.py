@@ -111,3 +111,27 @@ class PlanTariffPurchase(Base):
     # Per-level prices and actual billing mode. Never expose parent costs to child.
     billing_snapshot = Column(JSON, nullable=False)
     created_at = Column(DateTime, nullable=False, server_default=func.current_timestamp())
+
+
+class PlanTariffReservation(Base):
+    """Paid future entitlement; only one pending reservation per user."""
+    __tablename__ = "plan_tariff_reservations"
+    __table_args__ = (
+        CheckConstraint("state IN ('pending','activated','cancelled')", name="ck_paid_reservation_state"),
+    )
+    id = Column(identifier(), primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    pending_user_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=True, unique=True)
+    next_plan_id = Column(Integer, ForeignKey("next_plans.id", ondelete="SET NULL"), nullable=True, unique=True)
+    purchase_id = Column(identifier(), ForeignKey("plan_tariff_purchases.id", ondelete="RESTRICT"),
+                         nullable=False, unique=True)
+    activation_assignment_id = Column(identifier(), ForeignKey("user_plan_assignments.id", ondelete="SET NULL"),
+                                      nullable=True, unique=True)
+    legacy_version_id = Column(identifier(), ForeignKey("admin_user_plan_versions.id", ondelete="RESTRICT"),
+                               nullable=False)
+    source_group_id = Column(identifier(), ForeignKey("access_groups.id", ondelete="RESTRICT"), nullable=False)
+    state = Column(String(16), nullable=False, server_default="pending")
+    created_at = Column(DateTime, nullable=False, server_default=func.current_timestamp())
+    resolved_at = Column(DateTime, nullable=True)
+    resolved_by_admin_id = Column(Integer, ForeignKey("admins.id", ondelete="RESTRICT"), nullable=True)
+    activation_usage_baseline = Column(BigInteger, nullable=True)

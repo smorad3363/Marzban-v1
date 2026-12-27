@@ -788,7 +788,10 @@ def reset_user_data_usage(db: Session, dbuser: User, commit: bool = True, *, act
     Returns:
         User: The updated user object.
     """
+    from app.utils import tariff_reservation
+    paid = tariff_reservation.pending(db, dbuser.id, lock=True)
     if not scheduled:
+        tariff_reservation.require_no_pending(db, dbuser.id)
         marzhelp_policy.validate_reset(db, dbuser, actor=actor)
     usage_log = UserUsageResetLogs(
         user=dbuser,
@@ -805,7 +808,7 @@ def reset_user_data_usage(db: Session, dbuser: User, commit: bool = True, *, act
     ):
         dbuser.status = UserStatus.active.value
 
-    if dbuser.next_plan:
+    if dbuser.next_plan and paid is None:
         db.delete(dbuser.next_plan)
         dbuser.next_plan = None
     db.add(dbuser)
@@ -832,6 +835,18 @@ def reset_user_by_next(db: Session, dbuser: User) -> User:
         User: The updated user object.
     """
 
+    from app.utils import tariff_reservation, admin_hierarchy
+    paid = tariff_reservation.pending(db, dbuser.id, lock=True)
+    if paid is not None:
+        try:
+            dbuser = tariff_reservation.activate(db, dbuser, paid)
+            db.commit()
+            db.refresh(dbuser)
+            return dbuser
+        except admin_hierarchy.HierarchyError as exc:
+            db.rollback()
+            raise marzhelp_policy.MarzhelpPolicyError(
+                "paid_reservation_activation_blocked", exc.code) from exc
     if (dbuser.next_plan is None):
         return
 
@@ -926,8 +941,10 @@ def reset_all_users_data_usage(db: Session, admin: Optional[Admin] = None):
         query = query.filter(User.admin == admin)
 
     users = query.all()
+    from app.utils import tariff_reservation
     for dbuser in users:
         db.refresh(dbuser, with_for_update=True)
+        tariff_reservation.require_no_pending(db, dbuser.id)
         marzhelp_policy.validate_reset(db, dbuser, actor=admin)
 
     for dbuser in users:

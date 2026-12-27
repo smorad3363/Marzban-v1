@@ -906,6 +906,8 @@ def _renew_user_from_plan_once(
     if replay:
         tariff_catalog.require_replay_group(db, replay[1], access_group_id)
         return replay[0], replay[1], False
+    from app.utils import tariff_reservation
+    tariff_reservation.require_no_pending(db, user.id)
     requested_access_group_id = access_group_id
     if access_group_id is None:
         access_group_id = user.access_group_id

@@ -424,7 +424,8 @@ def record_purchase(db: Session, *, offer: ResolvedOffer | None, assignment,
 
 def _source_binding(db: Session, user):
     from app.db.models import UserPlanAssignment
-    latest = db.query(UserPlanAssignment).filter_by(user_id=user.id).order_by(
+    latest = db.query(UserPlanAssignment).filter_by(user_id=user.id).filter(
+        UserPlanAssignment.operation_type != "reserve").order_by(
         UserPlanAssignment.id.desc()).first()
     return db.get(PlanTariff, latest.plan_id) if latest is not None else None
 
@@ -492,6 +493,16 @@ def guard_legacy_user_edit(db: Session, user, modify, actor):
     Zero-cost permitted transfers can use this route. Charged transfers and
     new reservations need their explicit transactional purchase paths.
     """
+    from app.utils import tariff_reservation
+    paid = tariff_reservation.pending(db, user.id, lock=True)
+    if paid is not None:
+        for field in ("data_limit", "expire", "on_hold_expire_duration", "concurrent_user_limit",
+                      "data_limit_reset_strategy", "access_group_id"):
+            value = getattr(modify, field, None)
+            if value is not None and value != getattr(user, field):
+                fail("tariff_reservation_pending", "Resolve the paid reservation first")
+        if "next_plan" in modify.model_fields_set:
+            fail("tariff_reservation_pending", "Use the reservation management operation")
     binding = _source_binding(db, user)
     if binding is None:
         return
@@ -508,8 +519,8 @@ def guard_legacy_user_edit(db: Session, user, modify, actor):
         cost = quote_group_transfer(db, actor=actor, buyer=buyer, user=user,
                                     destination_group_id=requested, destination_unlimited=False,
                                     at_renewal=False)
-        if cost:
-            fail("tariff_transfer_confirmation_required", "Use the paid transfer operation")
+        if cost or not admin_hierarchy.is_owner(db, actor):
+            fail("tariff_transfer_confirmation_required", "Use the confirmed transfer operation")
     if modify.next_plan is not None:
         old = user.next_plan
         fields = ("data_limit", "expire", "add_remaining_traffic", "fire_on_either")
