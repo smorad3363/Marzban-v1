@@ -127,3 +127,26 @@ from 70,000 to 90,000 toman, activation without another charge, and Owner
 cancellation without refund. Migration upgrade/retry/empty downgrade tested
 on SQLite. MySQL concurrency, full regression suite, HTTP/browser runtime
 and live deployment remain unverified. No active database/service changes.
+
+## Dashboard and MySQL verification checkpoint
+
+Added technical-plan, tariff matrix, per-group price/transfer-rule views,
+single-cell and batch revisions with preview, tariff history/restore,
+group-first provisioning, and common renewal/reservation/transfer dialogs.
+Existing group network editor is retained. Group copying currently operates
+per missing offer; atomic full-group copy and browser visual review remain.
+Persian error messages distinguish tariff conflicts, forbidden transfers,
+missing offers and outstanding reservations. Source-only dashboard changes;
+the generated dashboard assets must be rebuilt from the final source before
+deployment.
+
+MySQL test used a fresh internal Docker network and separate disposable
+database; migrations upgraded from the previous head, downgraded while empty
+and upgraded again. The initial concurrent transfer replay exposed stale
+snapshot reads, now corrected using locking current reads for transfer and
+reservation replay. Final results: 10/10 catalog tests (including the MySQL
+integration with two simultaneous transfer requests and two simultaneous
+reservation requests), 19/19 SQLite tariff tests. TypeScript check, initial
+production UI build and mocked Plans/Access UX test succeeded. Production
+database and services untouched. Final visual/HTTP regression and real-data
+migration dry-run remain required before deployment.

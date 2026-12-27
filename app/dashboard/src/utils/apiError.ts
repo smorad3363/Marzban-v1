@@ -23,6 +23,19 @@ type ApiErrorDetail = {
 };
 
 const messages: Record<string, string> = {
+  tariff_quote_conflict: "تعرفه یا حجم باقی‌مانده تغییر کرده است؛ هزینه را دوباره محاسبه کنید.",
+  tariff_reservation_pending: "این کاربر رزرو فعال دارد؛ ابتدا وضعیت رزرو را مشخص کنید.",
+  tariff_reservation_not_found: "رزرو فعالی برای این کاربر وجود ندارد.",
+  tariff_unavailable: "برای این پلن و گروه دسترسی تعرفه قابل استفاده‌ای وجود ندارد.",
+  tariff_renew_only: "این تعرفه فقط برای تمدید قابل استفاده است.",
+  cheaper_group_transfer_forbidden: "انتقال به گروه ارزان‌تر مجاز نیست.",
+  unlimited_group_transfer_forbidden: "انتقال گروه برای اشتراک نامحدود مجاز نیست.",
+  tariff_transfer_confirmation_required: "انتقال را از فرم محاسبه هزینه و تأیید انجام دهید.",
+  plan_access_group_mismatch: "پلن انتخابی متعلق به گروه دسترسی دیگری است.",
+  tariff_catalog_managed: "پلن و قیمت را از کاتالوگ تعرفه‌ها مدیریت کنید.",
+  tariff_owner_only: "این عملیات فقط در اختیار مالک پنل است.",
+  tariff_transfer_billing_unavailable: "حسابداری انتقال برای این اشتراک قابل استفاده نیست.",
+  tariff_reservation_billing_unavailable: "ثبت رزرو با روش حسابداری فعلی ممکن نیست.",
   account_read_only: "حساب شما معلق یا غیرفعال است.",
   admin_account_read_only: "حساب شما معلق یا غیرفعال است.",
   max_users_exceeded: "سقف تعداد اکانت تکمیل شده است.",

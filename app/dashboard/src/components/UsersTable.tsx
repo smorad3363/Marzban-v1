@@ -1,3 +1,4 @@
+import { TariffUserActions } from "components/plans/TariffUserActions";
 import {
   Badge,
   Box,
@@ -860,44 +861,6 @@ export const UsersTable: FC<UsersTableProps> = (props) => {
   const isOwner = getUserIsSuccess && (userData.is_sudo || userData.role === "OWNER");
   const readOnly = account.data?.account_status !== "ACTIVE";
   const [renewalUser, setRenewalUser] = useState<User | null>(null);
-  const [renewalPlanId, setRenewalPlanId] = useState("");
-  const renewalRequest = useRef<{ key: string; id: string } | null>(null);
-  const plans = useQuery<UserPlan[], Error>(
-    "user-plans",
-    () => fetch("/user-plans"),
-    { enabled: renewalModal.isOpen }
-  );
-  const renew = useMutation(
-    ({ user, planId }: { user: User; planId: number }) => {
-      const key = `${user.username}:${planId}`;
-      if (renewalRequest.current?.key !== key) renewalRequest.current = { key, id: `renew-${crypto.randomUUID()}` };
-      return fetch(`/users/${user.username}/renew-from-plan`, {
-        method: "POST",
-        body: {
-          plan_id: planId,
-          idempotency_key: renewalRequest.current.id,
-        },
-      });
-    },
-    {
-      onSuccess: () => {
-        refetchUsers();
-        queryClient.invalidateQueries("account-summary");
-        renewalModal.onClose();
-        setRenewalUser(null);
-        setRenewalPlanId("");
-        toast({ title: "کاربر با پلن تمدید شد", status: "success", duration: 3000 });
-      },
-      onError: (error: any) => {
-        toast({
-          title: "تمدید انجام نشد",
-          description: localizedApiError(error),
-          status: "error",
-          duration: 5000,
-        });
-      },
-    }
-  );
   const direction = i18n.dir();
   const isFiltered = Boolean(
     filters.search ||
@@ -984,9 +947,7 @@ export const UsersTable: FC<UsersTableProps> = (props) => {
                 isOwner={isOwner}
                 onOpen={() => onEditingUser(user)}
                 onRenew={() => {
-                  renewalRequest.current = null;
                   setRenewalUser(user);
-                  setRenewalPlanId("");
                   renewalModal.onOpen();
                 }}
               />
@@ -995,58 +956,7 @@ export const UsersTable: FC<UsersTableProps> = (props) => {
         </>
       )}
       <Pagination />
-      <Modal
-        isOpen={renewalModal.isOpen}
-        onClose={() => {
-          if (renew.isLoading) return;
-          renewalModal.onClose();
-          setRenewalUser(null);
-          setRenewalPlanId("");
-        }}
-        isCentered
-      >
-        <ModalOverlay bg="var(--panel-overlay)" />
-        <ModalContent mx={3} bg="var(--panel-surface)" color="var(--panel-text)" borderWidth="1px" borderColor="var(--panel-border)">
-          <ModalHeader>تمدید «{renewalUser?.username}» با پلن</ModalHeader>
-          <ModalCloseButton isDisabled={renew.isLoading} />
-          <ModalBody>
-            <FormControl isRequired>
-              <FormLabel>پلن قابل‌دسترسی</FormLabel>
-              <Select
-                minH="44px"
-                value={renewalPlanId}
-                onChange={(event) => setRenewalPlanId(event.target.value)}
-                isDisabled={plans.isLoading || plans.isError || renew.isLoading || !!renewalRequest.current}
-              >
-                <option value="">انتخاب پلن</option>
-                {(plans.data || []).map((plan) => (
-                  <option key={plan.id} value={plan.id}>
-                    {plan.name} · v{plan.version_number} · {formatBytes(plan.version.data_limit)} · {plan.version.duration_days} روز
-                  </option>
-                ))}
-              </Select>
-              {renewalPlanId && account.data?.billing_mode !== "USER_CREDIT" && <Text mt={2} fontSize="sm" role="status">قیمت پلن: {(plans.data?.find((plan) => plan.id === Number(renewalPlanId))?.effective_price_toman || 0).toLocaleString()} تومان؛ کسر اعتبار مطابق سیاست حساب است.</Text>}
-              {plans.isError && <Text mt={2} color="var(--panel-danger)" fontSize="sm">دریافت پلن‌ها انجام نشد.</Text>}
-              {!plans.isLoading && !plans.isError && (plans.data || []).length === 0 && (
-                <Text mt={2} color="var(--panel-text-muted)" fontSize="sm">پلن فعالی برای این حساب در دسترس نیست.</Text>
-              )}
-            </FormControl>
-          </ModalBody>
-          <ModalFooter gap={3}>
-            <Button minH="44px" variant="ghost" isDisabled={renew.isLoading} onClick={renewalModal.onClose}>انصراف</Button>
-            <Button
-              minH="44px"
-              colorScheme="primary"
-              color="var(--panel-accent-contrast)"
-              isDisabled={!renewalUser || !renewalPlanId}
-              isLoading={renew.isLoading}
-              onClick={() => renewalUser && renewalPlanId && renew.mutate({ user: renewalUser, planId: Number(renewalPlanId) })}
-            >
-              تأیید تمدید
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
+      <TariffUserActions user={renewalUser} isOpen={renewalModal.isOpen} onClose={()=>{renewalModal.onClose();setRenewalUser(null);}} onChanged={refetchUsers} isOwner={isOwner} ownerAdmin={isOwner ? renewalUser?.admin?.username : undefined}/>
     </Box>
   );
 };

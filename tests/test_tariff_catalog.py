@@ -179,10 +179,32 @@ class PurchaseIntegrationTests(unittest.TestCase):
         from app.models.admin_hierarchy import AccessGroupInput
         from app.utils import access_groups, admin_plans
 
-        engine = sa.create_engine("sqlite+pysqlite:///:memory:")
-        Base.metadata.create_all(engine)
+        import os
+        from concurrent.futures import ThreadPoolExecutor
+        from sqlalchemy.engine import make_url
+        url = os.getenv("TEST_TARIFF_MYSQL_URL")
+        if url:
+            parsed = make_url(url)
+            assert parsed.get_backend_name() == "mysql" and parsed.database.endswith("_tariff_test")
+        engine = sa.create_engine(url or "sqlite+pysqlite:///:memory:")
+        if url:
+            assert not sa.inspect(engine).get_table_names(), "Use a fresh disposable database"
+            from alembic import command
+            from alembic.config import Config
+            from OpenSSL import crypto
+            cfg = Config("alembic.ini")
+            cfg.set_main_option("sqlalchemy.url", url)
+            original = crypto.X509.gmtime_adj_notAfter
+            with patch.object(crypto.X509, "gmtime_adj_notAfter",
+                              lambda cert, seconds: original(cert, min(seconds, 2_000_000_000))):
+                command.upgrade(cfg, "3b2c4d5e6f70")
+                command.upgrade(cfg, "head")
+                command.downgrade(cfg, "3b2c4d5e6f70")
+                command.upgrade(cfg, "head")
+        else:
+            Base.metadata.create_all(engine)
         with Session(engine) as db:
-            db.add_all([
+            fixture_rows = [
                 AdminRole(id=1, code="OWNER"),
                 AdminRole(id=2, code="SUPER_ADMIN"),
                 AdminRole(id=3, code="ADMIN"),
@@ -195,7 +217,9 @@ class PurchaseIntegrationTests(unittest.TestCase):
                 AdminSuspensionReason(id=2, code="CREDIT_EXHAUSTED"),
                 AdminSuspensionReason(id=3, code="ACCOUNT_EXPIRED"),
                 AdminHierarchySettings(id=1, enabled=False, max_depth=64),
-            ])
+            ]
+            for row in fixture_rows:
+                db.merge(row)
             owner = Admin(username="owner", hashed_password="x", is_sudo=True)
             db.add(owner)
             db.flush()
@@ -312,8 +336,24 @@ class PurchaseIntegrationTests(unittest.TestCase):
                 self.assertEqual(err.exception.code, "tariff_quote_conflict")
                 db.rollback()
                 self.assertEqual(settings.money_balance_toman, 910000)
-                user, price, changed = tariff_transfer.transfer(db, **args)
-                db.commit()
+                if url:
+                    uid, aid = user.id, child.id
+                    db.rollback()
+                    def transfer_once(_):
+                        with Session(engine) as concurrent_db:
+                            result = tariff_transfer.transfer(
+                                concurrent_db, **{**args, "actor": concurrent_db.get(Admin, aid), "user_id": uid})
+                            concurrent_db.commit()
+                            return result[1], result[2]
+                    with ThreadPoolExecutor(max_workers=2) as pool:
+                        results = list(pool.map(transfer_once, range(2)))
+                    self.assertEqual(sorted(results), [(10000, False), (10000, True)])
+                    db.rollback()
+                    user = db.get(User, uid)
+                    price, changed = 10000, True
+                else:
+                    user, price, changed = tariff_transfer.transfer(db, **args)
+                    db.commit()
                 self.assertTrue(changed)
                 self.assertEqual(price, 10000)
                 self.assertEqual(settings.money_balance_toman, 900000)
@@ -342,10 +382,29 @@ class PurchaseIntegrationTests(unittest.TestCase):
                 before = settings.money_balance_toman
                 old_volume = user.data_limit
                 old_expiry = (user.expire, user.on_hold_expire_duration)
-                row, changed = tariff_reservation.reserve(db, **reservation_args)
+                if url:
+                    uid, aid = user.id, child.id
+                    db.rollback()
+                    def reserve_once(_):
+                        with Session(engine) as concurrent_db:
+                            row, changed = tariff_reservation.reserve(
+                                concurrent_db, **{**reservation_args, "actor": concurrent_db.get(Admin, aid), "user_id": uid})
+                            reservation_id = row.id
+                            concurrent_db.commit()
+                            return reservation_id, changed
+                    with ThreadPoolExecutor(max_workers=2) as pool:
+                        results = list(pool.map(reserve_once, range(2)))
+                    self.assertEqual(results[0][0], results[1][0])
+                    self.assertEqual(sum(r[1] for r in results), 1)
+                    db.rollback()
+                    reservation_id = results[0][0]
+                    row = db.get(PlanTariffReservation, reservation_id)
+                    changed = True
+                else:
+                    row, changed = tariff_reservation.reserve(db, **reservation_args)
+                    reservation_id = row.id
+                    db.commit()
                 self.assertTrue(changed)
-                reservation_id = row.id
-                db.commit()
                 self.assertEqual(settings.money_balance_toman, before - 70000)
                 self.assertEqual(user.data_limit, old_volume)
                 self.assertEqual((user.expire, user.on_hold_expire_duration), old_expiry)

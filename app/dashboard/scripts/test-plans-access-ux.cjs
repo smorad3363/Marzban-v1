@@ -13,6 +13,7 @@ const plan = { id: 8, name: 'Silver', description: 'Example', category_id: 1, ca
 const group = { id: 1, name: 'Owner network', description: '', node_ids: [], inbounds: ['alpha'], hosts: { alpha: [1] }, admin_access_restricted: true, allowed_admin_ids: [], active_user_count: 2 };
 const fixtures = {
   '/account/summary': { role: 'OWNER', account_status: 'ACTIVE', can_manage_plans: true },
+  '/tariff-catalog': {templates:[{id:7,name:'20 GB',version:{id:5,version_number:1,data_limit:20*GIB,duration_days:30,concurrent_user_limit:null,reset_strategy:'no_reset',renewal_volume_strategy:'replace',renewal_time_strategy:'extend_max',is_trial:false},tariffs:[{id:8,access_group_id:1,version:{id:9,version_number:1,price_toman:49000,state:'enabled'}}]}],groups:[{id:1,name:'Owner network'},{id:2,name:'Legacy network'}],transfer_rules:[]},
   '/user-plans': [plan], '/plan-categories': [{ id: 1, name: 'Standard', description: null, plan_count: 1 }],
   '/access-groups': [group, { ...group, id: 2, name: 'Legacy network', admin_access_restricted: false, active_user_count: 0 }],
   '/access-group-network-options': [{ tag: 'alpha', protocol: 'vless', network: 'tcp', port: '8080,8443', hosts: [{ id: 1, remark: 'First' }] }, { tag: 'beta', protocol: 'vless', network: 'ws', port: 443, hosts: [{ id: 7, remark: 'Second' }] }],
@@ -54,10 +55,11 @@ Module._load = function (name, parent, ...rest) {
     if (name === 'react-router-dom') return { useSearchParams: () => React.useState(new URLSearchParams()) };
     if (name === 'utils/apiError') return { localizedApiError: error => error?.message || 'Failure', apiErrorInfo: error => ({ code: 'REQUEST_FAILED', message: error?.message || 'Failure', field: null, requestId: null, status: 0 }) };
     if (name === 'utils/formatByte') return { formatBytes: value => `${value / GIB} GB` };
-    if (name.startsWith('components/plans/') || name === 'utils/accessGroupScope') return loadSource(path.join(root, name + (name.endsWith('CatalogPager') ? '.tsx' : '.ts')));
+    if (name.startsWith('components/plans/') || name === 'utils/accessGroupScope') return loadSource(path.join(root, name + (/(CatalogPager|TariffCatalog|TariffUserActions)$/.test(name) ? '.tsx' : '.ts')));
   }
   return originalLoad.call(this, name, parent, ...rest);
 };
+const { TariffUserActions } = loadSource(path.join(root, 'components/plans/TariffUserActions.tsx'));
 const { Plans } = loadSource(path.join(root, 'pages/Plans.tsx'));
 const { AccessGroupManager } = loadSource(path.join(root, 'components/AccessGroupManager.tsx'));
 const helpers = loadSource(path.join(root, 'components/plans/presentation.ts'));
@@ -112,19 +114,21 @@ async function mount(Component, account) {
   g.unmount(); groups.client.clear(); requests.length = 0;
 
   const plans = await mount(Plans, { role: 'OWNER', account_status: 'ACTIVE', can_manage_plans: true }); const p = plans.renderer;
-  assert.equal(p.root.findAllByType("group-workspace").length, 1, "Owner sees both lists without switching tabs");
-  assert.equal(p.root.findAllByType('input').some(n => n.props.placeholder === 'username'), false, 'Quick user fields must not be repeated on the plan list');
-  await act(async () => { click(p, 'ساخت کاربر'); await flush(); });
-  await act(async () => { p.root.findAllByType('input').find(n => n.props.placeholder === 'username').props.onChange({ target: { value: 'customer_one' } }); p.root.findAllByType('select').find(n => n.children.some(child => typeof child !== 'string' && child.type === 'option' && text(child) === 'انتخاب دسترسی شبکه')).props.onChange({ target: { value: '1' } }); });
-  await act(async () => { const button = p.root.findAllByType('button').filter(n => text(n) === 'ساخت کاربر').find(n => n.props.isLoading !== undefined); assert.ok(!button.props.disabled); button.props.onClick(); await flush(); });
-  assert.equal(requests[0].url, '/users/from-plan');
-  assert.deepEqual({ ...requests[0].options.body, idempotency_key: undefined }, { plan_id: 8, access_group_id: 1, username: 'customer_one', status: 'active', idempotency_key: undefined });
-  await act(async () => { requests[0].reject(new Error('Simulated user error')); await flush(); });
-  assert.equal(p.root.findAllByType('input').find(n => n.props.placeholder === 'username').props.value, 'customer_one');
-  assert.ok(text(p.toJSON()).includes('Simulated user error'));
-  await act(async () => { p.root.findAllByType('button').find(n => n.props.loadingText === 'در حال ساخت').props.onClick(); await flush(); });
-  await act(async () => { requests[1].resolve({ username: 'customer_one' }); await flush(); });
-  assert.equal(p.root.findAllByType('input').some(n => n.props.placeholder === 'username'), false, 'Successful create must close the quick form');
+  assert.equal(p.root.findAllByType("group-workspace").length, 0, "Owner starts in technical plans");
+  assert.ok(text(p.toJSON()).includes("20 GB"));
+  await act(async()=>{click(p,"گروه‌های دسترسی");await flush();});
+  assert.equal(p.root.findAllByType("group-workspace").length,1);
+  await act(async()=>{click(p,"تعرفه‌ها");await flush();});
+  assert.ok(text(p.toJSON()).includes("تعریف تعرفه"));
+  const cell=p.root.findAllByType("button").find(b=>text(b).includes("فروش و تمدید"));
+  await act(async()=>{cell.props.onClick();await flush();});
+  const price=p.root.findAllByType("input").find(i=>i.props.value==="49000");
+  await act(async()=>{price.props.onChange({target:{value:"55000"}});await flush();});
+  await act(async()=>{click(p,"ذخیره");await flush();});
+  assert.equal(requests[0].url,"/plan-tariffs/8");
+  assert.deepEqual(requests[0].options.body,{expected_version:1,price_toman:55000,state:"enabled"});
+  await act(async()=>{requests[0].resolve(fixtures["/tariff-catalog"]);await flush();});
+  requests.length=0;
   p.unmount(); plans.client.clear();
   const delegated = await mount(Plans, { role: 'ADMIN', account_status: 'ACTIVE', can_manage_plans: true });
   assert.equal(delegated.renderer.root.findAllByType('group-workspace').length, 0, 'Delegated manager must not mount Owner network management');

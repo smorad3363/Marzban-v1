@@ -136,7 +136,8 @@ def transfer(db: Session, *, actor: Admin, user_id: int, destination_group_id: i
     replay = db.query(UserPlanAssignment).filter_by(
         idempotency_key=idempotency_key).with_for_update().populate_existing().one_or_none()
     if replay is not None:
-        saved = db.query(PlanTariffPurchase).filter_by(assignment_id=replay.id).one_or_none()
+        saved = db.query(PlanTariffPurchase).filter_by(
+            assignment_id=replay.id).with_for_update().populate_existing().one_or_none()
         if (replay.operation_type != "transfer" or replay.actor_admin_id != actor.id
                 or replay.user_id != user.id or saved is None
                 or saved.access_group_id != destination_group_id

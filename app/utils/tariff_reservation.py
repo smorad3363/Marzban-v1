@@ -59,11 +59,12 @@ def reserve(db, *, actor, user_id, plan_id, access_group_id,
     old = db.query(PlanTariffPurchase).filter_by(
         idempotency_key=idempotency_key).with_for_update().populate_existing().one_or_none()
     if old is not None:
-        row = db.query(PlanTariffReservation).filter_by(purchase_id=old.id).one_or_none()
+        row = db.query(PlanTariffReservation).filter_by(
+            purchase_id=old.id).with_for_update().populate_existing().one_or_none()
         if (row is None or row.user_id != user.id or old.actor_admin_id != actor.id
                 or old.access_group_id != access_group_id or old.tariff_version_id != expected_tariff_version_id
                 or old.price_toman != expected_price_toman
-                or db.get(AdminUserPlanVersion, row.legacy_version_id).plan_id != plan_id):
+                or catalog._locked(db, AdminUserPlanVersion, row.legacy_version_id).plan_id != plan_id):
             catalog.fail("idempotency_conflict")
         return row, False
     require_no_pending(db, user.id)

@@ -20,10 +20,11 @@ export const usePlanCreation = ({ isOpen, onClose, ownerAdmin, billingMode, user
   const priced = Boolean(ownerAdmin && billingMode === "ALLOCATED_TRAFFIC");
   const request = useRef<{ key: string; id: string } | null>(null);
   const toast = useToast();
-  const plans = useQuery<AvailableUserPlan[]>(["available-user-plans", ownerAdmin || "self"], () => ownerAdmin ? fetch("/available-user-plans", { query: { owner_admin: ownerAdmin } }) : fetch("/available-user-plans"), { enabled: isOpen });
   const groups = useQuery<AccessGroup[]>(["access-groups", ownerAdmin || "self"], () => ownerAdmin ? fetch("/access-groups", { query: { owner_admin: ownerAdmin } }) : fetch("/access-groups"), { enabled: isOpen });
+  const plans = useQuery<AvailableUserPlan[]>(["available-user-plans", ownerAdmin || "self", groupId, "create"], () => fetch("/available-user-plans", { query: { ...(ownerAdmin ? { owner_admin: ownerAdmin } : {}), access_group_id: Number(groupId), operation: "create" } }), { enabled: isOpen && !!groupId });
   useEffect(() => { setPlanId(""); setGroupId(""); setWaivePurchase(false); request.current = null; create.reset(); }, [isOpen, ownerAdmin]);
-  useEffect(() => { if (plans.data) setPlanId(v => plans.data!.some(i => String(i.id) === v) ? v : plans.data!.length === 1 ? String(plans.data![0].id) : ""); }, [plans.data, isOpen, ownerAdmin]);
+  useEffect(() => { setPlanId(""); }, [groupId, ownerAdmin]);
+  useEffect(() => { if (plans.data) setPlanId(v => plans.data!.some(i => String(i.id) === v) ? v : plans.data!.length === 1 ? String(plans.data![0].id) : ""); }, [plans.data, isOpen, ownerAdmin, groupId]);
   useEffect(() => { if (groups.data) setGroupId(v => groups.data!.some(i => String(i.id) === v) ? v : groups.data!.length === 1 ? String(groups.data![0].id) : ""); }, [groups.data, isOpen, ownerAdmin]);
   const create = useMutation(() => {
     const key = JSON.stringify([username.trim(), planId, groupId, ownerAdmin, waivePurchase]);
@@ -46,13 +47,13 @@ export const PlanCreationFields = ({ state }: { state: ReturnType<typeof usePlan
       {create.isError && <Alert status="error" alignItems="start"><AlertIcon/><Stack spacing={1}><Text fontWeight="600">ساخت کاربر انجام نشد</Text><CreationErrorDetails error={create.error}/></Stack></Alert>}
       {(plans.isError || groups.isError) && <Alert status="error"><AlertIcon />دریافت گزینه‌ها انجام نشد.<Button size="sm" onClick={() => { plans.refetch(); groups.refetch(); }}>تلاش مجدد</Button></Alert>}
       <HStack align="start" flexWrap="wrap" spacing={0} gap={3}>
-      <FormControl isRequired flex="1 1 13rem" minW={0}><FormLabel>پلن</FormLabel><Select value={planId} isDisabled={plans.isLoading || create.isLoading} onChange={e => setPlanId(e.target.value)}><option value="">{plans.isLoading ? "در حال دریافت…" : "انتخاب پلن"}</option>{plans.data?.map(i => <option key={i.id} value={i.id}>{i.name}{!quotaOnly && (!ownerAdmin || priced) ? ` · ${i.price_toman.toLocaleString("fa-IR")} تومان` : ""}</option>)}</Select></FormControl>
-      {!plans.isLoading && !plans.isError && !plans.data?.length && <Text role="status" flex="1 0 100%">پلنی در دسترس نیست؛ با ادمین تماس بگیرید.</Text>}
-      <FormControl isRequired flex="1 1 12rem" minW={0}><FormLabel>گروه دسترسی</FormLabel><Select value={groupId} isDisabled={groups.isLoading || create.isLoading} onChange={e => setGroupId(e.target.value)}><option value="">{groups.isLoading ? "در حال دریافت…" : "انتخاب مسیر اتصال"}</option>{groups.data?.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}</Select></FormControl>
+      <FormControl isRequired flex="1 1 12rem" minW={0}><FormLabel>گروه دسترسی</FormLabel><Select value={groupId} isDisabled={groups.isLoading || create.isLoading} onChange={e => { setPlanId(""); setGroupId(e.target.value); }}><option value="">{groups.isLoading ? "در حال دریافت…" : "انتخاب مسیر اتصال"}</option>{groups.data?.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}</Select></FormControl>
       {!groups.isLoading && !groups.isError && !groups.data?.length && <Alert status="warning" flex="1 0 100%"><AlertIcon />گروه دسترسی موجود نیست؛ ابتدا یک گروه مجاز تعریف کنید.</Alert>}
+      <FormControl isRequired flex="1 1 13rem" minW={0}><FormLabel>پلن</FormLabel><Select value={planId} isDisabled={!groupId || plans.isLoading || create.isLoading} onChange={e => setPlanId(e.target.value)}><option value="">{!groupId ? "ابتدا گروه را انتخاب کنید" : plans.isLoading ? "در حال دریافت…" : "انتخاب پلن"}</option>{plans.data?.map(i => <option key={i.id} value={i.id}>{i.name}{!quotaOnly && (!ownerAdmin || priced) ? ` · ${i.price_toman.toLocaleString("fa-IR")} تومان` : ""}</option>)}</Select></FormControl>
+      {!!groupId && !plans.isLoading && !plans.isError && !plans.data?.length && <Text role="status" flex="1 0 100%">تعرفه قابل خرید برای این گروه وجود ندارد</Text>}
       {priced && <FormControl flex="1 1 9rem" minW={0}><FormLabel>حسابداری ساخت</FormLabel><Select value={waivePurchase ? "free" : "paid"} isDisabled={create.isLoading} onChange={e => setWaivePurchase(e.target.value === "free")}><option value="paid">طبق تعرفه</option><option value="free">رایگان</option></Select></FormControl>}
       </HStack>
-      {plan && <Box role="status" p={3} bg="var(--panel-nested)" borderRadius="10px"><HStack justify="space-between" flexWrap="wrap"><Text>{plan.duration_days.toLocaleString("fa-IR")} روز · {plan.data_limit ? String(formatBytes(plan.data_limit)) : "حجم نامحدود"}</Text>{!quotaOnly && (!ownerAdmin || priced) && <Text fontWeight="700">{(priced && waivePurchase ? 0 : plan.price_toman).toLocaleString("fa-IR")} تومان</Text>}</HStack></Box>}
+      {plan && <Box role="status" p={3} bg="var(--panel-nested)" borderRadius="10px"><HStack justify="space-between" flexWrap="wrap"><Text>{plan.duration_days.toLocaleString("fa-IR")} روز · {plan.data_limit ? String(formatBytes(plan.data_limit)) : "حجم نامحدود"}</Text>{!quotaOnly && (!ownerAdmin || priced) && <Text fontWeight="500" sx={{fontVariantNumeric:"tabular-nums"}}>{(priced && waivePurchase ? 0 : plan.price_toman).toLocaleString("fa-IR")} تومان</Text>}</HStack></Box>}
   </Stack>;
 };
 

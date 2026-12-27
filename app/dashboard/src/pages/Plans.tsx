@@ -1,3 +1,4 @@
+import { TariffCatalog } from "components/plans/TariffCatalog";
 import { EmptyState, PageHeader, Surface } from "design-system/Console";
 import { CatalogPager } from "components/plans/CatalogPager";
 import { catalogPage, filterPlans } from "components/plans/presentation";
@@ -228,6 +229,9 @@ export const Plans: FC = () => {
   );
 
   const isOwner = account.data?.role === "OWNER";
+  const [tariffView,setTariffView]=useState<"templates"|"matrix"|"group"|"network">("templates");
+  useEffect(()=>{if(searchParams.get("view")==="access-groups")setTariffView("network");},[searchParams]);
+
   useEffect(() => {
     if (isOwner && searchParams.get("view") === "access-groups") document.getElementById("access-groups")?.scrollIntoView({ block: "start" });
   }, [isOwner, searchParams]);
@@ -282,7 +286,12 @@ export const Plans: FC = () => {
     <AppShell>
       <PageHeader title="پلن‌ها و گروه‌های دسترسی" />
       <Stack spacing={{ base: 6, md: 8 }} minW={0}>
-            <Stack spacing={4}>
+        {isOwner && accountActive && <>
+          <HStack spacing={2} flexWrap="wrap">{([["templates","پلن‌های فنی"],["matrix","تعرفه‌ها"],["group","پلن‌ها و قیمت‌های گروه"],["network","گروه‌های دسترسی"]] as const).map(([v,label])=><Button key={v} size="sm" minH="36px" variant={tariffView===v?"solid":"outline"} colorScheme={tariffView===v?"primary":undefined} onClick={()=>setTariffView(v)}>{label}</Button>)}</HStack>
+          {tariffView!=="network"&&<TariffCatalog key={tariffView} view={tariffView}/>}
+          {tariffView==="network"&&<Box id="access-groups" minW={0}><AccessGroupManager/></Box>}
+        </>}
+        {!isOwner && <Stack spacing={4}>
               <Flex justify="space-between" align="center" gap={3} flexWrap="wrap">
                 <Box><Text as="h2" fontSize="lg" fontWeight="700">فهرست پلن‌ها</Text></Box>
                 {canManage && <HStack flexWrap="wrap" gap={2} spacing={0}>
@@ -323,8 +332,7 @@ export const Plans: FC = () => {
                   <CatalogPager count={filteredPlans.length} page={currentPage.current} onPageChange={setPage} noun="پلن" />
                 </>}
               </Surface>
-            </Stack>
-          {isOwner && <Box id="access-groups" scrollMarginTop="80px" minW={0}><AccessGroupManager /></Box>}
+            </Stack>}
       </Stack>
 
       <Modal isOpen={categoryModal.isOpen} onClose={categoryModal.onClose} size="xl" scrollBehavior="inside" closeOnOverlayClick={!createCategory.isLoading && !updateCategory.isLoading && !archiveCategory.isLoading}>

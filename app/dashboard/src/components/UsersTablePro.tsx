@@ -1,3 +1,4 @@
+import { TariffUserActions } from "components/plans/TariffUserActions";
 import { EmptyState } from "design-system/Console";
 import {
   Badge,
@@ -205,45 +206,10 @@ export const UsersTablePro: FC = () => {
   const [selectedMap, setSelectedMap] = useState<Map<string, User>>(() => new Map());
   const [busyUsername, setBusyUsername] = useState<string | null>(null);
   const [renewalUser, setRenewalUser] = useState<User | null>(null);
-  const [renewalPlanId, setRenewalPlanId] = useState("");
   const [drawerUsername, setDrawerUsername] = useState<string | null>(null);
-  const renewalRequest = useRef<{ key: string; id: string } | null>(null);
-
-  const plans = useQuery<UserPlan[], Error>("user-plans", () => fetch("/user-plans"), { enabled: renewalModal.isOpen });
   const drawerUser = drawerUsername ? users.find((user) => user.username === drawerUsername) || null : null;
   const drawerPlanMeta = drawerUser ? plan_meta[drawerUser.username] || null : null;
-
-  const openRenewal = (user: User) => {
-    renewalRequest.current = null;
-    setRenewalUser(user);
-    setRenewalPlanId("");
-    renewalModal.onOpen();
-  };
-
-  const renew = useMutation(
-    ({ user, planId }: { user: User; planId: number }) => {
-      const key = `${user.username}:${planId}`;
-      if (renewalRequest.current?.key !== key) renewalRequest.current = { key, id: `renew-${crypto.randomUUID()}` };
-      return fetch(`/users/${user.username}/renew-from-plan`, {
-        method: "POST",
-        body: { plan_id: planId, idempotency_key: renewalRequest.current.id },
-      });
-    },
-    {
-      onSuccess: () => {
-        refetchUsers();
-        queryClient.invalidateQueries("account-summary");
-        queryClient.invalidateQueries(["users-summary"]);
-        renewalModal.onClose();
-        setRenewalUser(null);
-        setRenewalPlanId("");
-        toast({ title: "کاربر با پلن تمدید شد", status: "success", duration: 2500 });
-      },
-      onError: (error) => {
-        toast({ title: "تمدید انجام نشد", description: localizedApiError(error), status: "error", duration: 5000 });
-      },
-    }
-  );
+  const openRenewal = (user: User) => { setRenewalUser(user); renewalModal.onOpen(); };
 
   useEffect(() => {
     setSelectedMap((current) => {
@@ -462,42 +428,7 @@ export const UsersTablePro: FC = () => {
         onShowQr={showQr}
       />
 
-      <Modal
-        isOpen={renewalModal.isOpen}
-        onClose={() => {
-          if (renew.isLoading) return;
-          renewalModal.onClose();
-          setRenewalUser(null);
-          setRenewalPlanId("");
-        }}
-        isCentered
-      >
-        <ModalOverlay bg="var(--panel-overlay)" />
-        <ModalContent dir={i18n.dir()} mx={3} bg="var(--panel-surface)" color="var(--panel-text)" borderWidth="1px" borderColor="var(--panel-border)" borderRadius="16px">
-          <ModalHeader>تمدید «{renewalUser?.username}» با پلن</ModalHeader>
-          <ModalCloseButton isDisabled={renew.isLoading} />
-          <ModalBody>
-            <Select
-              minH="44px"
-              value={renewalPlanId}
-              onChange={(event) => setRenewalPlanId(event.target.value)}
-              isDisabled={plans.isLoading || plans.isError || renew.isLoading}
-            >
-              <option value="">انتخاب پلن</option>
-              {(plans.data || []).map((plan) => (
-                <option key={plan.id} value={plan.id}>{plan.name} · v{plan.version_number} · {String(formatBytes(plan.version.data_limit))} · {plan.version.duration_days} روز</option>
-              ))}
-            </Select>
-            {renewalPlanId && account.data?.billing_mode !== "USER_CREDIT" && (
-              <Text mt={2} color="var(--panel-text-muted)" fontSize="sm">قیمت: {(plans.data?.find((plan) => plan.id === Number(renewalPlanId))?.effective_price_toman || 0).toLocaleString("fa-IR")} تومان</Text>
-            )}
-          </ModalBody>
-          <ModalFooter gap={3}>
-            <Button variant="ghost" onClick={renewalModal.onClose} isDisabled={renew.isLoading}>انصراف</Button>
-            <Button colorScheme="primary" color="var(--panel-accent-contrast)" isDisabled={!renewalUser || !renewalPlanId} isLoading={renew.isLoading} onClick={() => renewalUser && renewalPlanId && renew.mutate({ user: renewalUser, planId: Number(renewalPlanId) })}>تمدید</Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
+      <TariffUserActions user={renewalUser} isOpen={renewalModal.isOpen} onClose={()=>{renewalModal.onClose();setRenewalUser(null);}} onChanged={refetchUsers} isOwner={isOwner} ownerAdmin={isOwner ? renewalUser?.admin?.username : undefined}/>
     </Box>
   );
 };
