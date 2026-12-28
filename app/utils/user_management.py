@@ -69,6 +69,7 @@ def scoped_query(
     plan_id: int | None = None,
     without_plan: bool = False,
     trial: bool = False,
+    online: bool = False,
     attention: bool = False,
     expires_within_days: int | None = None,
     usage_percent_min: int | None = None,
@@ -151,6 +152,10 @@ def scoped_query(
         query = query.filter(User.concurrent_user_limit.is_(None))
     if unlimited_traffic:
         query = query.filter(or_(User.data_limit.is_(None), User.data_limit == 0))
+    if online:
+        from config import JOB_RECORD_USER_USAGES_INTERVAL
+        seconds = max(60, int(JOB_RECORD_USER_USAGES_INTERVAL) * 6)
+        query = query.filter(User.online_at >= (now - timedelta(seconds=seconds)).replace(tzinfo=None))
     if inactive_hours is not None:
         cutoff = (now - timedelta(hours=inactive_hours)).replace(tzinfo=None)
         query = query.filter(or_(User.online_at.is_(None), User.online_at < cutoff))

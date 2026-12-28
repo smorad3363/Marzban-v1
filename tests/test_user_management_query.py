@@ -213,6 +213,11 @@ def test_management_smart_filters_use_real_user_and_device_fields(tmp_path, monk
         db.commit()
 
         actor = _api_admin(manager)
+        warned.online_at = now.replace(tzinfo=None)
+        db.flush()
+        assert user_management.scoped_query(db, actor, online=True).all() == [warned]
+        warned.online_at = None
+        db.flush()
         expiring = user_management.scoped_query(db, actor, expires_within_days=7).all()
         assert {user.username for user in expiring} == {"near-high"}
 

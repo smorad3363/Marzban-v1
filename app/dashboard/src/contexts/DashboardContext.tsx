@@ -13,6 +13,7 @@ export type FilterType = {
   offset?: number;
   sort: string;
   admin?: string;
+  online?: boolean;
   status?: "active" | "disabled" | "limited" | "expired" | "on_hold";
   plan_id?: number;
   without_plan?: boolean;

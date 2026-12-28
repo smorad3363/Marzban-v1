@@ -51,46 +51,6 @@ const control = {
   _focusVisible: { borderColor: "var(--panel-accent)", boxShadow: "0 0 0 2px var(--panel-accent-soft)" },
 } as const;
 
-const statusPalettes = {
-  primary: { color: "var(--panel-accent)", bg: "var(--panel-accent-soft)", border: "var(--panel-accent-border)" },
-  green: { color: "var(--panel-success)", bg: "var(--panel-success-soft)", border: "var(--panel-success-border)" },
-  red: { color: "var(--panel-danger)", bg: "var(--panel-danger-soft)", border: "var(--panel-danger-border)" },
-  orange: { color: "var(--panel-warning)", bg: "var(--panel-warning-soft)", border: "var(--panel-warning-border)" },
-  gray: { color: "var(--panel-text-muted)", bg: "var(--panel-muted-soft)", border: "var(--panel-border)" },
-} as const;
-
-const StatusButton: FC<{
-  active: boolean;
-  label: string;
-  onClick: () => void;
-  tone?: keyof typeof statusPalettes;
-}> = ({ active, label, onClick, tone = "primary" }) => {
-  const palette = statusPalettes[tone];
-  return (
-    <Button
-      size="sm"
-      h="36px"
-      px={3.5}
-      borderRadius="12px"
-      variant="outline"
-      borderColor={active ? palette.border : "var(--panel-border)"}
-      bg={active ? palette.bg : "var(--panel-surface)"}
-      color={active ? palette.color : "var(--panel-text-body)"}
-      fontSize="xs"
-      fontWeight="700"
-      whiteSpace="nowrap"
-      flexShrink={0}
-      onClick={onClick}
-      aria-pressed={active}
-      transition="border-color .14s ease, background-color .14s ease"
-      _hover={{ borderColor: palette.border, color: palette.color }}
-      _active={{ transform: "translateY(0)" }}
-    >
-      {label}
-    </Button>
-  );
-};
-
 const FilterChip: FC<{
   active: boolean;
   label: string;
@@ -323,7 +283,7 @@ export const UserManagementControls: FC = () => {
         <FilterChip
           active={Boolean(filters.inactive_hours)}
           label="بدون فعالیت ۷ روز"
-          onClick={() => onFilterChange({ inactive_hours: filters.inactive_hours ? undefined : 24 * 7, offset: 0 })}
+          onClick={() => onFilterChange({ online: undefined, inactive_hours: filters.inactive_hours ? undefined : 24 * 7, offset: 0 })}
         />
         {advancedActive && (
           <Button
@@ -365,8 +325,6 @@ export const FiltersCompact: FC = () => {
   );
   useEffect(() => () => updateSearch.cancel(), [updateSearch]);
 
-  const setStatus = (value?: typeof filters.status) =>
-    onFilterChange({ status: value, offset: 0 });
 
   return (
     <Stack dir={i18n.dir()} spacing={2} px={2} pt={2} pb={2} minW={0}>
@@ -374,7 +332,7 @@ export const FiltersCompact: FC = () => {
         <InputGroup
           flex="1 1 300px"
           minW={{ base: "full", md: "260px" }}
-          maxW={{ base: "full", xl: "430px" }}
+
           ms={{ base: 0, xl: "auto" }}
         >
           <InputLeftElement pointerEvents="none" h="38px" color="var(--panel-text-muted)"><SearchIcon /></InputLeftElement>
@@ -421,26 +379,7 @@ export const FiltersCompact: FC = () => {
           />
         </HStack>
 
-        <Flex
-          className="console-status-filters"
-          display={{ base: "grid", sm: "flex" }}
-          gridTemplateColumns={{ base: "repeat(3, minmax(0, 1fr))", sm: "none" }}
-          gap={1}
-          w={{ base: "full", lg: "auto" }}
-          minW={0}
-          overflowX="visible"
-          flexWrap="wrap"
-          flex="0 1 auto"
-          pb={{ base: 1, lg: 0 }}
-          sx={{ scrollbarWidth: "thin" }}
-        >
-          <StatusButton active={!filters.status} label="همه" onClick={() => setStatus(undefined)} />
-          <StatusButton active={filters.status === "active"} label="فعال" tone="green" onClick={() => setStatus("active")} />
-          <StatusButton active={filters.status === "disabled"} label="غیرفعال" tone="gray" onClick={() => setStatus("disabled")} />
-          <StatusButton active={filters.status === "limited"} label="محدود" tone="orange" onClick={() => setStatus("limited")} />
-          <StatusButton active={filters.status === "expired"} label="منقضی" tone="red" onClick={() => setStatus("expired")} />
-          <StatusButton active={filters.status === "on_hold"} label="در انتظار" tone="orange" onClick={() => setStatus("on_hold")} />
-        </Flex>
+
 
 
       </Flex>

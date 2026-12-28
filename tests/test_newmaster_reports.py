@@ -45,6 +45,7 @@ def test_scoped_report():
         data=run()
         s=data["current"]
         assert (s["sales"],s["direct"],s["children"],s["net"],s["days"],s["traffic"])==(3,1,2,570084,60,2<<30)
+        assert run(overview=True)["current"]["net"] == s["net"]
         assert (s["reserved"],s["trials"],s["plan_cost"],s["usage_cost"],s["funded"])==(1,1,620000,84,1000000)
         assert "funded" not in run(plan=22)["current"]
         assert run(view="group")["total"]==2

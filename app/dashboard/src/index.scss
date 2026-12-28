@@ -325,7 +325,7 @@ button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
 button.workspace-stat { cursor: pointer; transition: background-color 120ms ease; }
 .workspace-stat:focus-visible { outline: 2px solid var(--panel-accent); outline-offset: -3px; }
 @media (hover: hover) and (pointer: fine) { button.workspace-stat:hover { background: var(--panel-row-hover); } }
-@media (max-width: 30em) { .workspace-stat { padding: 10px 12px; border-bottom: 1px solid var(--panel-border); } }
+@media (max-width: 30em) { .workspace-stat { padding: 5px 6px; border-bottom: 1px solid var(--panel-border); } }
 
 /* Cards size against the actual available workspace, not the viewport. */
 .user-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(320px, calc((100% - 24px) / 3))), 1fr)); gap: 12px; padding: 8px; align-items: stretch; }
@@ -688,3 +688,12 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
 
 .operations-mobile-drawer > .chakra-modal__header { padding-block-start:max(16px, env(safe-area-inset-top)); }
 .operations-mobile-drawer > .chakra-modal__body { padding-block-end:max(24px, env(safe-area-inset-bottom)); }
+@media (max-width: 47.99em) {
+  .workspace-summary button.workspace-stat {
+    display:flex; align-items:center; justify-content:space-between;
+    min-height:44px; padding:4px 7px; gap:3px;
+  }
+  .workspace-summary button.workspace-stat p:last-child {font-size: 15px;}
+  .workspace-summary button.workspace-stat:first-child {justify-content:center; gap:12px;}
+  .workspace-summary > div:nth-child(2) > div {padding-block:3px; line-height:1.45;}
+}

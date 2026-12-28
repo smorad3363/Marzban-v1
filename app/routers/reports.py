@@ -169,7 +169,7 @@ def report(period: Literal["today","yesterday","week","month","quarter","custom"
            interval: Literal["day","week","month"]="day", unit: str="",
            sort: Literal["at","net","sales","volume","traffic","days"]="at",
            asc: bool=False, offset: int=Query(0,ge=0), limit: int=Query(25,ge=1,le=100),
-           excel: bool=False, db=Depends(get_db), admin=Depends(Admin.get_current)):
+           overview: bool=False, excel: bool=False, db=Depends(get_db), admin=Depends(Admin.get_current)):
     owner, root, _, ids = scope(db,admin,selected,branch)
     a,b = window(period,start,end)
     lo,hi = local_day(a),local_day(b)
@@ -182,6 +182,8 @@ def report(period: Literal["today","yesterday","week","month","quarter","custom"
             base=base.filter(key==value)
     q = base.filter(F.created_at>=lo,F.created_at<hi)
     metrics = summary(root)
+    if overview and not excel:
+        return {"current": dict(q.with_entities(*metrics).one()._mapping)}
     def aggregate(by, ranking=False):
         if by=="admin":
             key,name=F.admin_id,A.username
