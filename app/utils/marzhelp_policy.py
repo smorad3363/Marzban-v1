@@ -115,6 +115,8 @@ def validate_plan_only_direct_edit(
         return
     target_settings = _settings(db, dbuser.admin_id)
     actor_settings = _settings(db, getattr(actor, "id", None)) if actor is not None else target_settings
+    if target_settings and target_settings.money_billing_enabled and target_settings.billing_mode == "ALLOCATED_TRAFFIC" and "data_limit" in changed and not modify.data_limit:
+        raise MarzhelpPolicyError("volume_required", "Choose a volume service")
     if not any(
         settings is not None and (
             settings.user_creation_mode_id == PLAN_ONLY_MODE_ID
@@ -170,9 +172,13 @@ def restricted_create_payload(settings: MarzhelpAdminSettings, user: Any):
     if mode not in {
         admin_billing.BillingMode.USED_TRAFFIC,
         admin_billing.BillingMode.ALLOCATED_TRAFFIC,
+        admin_billing.BillingMode.USER_CREDIT,
     }:
         return user
     injected = sorted(RESTRICTED_CREATE_FIELDS & set(user.model_fields_set))
+    unlimited = not user.data_limit and mode in (admin_billing.BillingMode.USER_CREDIT, admin_billing.BillingMode.USED_TRAFFIC)
+    if unlimited:
+        injected = [key for key in injected if key != "concurrent_user_limit"]
     if injected:
         raise MarzhelpPolicyError(
             "protected_create_fields",
@@ -218,6 +224,8 @@ def restricted_create_payload(settings: MarzhelpAdminSettings, user: Any):
         # Least-privilege deterministic policy; client cannot select or inject it.
         concurrent_user_limit = min(allowed_limits)
 
+    if unlimited:
+        concurrent_user_limit = user.concurrent_user_limit or concurrent_user_limit or 1
     return UserCreate(
         username=user.username,
         data_limit=user.data_limit,

@@ -403,6 +403,7 @@ def test_restricted_raw_endpoint_creates_from_simple_fields(db, monkeypatch, bil
     from app.db.models import OwnerDurationPreset
     session.add_all([OwnerDurationPreset(duration_days=30, multiplier_basis_points=10000, enabled=True), OwnerDurationPreset(duration_days=60, multiplier_basis_points=13000, enabled=True)])
     settings.money_balance_toman = 10000
+    settings.used_traffic_price_per_gib_toman = 1000
     session.get(AdminHierarchySettings, 1).enabled = True
     session.commit()
     request = Request(
@@ -557,7 +558,7 @@ def test_owner_delegated_form_billing_is_atomic(db, monkeypatch, mode, waive, ch
     assert settings.money_balance_toman==10000-charge
     assert settings.user_count_used==1 and settings.user_limit==4
     assert settings.provisioning_volume_used==2*1024**3
-    assert settings.used_traffic==(2*1024**3 if mode=="ALLOCATED_TRAFFIC" else 0)
+    assert settings.used_traffic==0  # Monetary allocation does not also consume traffic credit.
     assert session.query(MarzhelpAccountingTransaction).filter_by(admin_id=child.id,operation_type="create").count()==1
     entries=session.query(AdminMoneyTransaction).filter_by(user_id=user.id).all()
     assert len(entries)==bool(charge)
@@ -621,3 +622,93 @@ def test_non_owner_cannot_delegate_or_waive(db,monkeypatch):
     assert session.query(User).count()==0
     with pytest.raises(admin_hierarchy.HierarchyError,match="Only Owner"):
         admin_plans.create_user_from_plan(session,actor=child,target=owner,waive_purchase=True,plan_id=1,username="unauthorized",status="active",note=None,idempotency_key="unauthorized-test",access_group_id=group.id)
+
+
+@pytest.mark.parametrize("mode,volume,seats,charge,spent", [
+    ("USER_CREDIT",0,3,0,135),
+    ("USED_TRAFFIC",0,2,0,0),
+    ("USED_TRAFFIC",2**30,None,0,0),
+    ("ALLOCATED_TRAFFIC",2**30,None,1000,0),
+])
+def test_custom_sales_matrix(db,monkeypatch,mode,volume,seats,charge,spent):
+    from datetime import datetime, timezone
+    from app.routers.admin_hierarchy import get_access_groups, sales_options
+    session,_=db
+    owner,child,settings,tag,group=_delegated_fixture(session,monkeypatch,mode)
+    settings.user_creation_mode_id=3
+    settings.money_billing_enabled=mode!="USER_CREDIT"
+    group.billing_rates={"usage":3000,"allocated":1000,"overrides":{}}
+    session.commit()
+    auth=APIAdmin(username=child.username)
+    groups=get_access_groups(session,auth,purpose="form")
+    assert len(groups)==1 and groups[0].allowed_admin_ids==[] and not groups[0].hosts
+    assert ("unlimited" if not volume else "volume") in groups[0].form_kinds
+    summary=sales_options(session,auth)
+    assert summary["billing_mode"]==mode and "multiplier" not in str(summary)
+    request=Request({"type":"http","method":"POST","path":"/api/user","headers":[]})
+    fields={"concurrent_user_limit":seats} if seats else {}
+    days=45 if mode=="USER_CREDIT" else 30
+    payload=UserCreate(username="allowed",access_group_id=group.id,data_limit=volume,
+                       expire=int(datetime.now(timezone.utc).timestamp())+days*86400,**fields)
+    result=add_user(request,payload,BackgroundTasks(),session,auth)
+    assert "duration_multiplier_basis_points" not in result.model_dump()
+    assert result.concurrent_user_limit==seats and settings.spent_days==spent
+    assert settings.money_balance_toman==10000-charge
+    settings.user_creation_mode_id=2
+    session.commit()
+    assert not get_access_groups(session,auth,purpose="form")
+    with pytest.raises(HTTPException) as exc:
+        add_user(request,payload.model_copy(update={"username":"denied"}),BackgroundTasks(),session,auth)
+    assert exc.value.status_code==403 and session.query(User).count()==1
+
+
+@pytest.mark.parametrize("mode,volume", [("ALLOCATED_TRAFFIC",0),("USER_CREDIT",1024)])
+def test_wrong_product_kind_never_commits(db,monkeypatch,mode,volume):
+    from datetime import datetime, timezone
+    session,_=db
+    owner,child,settings,tag,group=_delegated_fixture(session,monkeypatch,mode)
+    settings.user_creation_mode_id=3
+    session.commit()
+    with pytest.raises(HTTPException) as exc:
+        add_user(Request({"type":"http","method":"POST","path":"/api/user","headers":[]}),
+                 UserCreate(username="wrong",data_limit=volume,access_group_id=group.id,
+                            expire=int(datetime.now(timezone.utc).timestamp())+30*86400),
+                 BackgroundTasks(),session,APIAdmin(username=child.username))
+    assert exc.value.status_code==403
+    assert session.query(User).count()==0 and settings.spent_days==0
+
+
+def test_bot_only_sees_authorized_products_and_current_prices(db,monkeypatch):
+    from app.routers.admin_hierarchy import sales_options
+    from app.utils import tariff_catalog as catalog
+    from app.utils.tariff_policy import PlanTerms,SaleState
+    from app.db.models import AdminUserPlanAccess,AdminUserPlanPrice
+    session,_=db
+    owner,child,settings,tag,group=_delegated_fixture(session,monkeypatch,"ALLOCATED_TRAFFIC",True)
+    bot=APIAdmin(username=child.username,auth_method="automation",api_scopes={"account:read"})
+    with pytest.raises(HTTPException):
+        sales_options(session,bot)
+    bot.api_scopes.update({"plans:read","users:write"})
+    def offer(name,volume):
+        terms=PlanTerms(owner.id,volume,30,None if volume else 2,"no_reset","replace","extend_max",False)
+        template,_=catalog.create_template(session,owner,name=name,terms=terms)
+        return catalog.create_offer(session,owner,template_id=template.id,group_id=group.id,
+                                    price_toman=45000,state=SaleState.ENABLED)
+    volume=offer("volume",1024)
+    unlimited=offer("unlimited",0)
+    for item in (volume,unlimited):
+        session.add(AdminUserPlanAccess(admin_id=child.id,plan_id=item.id))
+    session.add(AdminUserPlanPrice(admin_id=child.id,plan_id=volume.id,price_toman=54000,assigned_by_admin_id=owner.id))
+    session.commit()
+    data=sales_options(session,bot)
+    assert [(p["id"],p["price_toman"]) for p in data["create"]]==[(volume.id,54000)]
+    assert not data["can_create_form"] and "45000" not in str(data)
+    settings.billing_mode="USER_CREDIT"
+    settings.money_billing_enabled=False
+    session.commit()
+    data=sales_options(session,bot)
+    assert [(p["id"],p["price_toman"],p["time_cost_days"]) for p in data["renew"]]==[(unlimited.id,0,60)]
+    assert "45000" not in str(data) and "54000" not in str(data)
+    settings.access_group_ids=[]
+    session.commit()
+    assert not sales_options(session,bot)["groups"]

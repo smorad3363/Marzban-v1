@@ -43,3 +43,10 @@ def test_automation_token_scope_mapping_is_deny_by_default():
     assert Admin._required_api_scope("POST", "/api/user") == "users:write"
     assert Admin._required_api_scope("POST", "/api/admin-management/child/suspend") is None
     assert Admin._required_api_scope("GET", "/api/core") is None
+
+
+def test_automation_catalog_is_read_only():
+    assert Admin._required_api_scope("GET", "/api/account/sales") == "account:read"
+    for endpoint in ("/api/available-user-plans", "/api/access-groups"):
+        assert Admin._required_api_scope("GET",endpoint)=="plans:read"
+        assert Admin._required_api_scope("POST",endpoint) is None

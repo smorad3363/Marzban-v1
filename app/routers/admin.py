@@ -42,7 +42,7 @@ from app.models.admin import (
 )
 from app.models.user import UserStatus
 from app.device_limit.constants import SubscriptionMode
-from app.utils import access_groups, admin_hierarchy, admin_plans, marzhelp_policy, money_billing, owner_pricing, report, responses
+from app.utils import sales_policy, access_groups, admin_hierarchy, admin_plans, marzhelp_policy, money_billing, owner_pricing, report, responses
 from app.utils.admin_billing import BillingMode
 from app.utils.audit import (
     AuditLogService,
@@ -441,7 +441,7 @@ def get_admin_capabilities(
                 BillingMode.ALLOCATED_TRAFFIC,
                 BillingMode.USER_CREDIT,
             ],
-            allowed_child_user_creation_modes=[admin_hierarchy.PLAN_ONLY, admin_hierarchy.FREE_FORM],
+            allowed_child_user_creation_modes=[admin_hierarchy.PLAN_ONLY, admin_hierarchy.BOTH, admin_hierarchy.FORM_ONLY],
             can_delegate_plan_management=True,
         )
     settings = db.get(MarzhelpAdminSettings, dbadmin.id)
@@ -478,9 +478,9 @@ def get_admin_capabilities(
             db, dbadmin, settings
         ),
         allowed_child_user_creation_modes=(
-            [admin_hierarchy.PLAN_ONLY, admin_hierarchy.FREE_FORM]
-            if settings.user_creation_mode_id == admin_hierarchy.USER_CREATION_MODE_IDS[admin_hierarchy.FREE_FORM]
-            else [admin_hierarchy.PLAN_ONLY]
+            [admin_hierarchy.PLAN_ONLY, admin_hierarchy.BOTH, admin_hierarchy.FORM_ONLY]
+            if admin_hierarchy.allows_form_creation(settings) and admin_hierarchy.allows_plan_creation(settings)
+            else list(admin_hierarchy.creation_mode_capabilities(settings))
         ),
         can_delegate_plan_management=account_active and bool(settings.can_manage_plans),
     )
@@ -778,11 +778,7 @@ def create_managed_admin(
                 actor=actor,
                 parent=actor,
                 child_settings=settings,
-                mode=(
-                    admin_hierarchy.PLAN_ONLY
-                    if requested_mode == BillingMode.USER_CREDIT
-                    else new_admin.user_creation_mode
-                ),
+                mode=sales_policy.initial_mode(db, actor, new_admin, requested_mode),
                 can_manage_plans=False,
             )
             if new_admin.initial_money_credit_toman:
@@ -1123,8 +1119,6 @@ def modify_managed_admin(
                 parent=actor,
                 child_price_per_gib_toman=settings.used_traffic_price_per_gib_toman,
             )
-        if commercial_mode == BillingMode.USER_CREDIT:
-            requested_mode = admin_hierarchy.PLAN_ONLY
         requested_plan_management = False
         current_mode = (
             db.query(AdminUserCreationMode.code)

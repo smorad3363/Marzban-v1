@@ -13,17 +13,11 @@ import { useMutation, useQuery, useQueryClient } from "react-query";
 import { fetch } from "service/http";
 import {
   AccountSummary, AdminCapabilities, AdminPolicy, ManagedAdmin, ManagedAdminList, ManagedAdminPayload,
-  AccessGroup, PlanCategory, SubscriptionMode,
+  AccessGroup, PlanCategory,
 } from "types/Admin";
 import { localizedApiError } from "utils/apiError";
 type BillingMode = NonNullable<AdminPolicy["billing_mode"]>;
 type UserCreationMode = "FORM_ONLY" | "PLAN_ONLY" | "BOTH";
-
-const creationModeLabels: Record<UserCreationMode, { title: string; help: string }> = {
-  FORM_ONLY: { title: "فقط فرم دلخواه", help: "ادمین فقط با فرم دستی و محدودیت‌های واگذارشده کاربر می‌سازد." },
-  PLAN_ONLY: { title: "فقط پلن", help: "ادمین فقط از پلن‌های قابل استفاده در محدوده خودش کاربر می‌سازد." },
-  BOTH: { title: "هر دو روش", help: "ادمین هم فرم دلخواه و هم پلن‌های مجاز را برای ساخت کاربر در اختیار دارد." },
-};
 
 const billingLabels: Record<BillingMode, { title: string; help: string }> = {
   USED_TRAFFIC: { title: "بر اساس حجم مصرفی", help: "اعتبار با مصرف واقعی کاربران این شاخه کم می‌شود." },
@@ -40,7 +34,6 @@ const canonicalOwnerBillingModes: BillingMode[] = [
 const accessPolicyOptions = [
   { key: "prevent_user_deletion", label: "admins.preventDelete", help: "admins.preventDeleteHelp" },
   { key: "prevent_user_reset", label: "admins.preventReset", help: "admins.preventResetHelp" },
-  { key: "prevent_unlimited_traffic", label: "admins.preventUnlimited", help: "admins.preventUnlimitedHelp" },
 ] as const;
 
 const emptyPolicy = (): AdminPolicy => ({
@@ -156,6 +149,9 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
       }
       queryClient.invalidateQueries("admin-management");
       queryClient.invalidateQueries("access-groups");
+      queryClient.invalidateQueries("account-summary");
+      queryClient.invalidateQueries("admin-capabilities");
+      queryClient.invalidateQueries("available-user-plans");
       queryClient.invalidateQueries("access-group-admin-options");
       queryClient.invalidateQueries("admin-hierarchy-tree");
       queryClient.invalidateQueries("admin-capabilities");
@@ -225,16 +221,14 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
     setForm((current) => ({
       ...current,
       initial_money_credit_toman: mode === "USER_CREDIT" ? 0 : current.initial_money_credit_toman,
-      user_creation_mode: mode === "USER_CREDIT"
-        ? "PLAN_ONLY"
-        : current.user_creation_mode === "FREE_FORM" ? "FORM_ONLY" : current.user_creation_mode,
+      user_creation_mode: parentFormOnly ? "FORM_ONLY" : mode === "USED_TRAFFIC" && bothAllowed ? "BOTH" : "PLAN_ONLY",
       can_manage_plans: mode === "USED_TRAFFIC" ? false : current.can_manage_plans,
       can_create_allocated_children: mode === "USED_TRAFFIC" && current.can_create_allocated_children,
       policy: {
         ...current.policy, billing_mode: mode,
         calculate_volume: mode === "ALLOCATED_TRAFFIC" ? "created_traffic" : "used_traffic",
         total_traffic: null, max_users: null, device_capacity_limit: null,
-        allowed_subscription_modes: mode === "USER_CREDIT" ? ["unlimited_traffic_limited_devices","unlimited_traffic_unlimited_devices"] : emptyPolicy().allowed_subscription_modes,
+        allowed_subscription_modes: mode === "USER_CREDIT" ? ["unlimited_traffic_limited_devices"] : mode === "ALLOCATED_TRAFFIC" ? ["limited_traffic_unlimited_devices","limited_traffic_limited_devices"] : emptyPolicy().allowed_subscription_modes,
       },
     }));
   };
@@ -244,16 +238,9 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
     ? "FORM_ONLY"
     : form.user_creation_mode;
   const parentCreationMode = accountQuery.data?.user_creation_mode;
-  const allowedCreationModes: UserCreationMode[] = mode === "USER_CREDIT"
-    ? ["PLAN_ONLY"]
-    : accountQuery.data?.role === "OWNER"
-      ? ["FORM_ONLY", "PLAN_ONLY", "BOTH"]
-      : parentCreationMode === "BOTH"
-        ? ["FORM_ONLY", "PLAN_ONLY", "BOTH"]
-        : parentCreationMode === "FREE_FORM" || parentCreationMode === "FORM_ONLY"
-          ? ["FORM_ONLY"]
-          : ["PLAN_ONLY"];
-
+  const parentFormOnly = accountQuery.data?.role !== "OWNER" && (parentCreationMode === "FREE_FORM" || parentCreationMode === "FORM_ONLY");
+  const bothAllowed = accountQuery.data?.role === "OWNER" || parentCreationMode === "BOTH";
+  const allowedCreationModes: UserCreationMode[] = bothAllowed ? ["BOTH","PLAN_ONLY","FORM_ONLY"] : parentFormOnly ? ["FORM_ONLY"] : ["PLAN_ONLY"];
   const showWarning = (title: string) => { setSaveError(title); return false; };
   const validate = () => {
     if (!form.username.trim()) return showWarning("نام کاربری را وارد کنید");
@@ -317,10 +304,6 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
     setPolicy("allowed_user_limits", [...new Set([...form.policy.allowed_user_limits, value])].sort((a, b) => a - b));
     setNewUserLimit("");
   };
-  const toggleSubscriptionMode = (mode: SubscriptionMode, checked: boolean) => setPolicy("allowed_subscription_modes", checked
-    ? [...new Set([...form.policy.allowed_subscription_modes, mode])]
-    : form.policy.allowed_subscription_modes.filter((value) => value !== mode));
-
   const parsedCreditAmount = Number(creditAmount);
   const creditAmountValid = Number.isInteger(parsedCreditAmount) && parsedCreditAmount > 0;
   const adjustCredit = (operation: "grant" | "reclaim") => {
@@ -330,18 +313,13 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
   };
   const displayedBalance = `${(creditBalance || 0).toLocaleString("fa-IR")} تومان`;
   const apiAllowedModes = capabilitiesQuery.data?.allowed_child_billing_modes || [];
-  const visibleApiModes = apiAllowedModes.filter(item => canonicalOwnerBillingModes.includes(item));
+  const visibleApiModes = apiAllowedModes.filter(item => canonicalOwnerBillingModes.includes(item) && !(parentFormOnly && item==="USER_CREDIT"));
   const allowedModes: BillingMode[] = visibleApiModes.length > 0
     ? visibleApiModes
     : accountQuery.data?.role === "OWNER"
       ? canonicalOwnerBillingModes
       : [];
   const hierarchyReady = capabilitiesQuery.data?.hierarchy_enabled !== false;
-  const subscriptionModes: SubscriptionMode[] = [
-    "limited_traffic_unlimited_devices", "unlimited_traffic_limited_devices",
-    "limited_traffic_limited_devices", "unlimited_traffic_unlimited_devices",
-  ];
-
   return (
     <Modal isOpen={isOpen} onClose={() => { if (!mutation.isLoading) onClose(); }} closeOnOverlayClick={!mutation.isLoading} closeOnEsc={!mutation.isLoading} size="5xl" scrollBehavior="inside" initialFocusRef={usernameRef} isCentered>
       <ModalOverlay bg="var(--panel-overlay)" backdropFilter="blur(4px)" />
@@ -395,16 +373,15 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
                 </Box>
 
                 <Box mt={4} pt={4} borderTopWidth="1px" borderColor="var(--panel-border)">
-                  <Text fontSize="sm" fontWeight="700">روش ساخت کاربر</Text>
-                  <Text mt={1} color="var(--panel-text-muted)" fontSize="xs">مشخص کنید این ادمین با فرم دلخواه، پلن‌های مجاز یا هر دو روش بتواند کاربر بسازد.</Text>
-                  <SimpleGrid mt={2} columns={{ base: 1, md: Math.min(Math.max(allowedCreationModes.length, 1), 3) }} gap={2}>
-                    {allowedCreationModes.map((item) => (
-                      <Button key={item} type="button" minH="66px" h="auto" py={2.5} px={3} whiteSpace="normal" textAlign="start" justifyContent="flex-start" variant={normalizedCreationMode === item ? "solid" : "outline"} colorScheme={normalizedCreationMode === item ? "primary" : "gray"} onClick={() => setField("user_creation_mode", item)}>
-                        <Box><Text fontWeight="700">{creationModeLabels[item].title}</Text><Text mt={1} fontSize="xs" fontWeight="400" opacity={0.78}>{creationModeLabels[item].help}</Text></Box>
-                      </Button>
-                    ))}
-                  </SimpleGrid>
-                  {mode === "USER_CREDIT" && <Text mt={1} fontSize="sm">فقط پلن نامحدود. هر ۳۰ روز یک اعتبار است و ۴۵ روز، ۱٫۵ اعتبار مصرف می‌کند.</Text>}
+                  <Checkbox minH="40px" isChecked={normalizedCreationMode !== "PLAN_ONLY"}
+                    isDisabled={!billingMode || !bothAllowed}
+                    onChange={e=>setField("user_creation_mode",e.target.checked?"BOTH":"PLAN_ONLY")}>
+                    اجازه ساخت از فرم آزاد
+                  </Checkbox>
+                  <Text mt={1} color="var(--panel-text-muted)" fontSize="sm">
+                    {normalizedCreationMode==="FORM_ONLY"?"فقط فرم آزاد":normalizedCreationMode==="BOTH"?"پلن و فرم آزاد":"فقط پلن"}
+                    {billingMode && (mode==="USER_CREDIT"?" · نامحدود با اعتبار زمانی":mode==="ALLOCATED_TRAFFIC"?" · فقط حجمی":" · حجمی و نامحدود")}
+                  </Text>
                 </Box>
 
                 <Box mt={4} pt={4} borderTopWidth="1px" borderColor="var(--panel-border)">
@@ -502,7 +479,6 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
                     <Section title="ورودی‌های مجاز"><Checkbox isChecked={form.policy.all_inbounds} onChange={(e) => setPolicy("all_inbounds", e.target.checked)}>همه ورودی‌ها</Checkbox>{!form.policy.all_inbounds && <Stack mt={3}><Input value={inboundSearch} onChange={(e) => setInboundSearch(e.target.value)} placeholder="جست‌وجوی ورودی" /><Stack maxH="180px" overflowY="auto">{availableInbounds.map((item) => <Checkbox key={item.tag} minH="40px" isChecked={form.policy.allowed_inbounds.includes(item.tag)} onChange={(e) => toggleInbound(item.tag, e.target.checked)}><Text dir="ltr">{item.tag}</Text></Checkbox>)}</Stack></Stack>}</Section>
                     <Section title="تعداد دستگاه قابل انتخاب"><Checkbox isChecked={form.policy.all_user_limits} onChange={(e) => setPolicy("all_user_limits", e.target.checked)}>بدون محدودیت انتخاب</Checkbox>{!form.policy.all_user_limits && <Stack mt={3}><HStack><Input type="number" min={1} dir="ltr" value={newUserLimit} onChange={(e) => setNewUserLimit(e.target.value)} /><Button type="button" onClick={addUserLimit}>افزودن</Button></HStack><Flex gap={2} wrap="wrap">{form.policy.allowed_user_limits.map((limit) => <Tag key={limit}><TagLabel>{limit}</TagLabel><TagCloseButton onClick={() => setPolicy("allowed_user_limits", form.policy.allowed_user_limits.filter((value) => value !== limit))} /></Tag>)}</Flex></Stack>}</Section>
                   </SimpleGrid>
-                  <Section title="نوع اشتراک‌های مجاز"><SimpleGrid columns={{ base: 1, md: 2 }} gap={2}>{subscriptionModes.filter(item=>mode!=="USER_CREDIT"||item.startsWith("unlimited_traffic")).map((item) => <Checkbox key={item} minH="42px" isChecked={form.policy.allowed_subscription_modes.includes(item)} onChange={(e) => toggleSubscriptionMode(item, e.target.checked)}>{t(`admins.subscriptionMode.${item}`)}</Checkbox>)}</SimpleGrid></Section>
                   <SimpleGrid columns={{ base: 1, md: 3 }} gap={2}>{accessPolicyOptions.map((item) => <HStack key={item.key} className="console-option-row" align="start" gap={2}><Box pe={2}><Text fontSize="sm">{t(item.label)}</Text><Text mt={1} fontSize="xs" color="var(--panel-text-muted)">{t(item.help)}</Text></Box><Switch flexShrink={0} isChecked={Boolean(form.policy[item.key])} onChange={(e) => setPolicy(item.key, e.target.checked as never)} /></HStack>)}</SimpleGrid>
                 </Stack>
               </Box>

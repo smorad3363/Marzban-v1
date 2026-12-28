@@ -384,7 +384,11 @@ def effective_plans_query(db: Session, actor: Admin):
         and admin_billing.billing_mode(settings) in money_billing.PRICED_PLAN_MODES
         and not db.query(AdminPlanCategoryAccess).filter_by(admin_id=actor.id).first()
     ):
-        return query
+        # Legacy open sale applies only to offers without category or grants.
+        public = and_(AdminUserPlan.category_id.is_(None), ~exists().where(
+            AdminUserPlanAccess.plan_id == AdminUserPlan.id))
+    else:
+        public = False
     direct = exists().where(
         and_(
             AdminUserPlanAccess.plan_id == AdminUserPlan.id,
@@ -410,7 +414,7 @@ def effective_plans_query(db: Session, actor: Admin):
         )
     )
     query = query.filter(
-        or_(AdminUserPlan.owner_admin_id == actor.id, category_access, direct, inherited)
+        or_(AdminUserPlan.owner_admin_id == actor.id, category_access, direct, inherited, public)
     )
     return query
 
@@ -779,6 +783,8 @@ def create_user_from_plan(
                                          operation=Operation.CREATE)
     if offer is not None:
         plan, version = offer.legacy_plan, offer.legacy_version
+    from app.utils import sales_policy
+    sales_policy.require_plan(db, beneficiary, version, access_group_id, trial=plan.is_trial)
     if plan.is_trial:
         replay = find_replay()
         if replay:
@@ -968,6 +974,8 @@ def _renew_user_from_plan_once(
         .one()
     )
     mode = admin_billing.billing_mode(settings)
+    from app.utils import sales_policy
+    sales_policy.require_plan(db, db.get(Admin, user.admin_id), version, access_group_id, trial=plan.is_trial, renewal=True)
     try:
         admin_billing.strategy_for(settings).validate_plan(version.concurrent_user_limit)
     except admin_billing.BillingModeError as exc:

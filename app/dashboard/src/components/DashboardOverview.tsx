@@ -1,3 +1,4 @@
+import { canCreateForm, canCreatePlan } from "./salesAccess";
 import { EmptyState, Metric, PageHeader, SectionHeader, Surface, useChartPalette } from "design-system/Console";
 import {
   Alert,
@@ -235,8 +236,8 @@ export const DashboardOverview: FC<{ embedded?: boolean }> = ({ embedded = false
   const quota = capabilities.data?.quota;
   const trialRemaining = accountData ? Math.max(Number(accountData.trial_quota || 0) - Number(accountData.trials_used || 0), 0) : 0;
   const accountActive = accountData?.account_status === "ACTIVE";
-  const canFreeForm = Boolean(accountActive && accountData?.billing_mode !== "USER_CREDIT" && ["FREE_FORM", "FORM_ONLY", "BOTH"].includes(accountData?.user_creation_mode || ""));
-  const canPlan = Boolean(accountActive && (accountData?.billing_mode === "USER_CREDIT" || ["PLAN_ONLY", "BOTH"].includes(accountData?.user_creation_mode || "")));
+  const canFreeForm = Boolean(accountActive && canCreateForm(accountData));
+  const canPlan = Boolean(accountActive && (canCreatePlan(accountData)));
 
   return (
     <Stack spacing={4} dir="rtl" aria-live="polite">

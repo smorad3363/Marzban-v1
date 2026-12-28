@@ -20,7 +20,7 @@ export const usePlanCreation = ({ isOpen, onClose, ownerAdmin, billingMode, user
   const priced = (ownerAdmin ? billingMode : account.data?.billing_mode) === "ALLOCATED_TRAFFIC";
   const request = useRef<{ key: string; id: string } | null>(null);
   const toast = useToast();
-  const groups = useQuery<AccessGroup[]>(["access-groups", ownerAdmin || "self"], () => ownerAdmin ? fetch("/access-groups", { query: { owner_admin: ownerAdmin } }) : fetch("/access-groups"), { enabled: isOpen });
+  const groups = useQuery<AccessGroup[]>(["access-groups", "create", ownerAdmin || "self"], () => fetch("/access-groups", { query: { purpose:"create", ...(ownerAdmin?{owner_admin:ownerAdmin}:{}) } }), { enabled: isOpen,refetchOnMount:"always" });
   const plans = useQuery<AvailableUserPlan[]>(["available-user-plans", ownerAdmin || "self", groupId, "create"], () => fetch("/available-user-plans", { query: { ...(ownerAdmin ? { owner_admin: ownerAdmin } : {}), access_group_id: Number(groupId), operation: "create" } }), { enabled: isOpen && !!groupId });
   useEffect(() => { setPlanId(""); setGroupId(""); setWaivePurchase(false); request.current = null; create.reset(); }, [isOpen, ownerAdmin]);
   useEffect(() => { setPlanId(""); }, [groupId, ownerAdmin]);

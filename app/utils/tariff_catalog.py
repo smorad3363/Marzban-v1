@@ -432,6 +432,13 @@ def eligible_plans(db: Session, actor: Admin, plans, *, group_id: int | None,
         tariff = db.get(PlanTariff, plan.id)
         if tariff is None:
             if not catalog_enabled(db, plan.owner_admin_id):
+                from app.utils import sales_policy
+                from app.db.models import AdminUserPlanVersion
+                try:
+                    sales_policy.require_plan(db, actor, db.get(AdminUserPlanVersion, plan.current_version_id),
+                                              group_id, trial=plan.is_trial, renewal=operation != Operation.CREATE)
+                except admin_hierarchy.HierarchyError:
+                    continue
                 result.append(plan)
             continue
         if tariff.access_group_id not in group_ids:
@@ -445,14 +452,13 @@ def eligible_plans(db: Session, actor: Admin, plans, *, group_id: int | None,
             if exc.code in ("tariff_unavailable", "tariff_renew_only"):
                 continue
             raise
-        if account and account.billing_mode == "USER_CREDIT":
-            from app.db.models import AdminUserPlanVersion
-            if plan.is_trial or db.get(AdminUserPlanVersion, plan.current_version_id).data_limit:
-                continue
-        if account and account.billing_mode == "USED_TRAFFIC":
-            from app.utils.group_billing import rate
-            if rate(db, account, tariff.access_group_id, "usage", required=False) is None:
-                continue
+        from app.utils import sales_policy
+        from app.db.models import AdminUserPlanVersion
+        try:
+            sales_policy.require_plan(db, actor, db.get(AdminUserPlanVersion, plan.current_version_id),
+                                      tariff.access_group_id, trial=plan.is_trial, renewal=operation != Operation.CREATE)
+        except admin_hierarchy.HierarchyError:
+            continue
         result.append(plan)
     return result
 
@@ -473,6 +479,8 @@ def record_purchase(db: Session, *, offer: ResolvedOffer | None, assignment,
     from app.utils import money_billing
     db.flush()
     quoted = (billing or {}).get("buyer_price_toman")
+    if (billing or {}).get("settlement") in ("time", "usage"):
+        quoted = 0
     if quoted is None:
         quoted = money_billing.effective_plan_price(
             db, buyer, offer.legacy_plan, offer.legacy_version)

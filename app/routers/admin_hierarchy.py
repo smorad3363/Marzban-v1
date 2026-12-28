@@ -8,7 +8,7 @@ from sqlalchemy.orm import noload
 
 from app import xray
 from app.db import Session, crud, get_db
-from app.utils import group_billing
+from app.utils import group_billing, sales_policy
 from app.db.models import (
     AccessGroup,
     Admin as DBAdmin,
@@ -582,7 +582,7 @@ def create_child(
             actor=actor,
             parent=parent,
             child_settings=settings,
-            mode=values.user_creation_mode,
+            mode=sales_policy.initial_mode(db, actor, values, values.billing_mode),
             can_manage_plans=values.can_manage_plans,
         )
         if values.initial_credit and values.billing_mode != admin_billing.BillingMode.USER_CREDIT:
@@ -1591,7 +1591,13 @@ def account_summary(
     if not namespace_prefix:
         namespace_prefix = marzhelp_policy.ensure_admin_namespace_prefix(db, actor)
         db.commit()
+    owner = admin_hierarchy.is_owner(db, actor)
+    writable = account_status == admin_hierarchy.ACTIVE and (admin.auth_method != "automation" or "users:write" in admin.api_scopes)
+    enabled = writable and bool(settings and not settings.prevent_user_creation)
     return AccountSummary(
+        can_create_plan=writable and (owner or (enabled and admin_hierarchy.allows_plan_creation(settings))),
+        can_create_form=writable and (owner or (enabled and admin_hierarchy.allows_form_creation(settings)
+                       and settings.billing_mode != "SEAT_CREDIT")),
         username=actor.username,
         user_namespace_prefix=namespace_prefix,
         role=admin_hierarchy.OWNER if admin_hierarchy.is_owner(db, actor) else admin_hierarchy.ADMIN,
@@ -1706,13 +1712,16 @@ def get_available_user_plan_summaries(
                                               operation=Operation(operation))
     except admin_hierarchy.HierarchyError as exc:
         _raise_domain(exc)
+    policy = db.get(MarzhelpAdminSettings, actor.id)
     return [
         PlanSummary(
+            time_cost_days=(plan.version.duration_days * (plan.version.concurrent_user_limit or 1)
+                            if policy and policy.billing_mode == "USER_CREDIT" else None),
             id=plan.id,
             name=plan.name,
             data_limit=plan.version.data_limit,
             duration_days=plan.version.duration_days,
-            price_toman=plan.effective_price_toman,
+            price_toman=sales_policy.sale_price(db, actor, plan.effective_price_toman),
             concurrent_user_limit=plan.version.concurrent_user_limit,
         )
         for plan in admin_plans.plan_responses(db, plans, actor=actor)
@@ -1841,9 +1850,69 @@ def get_access_groups(
     db: Session = Depends(get_db),
     admin: Admin = Depends(Admin.get_current),
     owner_admin: str | None = None,
+    purpose: Literal["form", "create", "renew", "all"] = "all",
 ):
+    from app.db.tariff_models import PlanTariff
+    from app.utils import tariff_catalog
+    from app.utils.tariff_policy import Operation
     actor = _provisioning_target(db, _db_actor(db, admin), owner_admin)
-    return [access_groups.response(db, group) for group in access_groups.list_groups(db, actor)]
+    groups = access_groups.list_groups(db, actor)
+    owner = admin_hierarchy.is_owner(db, actor)
+    if owner and purpose in ("all", "form") and admin.auth_method != "automation":
+        return [access_groups.response(db, group) for group in groups]
+    policy = db.get(MarzhelpAdminSettings, actor.id)
+    allowed = set()
+    if purpose != "form":
+        plans = admin_plans.effective_plans_query(db, actor).all()
+        operations = ("create", "renew") if purpose == "all" else (purpose,)
+        ids = {p.id for op in operations for p in tariff_catalog.eligible_plans(
+            db, actor, plans, group_id=None, operation=Operation(op))}
+        if ids:
+            allowed = {r[0] for r in db.query(PlanTariff.access_group_id).filter(PlanTariff.id.in_(ids))}
+    result = []
+    for group in groups:
+        kinds = sales_policy.form_kinds(db, policy, group.id) if purpose in ("all", "form") else []
+        if not kinds and group.id not in allowed:
+            continue
+        price = None
+        if kinds and policy.billing_mode in ("USED_TRAFFIC","ALLOCATED_TRAFFIC"):
+            price = group_billing.rate(db, policy, group.id, "usage" if policy.billing_mode == "USED_TRAFFIC" else "allocated")
+        result.append(AccessGroupResponse(id=group.id, name=group.name, owner_admin_id=None,
+            node_ids=[], inbounds=[], hosts={}, archived_at=None, description=None,
+            form_kinds=kinds, form_price_per_gib_toman=price))
+    return result
+
+
+@router.get("/account/sales")
+def sales_options(db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    """Read-only bot bootstrap, always scoped to the current identity."""
+    if admin.auth_method == "automation" and "plans:read" not in admin.api_scopes:
+        raise HTTPException(403, detail={"code": "api_scope_forbidden"})
+    actor = _db_actor(db, admin)
+    policy = db.get(MarzhelpAdminSettings, actor.id)
+    if not policy:
+        raise HTTPException(403, detail={"code": "policy_missing"})
+    if admin_hierarchy.effective_account_status_code(db, actor.id) != admin_hierarchy.ACTIVE:
+        raise HTTPException(403, detail={"code": "account_read_only"})
+    groups = get_access_groups(db, admin)
+    from app.db.tariff_models import PlanTariff
+    mapping = {i:g for i,g in db.query(PlanTariff.id,PlanTariff.access_group_id).filter(
+        PlanTariff.access_group_id.in_([group.id for group in groups]))}
+    def offers(operation):
+        return [dict(plan.model_dump(), access_group_id=mapping[plan.id])
+                for plan in get_available_user_plan_summaries(db, admin, operation=operation)
+                if plan.id in mapping]
+    creation = offers("create")
+    writable = admin.auth_method != "automation" or "users:write" in admin.api_scopes
+    return {"billing_mode":policy.billing_mode,
+            "can_create":writable and bool(creation or any(g.form_kinds for g in groups)),
+            "can_create_plan":writable and bool(creation),
+            "can_create_form":writable and any(g.form_kinds for g in groups),
+            "time_remaining_days":group_billing.available_days(policy) if policy.billing_mode=="USER_CREDIT" else None,
+            "balance_toman":policy.money_balance_toman if policy.money_billing_enabled else None,
+            "groups":[{"id":g.id,"name":g.name,"form_kinds":g.form_kinds,
+                       "form_price_per_gib_toman":g.form_price_per_gib_toman} for g in groups],
+            "create":creation, "renew":offers("renew")}
 
 
 @router.get("/owner/pricing", response_model=OwnerPricingResponse)

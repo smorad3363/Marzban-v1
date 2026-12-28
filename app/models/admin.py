@@ -164,6 +164,8 @@ class Admin(BaseModel):
     @staticmethod
     def _required_api_scope(method: str, path: str) -> Optional[str]:
         write = method.upper() not in {"GET", "HEAD", "OPTIONS"}
+        if path in {"/api/available-user-plans", "/api/access-groups"} and not write:
+            return "plans:read"
         if path.startswith("/api/account"):
             return "account:read"
         if path.startswith("/api/user-plans"):

@@ -119,7 +119,10 @@ def preview_selection(db: Session, actor: Admin | object, values: BulkSelectionR
         duration_change += duration_delta
         status_change = status or status_change
         settings = db.get(MarzhelpAdminSettings, user.admin_id) if user.admin_id else None
-        if settings and billing_mode(settings) == BillingMode.ALLOCATED_TRAFFIC and not admin_hierarchy.is_owner(db, dbactor):
+        if settings and (traffic_delta or duration_delta) and not admin_hierarchy.is_owner(db, dbactor):
+            if billing_mode(settings) == BillingMode.USER_CREDIT or not admin_hierarchy.allows_form_creation(settings):
+                raise BulkOperationError("plan_only_direct_edit_forbidden", "Use a plan renewal")
+        if settings and (traffic_delta or duration_delta) and billing_mode(settings) == BillingMode.ALLOCATED_TRAFFIC and not admin_hierarchy.is_owner(db, dbactor):
             cost_toman += owner_pricing.adjustment_price(
                 db, settings=settings, group_id=user.access_group_id, old_duration_days=user.form_duration_days, old_multiplier_basis_points=user.duration_multiplier_basis_points, old_limit=user.data_limit, new_limit=changes.get("data_limit", user.data_limit),
                 old_expire=user.expire, new_expire=changes.get("expire", user.expire),
@@ -180,7 +183,7 @@ def execute_selection(db: Session, actor: Admin | object, values: BulkSelectionR
                     crud.update_user(
                         db,
                         user,
-                        UserModify(next_plan=_next_plan_snapshot(user), **changes),
+                        UserModify(**changes),
                         commit=False,
                         actor=dbactor,
                     )
@@ -607,17 +610,6 @@ def create_admin_job(
         raise
 
 
-def _next_plan_snapshot(user: User):
-    if user.next_plan is None:
-        return None
-    return {
-        "data_limit": user.next_plan.data_limit,
-        "expire": user.next_plan.expire,
-        "add_remaining_traffic": user.next_plan.add_remaining_traffic,
-        "fire_on_either": user.next_plan.fire_on_either,
-    }
-
-
 def _mutate_user(db: Session, job: AdminBulkJob, target: AdminBulkJobTarget) -> tuple[str, dict]:
     actor = db.get(Admin, job.actor_admin_id)
     if actor is None:
@@ -678,7 +670,7 @@ def _mutate_user(db: Session, job: AdminBulkJob, target: AdminBulkJobTarget) -> 
     updated = crud.update_user(
         db,
         user,
-        UserModify(next_plan=_next_plan_snapshot(user), **changes),
+        UserModify(**changes),
         commit=False,
         actor=actor,
     )

@@ -201,8 +201,9 @@ export type AccessGroupNetworkOption = {
 };
 
 export type AccessGroup = {
+  form_kinds?: string[];
   id: number;
-  owner_admin_id: number;
+  owner_admin_id: number | null;
   name: string;
   description: string | null;
   node_ids: number[];
@@ -264,7 +265,7 @@ export type AdminCapabilities = {
   admin_creation_remaining: number | null;
   allowed_child_roles: Array<"ADMIN">;
   allowed_child_billing_modes: NonNullable<AdminPolicy["billing_mode"]>[];
-  allowed_child_user_creation_modes: Array<"FREE_FORM" | "PLAN_ONLY">;
+  allowed_child_user_creation_modes: Array<"FREE_FORM" | "FORM_ONLY" | "PLAN_ONLY" | "BOTH">;
   can_delegate_plan_management: boolean;
 };
 

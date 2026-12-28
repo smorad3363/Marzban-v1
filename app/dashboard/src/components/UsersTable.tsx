@@ -1,3 +1,4 @@
+import { canCreateForm, canCreatePlan } from "./salesAccess";
 import { TariffUserActions } from "components/plans/TariffUserActions";
 import {
   Badge,
@@ -828,12 +829,12 @@ const EmptySection: FC<{ isFiltered: boolean; readOnly: boolean }> = ({ isFilter
       <Text color="var(--panel-text-body)" maxW="52ch">
         {isFiltered ? t("usersTable.noUserMatched") : t("usersTable.noUser")}
       </Text>
-      {!readOnly && !isFiltered && account.data?.billing_mode !== "USER_CREDIT" && ["FREE_FORM", "FORM_ONLY", "BOTH"].includes(account.data?.user_creation_mode || "") && (
+      {!readOnly && !isFiltered && canCreateForm(account.data) && (
         <Button size="sm" colorScheme="primary" onClick={() => onCreateUser(true)}>
           {t("createUser")}
         </Button>
       )}
-      {!readOnly && !isFiltered && (account.data?.billing_mode === "USER_CREDIT" || ["PLAN_ONLY", "BOTH"].includes(account.data?.user_creation_mode || "")) && (
+      {!readOnly && !isFiltered && (canCreatePlan(account.data)) && (
         <Button onClick={() => setPlanCreateOpen(true)} size="sm" colorScheme="primary">
           ساخت کاربر از پلن
         </Button>

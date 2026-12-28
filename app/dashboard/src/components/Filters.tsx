@@ -1,3 +1,4 @@
+import { canCreateForm, canCreatePlan } from "./salesAccess";
 import {
   BoxProps,
   Button,
@@ -176,7 +177,7 @@ export const Filters: FC<FilterProps> = ({ ...props }) => {
             />
           </IconButton>
           {account.isLoading && <Button size="sm" minH="44px" px={5} isDisabled isLoading>بررسی دسترسی</Button>}
-          {accountActive && account.data?.billing_mode !== "USER_CREDIT" && ["FREE_FORM", "FORM_ONLY", "BOTH"].includes(account.data?.user_creation_mode || "") && <Button
+          {accountActive && canCreateForm(account.data) && <Button
             colorScheme="primary"
             size="sm"
             onClick={() => onCreateUser(true)}
@@ -186,7 +187,7 @@ export const Filters: FC<FilterProps> = ({ ...props }) => {
           >
             {t("createUser")}
           </Button>}
-          {accountActive && (account.data?.billing_mode === "USER_CREDIT" || ["PLAN_ONLY", "BOTH"].includes(account.data?.user_creation_mode || "")) && <Button
+          {accountActive && (canCreatePlan(account.data)) && <Button
             onClick={() => setPlanCreateOpen(true)}
             colorScheme="primary"
             size="sm"

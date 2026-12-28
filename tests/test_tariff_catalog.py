@@ -547,7 +547,7 @@ class PurchaseIntegrationTests(unittest.TestCase):
                             group_id=a_id,operation=Operation.RESERVE_RENEWAL)
                         args45=dict(actor=acct,user_id=u.id,plan_id=pid,access_group_id=a_id,
                             expected_tariff_version_id=resolved.tariff_version.id,
-                            expected_price_toman=550000,idempotency_key="reserve-45-days")
+                            expected_price_toman=0,idempotency_key="reserve-45-days")
                         queued,_=tariff_reservation.reserve(db,**args45)
                         db.commit()
                         self.assertEqual(available_days(wallet),30)

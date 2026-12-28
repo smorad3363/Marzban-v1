@@ -242,6 +242,8 @@ class BulkDisableRequest(BaseModel):
 
 
 class AccountSummary(BaseModel):
+    can_create_plan: bool = False
+    can_create_form: bool = False
     time_remaining_days: Optional[int] = None
     username: str
     user_namespace_prefix: str
@@ -353,6 +355,7 @@ class PlanResponse(BaseModel):
 
 
 class PlanSummary(BaseModel):
+    time_cost_days: Optional[int] = None
     id: int
     name: str
     data_limit: int
@@ -460,8 +463,10 @@ class AccessGroupInput(BaseModel):
 
 
 class AccessGroupResponse(BaseModel):
+    form_kinds: list[str] = Field(default_factory=list)
+    form_price_per_gib_toman: Optional[int] = None
     id: int
-    owner_admin_id: int
+    owner_admin_id: Optional[int]
     name: str
     description: Optional[str]
     node_ids: list[int]

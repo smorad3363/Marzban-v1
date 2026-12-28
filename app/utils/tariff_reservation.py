@@ -50,7 +50,7 @@ def _response(db, row):
         "duration_days": version.duration_days, "data_limit": version.data_limit,
         "concurrent_user_limit": version.concurrent_user_limit,
         "charged_user_days": purchase.billing_snapshot.get("days"),
-        "price_toman": purchase.price_toman,
+        "price_toman": 0 if purchase.billing_snapshot.get("settlement") in ("time","usage") else purchase.price_toman,
         "charged_toman": purchase.billing_snapshot.get("charged_toman", 0),
     }
 
@@ -97,7 +97,9 @@ def reserve(db, *, actor, user_id, plan_id, access_group_id,
 
     override = db.query(AdminUserPlanPrice).filter_by(
         admin_id=buyer.id, plan_id=plan_id).with_for_update().populate_existing().one_or_none()
-    price = int(override.price_toman) if override else offer.price_toman
+    from app.utils import sales_policy
+    sales_policy.require_plan(db, buyer, version, access_group_id, renewal=True)
+    price = sales_policy.sale_price(db, buyer, int(override.price_toman) if override else offer.price_toman)
     if offer.tariff_version.id != expected_tariff_version_id or price != expected_price_toman:
         catalog.fail("tariff_quote_conflict", "Reservation price changed; confirm again")
     settings = db.query(MarzhelpAdminSettings).filter_by(

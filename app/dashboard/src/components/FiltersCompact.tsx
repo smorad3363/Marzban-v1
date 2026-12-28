@@ -1,3 +1,4 @@
+import { canCreateForm, canCreatePlan } from "./salesAccess";
 import {
   Box,
   Button,
@@ -401,8 +402,8 @@ export const FiltersCompact: FC = () => {
           pb={{ base: 1, md: 0 }}
           sx={{ scrollbarWidth: "thin" }}
         >
-          {accountActive && (isOwner || account.data?.billing_mode === "USER_CREDIT" || ["PLAN_ONLY", "BOTH"].includes(account.data?.user_creation_mode || "")) && <Button size="sm" h="38px" colorScheme="primary" leftIcon={<AddIcon />} onClick={() => setPlanCreateOpen(true)}>ساخت سریع از پلن</Button>}
-          {accountActive && account.data?.billing_mode !== "USER_CREDIT" && ["FREE_FORM", "FORM_ONLY", "BOTH"].includes(account.data?.user_creation_mode || "") && <Button size="sm" h="38px" variant="outline" leftIcon={<AddIcon />} onClick={() => onCreateUser(true)}>ساخت سفارشی</Button>}
+          {accountActive && (isOwner || canCreatePlan(account.data)) && <Button size="sm" h="38px" colorScheme="primary" leftIcon={<AddIcon />} onClick={() => setPlanCreateOpen(true)}>ساخت سریع از پلن</Button>}
+          {accountActive && canCreateForm(account.data) && <Button size="sm" h="38px" variant="outline" leftIcon={<AddIcon />} onClick={() => onCreateUser(true)}>ساخت سفارشی</Button>}
           <Button size="sm" h="38px" variant="outline" leftIcon={<FilterIcon />} aria-expanded={filtersOpen} aria-controls="user-advanced-filters" onClick={() => setFiltersOpen(v => !v)}>فیلترها{advancedCount ? ` (${advancedCount.toLocaleString("fa-IR")})` : ""}</Button>
           <IconButton
             aria-label="به‌روزرسانی کاربران"

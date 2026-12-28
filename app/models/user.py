@@ -353,7 +353,9 @@ class UserResponse(User):
 
     @model_validator(mode="after")
     def validate_links(self, info: ValidationInfo):
-        if not self.links:
+        # A scoped response can be validated again for notifications or HTTP.
+        # Never rebuild an empty, already-redacted link list without its group scope.
+        if not self.links and self.used_traffic is not None:
             host_scope = (info.context or {}).get("host_scope")
             self.links = generate_v2ray_links(
                 self.proxies,

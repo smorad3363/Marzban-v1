@@ -111,10 +111,10 @@ def form_price(db: Session, settings: MarzhelpAdminSettings, *, data_limit: int 
     from app.utils.group_billing import rate
     price = rate(db, settings, group_id, "usage" if mode == BillingMode.USED_TRAFFIC else "allocated")
     preset = duration_preset(db, expire)
-    if data_limit is None or int(data_limit) <= 0:
-        raise admin_hierarchy.HierarchyError("unlimited_form_traffic_forbidden", "Form cannot create unlimited traffic")
     if mode == BillingMode.USED_TRAFFIC:
         return 0
+    if data_limit is None or int(data_limit) <= 0:
+        raise admin_hierarchy.HierarchyError("unlimited_form_traffic_forbidden", "Form cannot create unlimited traffic")
     numerator = int(data_limit) * int(price) * int(preset.multiplier_basis_points)
     return (numerator + GIB * 10_000 - 1) // (GIB * 10_000)
 

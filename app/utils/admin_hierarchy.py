@@ -835,8 +835,8 @@ def configure_child_user_creation_access(
 ) -> None:
     if mode not in USER_CREATION_MODE_IDS:
         raise HierarchyError("invalid_creation_mode", "Unknown user creation mode")
-    if admin_billing.billing_mode(child_settings) == admin_billing.BillingMode.USER_CREDIT and mode != PLAN_ONLY:
-        raise HierarchyError("user_credit_plan_only", "USER_CREDIT administrators are always Plan Only")
+    if admin_billing.billing_mode(child_settings) == admin_billing.BillingMode.USER_CREDIT and mode not in (PLAN_ONLY, BOTH):
+        raise HierarchyError("user_credit_plan_only", "Time credit requires plan access")
     if can_manage_plans:
         raise HierarchyError("plan_management_owner_only", "Plan management is Owner-only")
     for authority in {parent.id: parent, actor.id: actor}.values():

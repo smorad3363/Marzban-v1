@@ -94,13 +94,18 @@ def add_user(
             raise HTTPException(status_code=403, detail="Owner provisioning requires administrator hierarchy")
         if db.get(MarzhelpAdminSettings, dbadmin.id) is None:
             raise HTTPException(status_code=403, detail={"code": "policy_missing", "message": "Administrator policy is missing"})
+    from app.utils import group_billing, sales_policy
+    settings = None
+    billing_mode = None
     form_cost_toman = 0
     form_preset = None
     if dbadmin is not None and admin_hierarchy.hierarchy_enabled(db) and not admin_hierarchy.is_owner(db, dbadmin):
-        settings = db.get(MarzhelpAdminSettings, dbadmin.id)
+        settings = db.query(MarzhelpAdminSettings).filter_by(admin_id=dbadmin.id).with_for_update().populate_existing().one_or_none()
+        if settings is None:
+            raise HTTPException(403, detail={"code": "policy_missing"})
         billing_mode = admin_billing.billing_mode(settings) if settings is not None else None
         if (
-            billing_mode in {admin_billing.BillingMode.USER_CREDIT, admin_billing.BillingMode.SEAT_CREDIT}
+            billing_mode == admin_billing.BillingMode.SEAT_CREDIT
             or not admin_hierarchy.allows_form_creation(settings)
         ):
             raise HTTPException(
@@ -109,7 +114,7 @@ def add_user(
             )
         if settings is not None:
             if new_user.access_group_id is None and billing_mode in {
-                admin_billing.BillingMode.USED_TRAFFIC, admin_billing.BillingMode.ALLOCATED_TRAFFIC
+                admin_billing.BillingMode.USED_TRAFFIC, admin_billing.BillingMode.ALLOCATED_TRAFFIC, admin_billing.BillingMode.USER_CREDIT
             }:
                 try:
                     selected_group = access_groups.default_custom_group(
@@ -126,13 +131,27 @@ def add_user(
             if billing_mode in {
                 admin_billing.BillingMode.USED_TRAFFIC,
                 admin_billing.BillingMode.ALLOCATED_TRAFFIC,
+                admin_billing.BillingMode.USER_CREDIT,
             }:
+                try:
+                    if new_user.access_group_id is not None:
+                        access_groups.validated_scope(db, new_user.access_group_id, dbadmin.id)
+                    if new_user.next_plan is not None:
+                        raise admin_hierarchy.HierarchyError("queued_paid_renewal_forbidden", "Use reservation")
+                    if not new_user.data_limit and new_user.concurrent_user_limit is None:
+                        new_user = new_user.model_copy(update={"concurrent_user_limit": 1})
+                    sales_policy.check_kind(settings, new_user.data_limit, new_user.concurrent_user_limit)
+                    kind = "volume" if new_user.data_limit else "unlimited"
+                    if kind not in sales_policy.form_kinds(db, settings, new_user.access_group_id):
+                        raise admin_hierarchy.HierarchyError("form_unavailable", "Service unavailable in this group")
+                except admin_hierarchy.HierarchyError as exc:
+                    raise HTTPException(403, detail={"code": exc.code, "message": str(exc)}) from exc
                 try:
                     quote_expire = new_user.expire or None
                     if delegated and new_user.status and new_user.status.value == "on_hold":
                         quote_expire = int(datetime.now(timezone.utc).timestamp()) + int(new_user.on_hold_expire_duration or 0)
                     form_preset = owner_pricing.duration_preset(db, quote_expire)
-                    form_cost_toman = owner_pricing.form_price(
+                    form_cost_toman = 0 if billing_mode == admin_billing.BillingMode.USER_CREDIT else owner_pricing.form_price(
                         db,
                         settings,
                         group_id=new_user.access_group_id,
@@ -162,7 +181,10 @@ def add_user(
             dbuser.duration_multiplier_basis_points = form_preset.multiplier_basis_points
         if new_user.access_group_id is not None:
             access_groups.apply_to_user(db, dbuser, new_user.access_group_id)
-        if dbadmin is not None:
+        if billing_mode == admin_billing.BillingMode.USER_CREDIT:
+            group_billing.debit_time(db, settings, form_preset.duration_days, dbuser.concurrent_user_limit,
+                                     new_user.access_group_id, "form", f"form:{dbadmin.id}:{dbuser.id}", dbuser.id)
+        elif dbadmin is not None:
             money_billing.charge_form_purchase(
                 db,
                 buyer=dbadmin,

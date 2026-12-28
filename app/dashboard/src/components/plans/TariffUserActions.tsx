@@ -25,7 +25,7 @@ export function TariffUserActions({user,isOpen,onClose,onChanged,isOwner,ownerAd
   const request = useRef<string|null>(null);
   const base = "/users/"+encodeURIComponent(user?.username||"");
   const enabled = isOpen && !!user;
-  const groups = useQuery<AccessGroup[]>(["tariff-user-groups",ownerAdmin||"self"],()=>fetch("/access-groups",{query:ownerAdmin?{owner_admin:ownerAdmin}:undefined}),{enabled});
+  const groups = useQuery<AccessGroup[]>(["tariff-user-groups",ownerAdmin||"self",mode],()=>fetch("/access-groups",{query:{purpose:mode==="transfer"?"all":"renew",...(ownerAdmin?{owner_admin:ownerAdmin}:{})}}),{enabled});
   const plans = useQuery<Plan[]>(["available-user-plans",ownerAdmin||"self",group,"renew"],()=>fetch("/available-user-plans",{query:{...(ownerAdmin?{owner_admin:ownerAdmin}:{}),access_group_id:Number(group),operation:"renew"}}),{enabled:enabled && !!group && mode!=="transfer"});
   const pending = useQuery<Reservation|null>(["tariff-reservation",user?.username],()=>fetch(base+"/tariff-reservation"),{enabled});
   useEffect(()=>{setMode("renew");setGroup(String(user?.access_group_id||""));setPlan("");setQuote(null);setCancelConfirm(false);request.current=null;},[isOpen,user?.username,user?.access_group_id]);

@@ -386,10 +386,12 @@ def quote_reservation(username: str, values: ReservationQuoteInput,
         if user.access_group_id != values.access_group_id:
             catalog.require_renewal_group_transfer(db, actor=actor, buyer=buyer,
                                                    user=user, destination=offer)
+        from app.utils import sales_policy
+        sales_policy.require_plan(db, buyer, offer.legacy_version, values.access_group_id, renewal=True)
         return {"plan_id": values.plan_id, "access_group_id": values.access_group_id,
                 "tariff_version_id": offer.tariff_version.id,
-                "price_toman": money_billing.effective_plan_price(
-                    db, buyer, offer.legacy_plan, offer.legacy_version),
+                "price_toman": sales_policy.sale_price(db, buyer, money_billing.effective_plan_price(
+                    db, buyer, offer.legacy_plan, offer.legacy_version)),
                 "duration_days": offer.legacy_version.duration_days,
                 "concurrent_user_limit": offer.legacy_version.concurrent_user_limit,
                 "data_limit": offer.legacy_version.data_limit}
