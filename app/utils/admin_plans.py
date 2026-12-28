@@ -419,6 +419,54 @@ def effective_plans_query(db: Session, actor: Admin):
     return query
 
 
+def assignable_offers(db, actor):
+    from app.db.tariff_models import PlanTariff
+    from app.utils import tariff_catalog
+    from app.utils.tariff_policy import Operation
+
+    plans = effective_plans_query(db, actor).all()
+    visible = {p.id for operation in (Operation.CREATE, Operation.RENEW)
+               for p in tariff_catalog.eligible_plans(db, actor, plans, group_id=None, operation=operation)}
+    return (db.query(AdminUserPlan, PlanTariff, AdminUserPlanVersion)
+            .join(PlanTariff, PlanTariff.id == AdminUserPlan.id)
+            .join(AdminUserPlanVersion, AdminUserPlanVersion.id == AdminUserPlan.current_version_id)
+            .filter(AdminUserPlan.id.in_(visible)).order_by(AdminUserPlan.id).all())
+
+
+def replace_sale_selection(db, actor, target, settings, ids):
+    """Replace category grants with exact offer grants only on explicit selection."""
+    if actor.id == target.id or not admin_hierarchy.admin_in_scope(db, actor, target.id):
+        raise admin_hierarchy.HierarchyError("admin_scope_forbidden", "Cannot change own plan grants")
+    from app.utils import access_groups, sales_policy
+    groups = {g.id for g in access_groups.list_groups(db, target)}
+    offered = {p.id: (p, t, v) for p,t,v in assignable_offers(db, actor)}
+    wanted = set(ids)
+    if not wanted.issubset(offered):
+        raise admin_hierarchy.HierarchyError("plan_access_forbidden", "Offer outside manager scope")
+    for key in wanted:
+        p, tariff, version = offered[key]
+        if tariff.access_group_id not in groups:
+            raise admin_hierarchy.HierarchyError("access_group_forbidden", "Group is not assigned")
+        sales_policy.check_kind(settings, version.data_limit, version.concurrent_user_limit, trial=p.is_trial)
+    grants = db.query(AdminUserPlanAccess).filter_by(admin_id=target.id).with_for_update().all()
+    existing = {g.plan_id for g in grants}
+    if not existing.issubset(offered) and not admin_hierarchy.is_owner(db, actor):
+        raise admin_hierarchy.HierarchyError("plan_access_forbidden", "Other grants require owner review")
+    for grant in grants:
+        if grant.plan_id in offered and grant.plan_id not in wanted:
+            if grant.include_subtree:
+                raise admin_hierarchy.HierarchyError("subtree_grant", "Shared grant requires separate review")
+            db.delete(grant)
+    replace_admin_categories(db, actor=actor, target=target, category_ids=[])
+    db.add_all(AdminUserPlanAccess(admin_id=target.id, plan_id=i, include_subtree=False)
+               for i in wanted - existing)
+    db.flush()
+    effective = {p.id for p in effective_plans_query(db,target).filter(AdminUserPlan.id.in_(offered)).all()
+                 if offered[p.id][1].access_group_id in groups}
+    if effective != wanted:
+        raise admin_hierarchy.HierarchyError("inherited_plan_access", "An inherited or public offer requires owner review")
+
+
 def can_use_plan(db: Session, actor: Admin, plan_id: int) -> bool:
     return bool(effective_plans_query(db, actor).filter(AdminUserPlan.id == plan_id).first())
 

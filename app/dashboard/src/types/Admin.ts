@@ -101,10 +101,12 @@ export type ManagedAdminList = {
 
 export type ManagedAdminPayload = Omit<
   ManagedAdmin,
-  "id" | "parent_admin_id" | "external_api_enabled" | "users_usage" | "user_count" | "capacity_used" | "quota" |
+  "plan_category_ids" | "id" | "parent_admin_id" | "external_api_enabled" | "users_usage" | "user_count" | "capacity_used" | "quota" |
   "dashboard_theme" | "logo_url" | "admin_creations_used" | "delegated_admin_creation_limit" | "admin_creation_remaining"
   | "account_status" | "parent_username" | "active_owner_freeze_event_id" | "trial_quota" | "trial_quota_limit" | "trials_used"
 > & {
+  plan_category_ids?: number[];
+  sale_plan_ids?: number[];
   password?: string;
   initial_money_credit_toman: number;
   account_limit?: number;

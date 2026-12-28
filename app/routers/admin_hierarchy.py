@@ -1883,6 +1883,46 @@ def get_access_groups(
     return result
 
 
+@router.get("/admin-management/sale-options")
+def sale_options_for_manager(target: str | None = None, db: Session = Depends(get_db),
+                             admin: Admin = Depends(Admin.check_admin_manager)):
+    actor = _db_actor(db, admin)
+    if admin.auth_method == "automation" and "plans:read" not in admin.api_scopes:
+        raise HTTPException(403, detail={"code": "api_scope_forbidden"})
+    assigned = set()
+    groups = []
+    if target:
+        child = _target(db, target)
+        if not admin_hierarchy.admin_in_scope(db, actor, child.id):
+            raise HTTPException(403, detail={"code": "admin_scope_forbidden"})
+        assigned = {p.id for p in admin_plans.effective_plans_query(db, child)}
+        permitted = {g.id for g in access_groups.list_groups(db, actor)}
+        groups = [g.id for g in access_groups.list_groups(db, child) if g.id in permitted]
+    return {"groups": groups, "offers": [dict(id=p.id, name=p.name, group_id=t.access_group_id, unlimited=not v.data_limit,
+                 assigned=p.id in assigned, days=v.duration_days, seats=v.concurrent_user_limit)
+            for p,t,v in admin_plans.assignable_offers(db, actor)]}
+
+
+@router.get("/account/form-quote")
+def form_quote(group_id: int, days: int = Query(gt=0, le=365000),
+               data_limit: int = Query(gt=0, le=2**53-1), owner_admin: str | None = None,
+               db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    from datetime import timezone
+    if admin.auth_method == "automation" and "plans:read" not in admin.api_scopes:
+        raise HTTPException(403, detail={"code": "api_scope_forbidden"})
+    actor = _provisioning_target(db, _db_actor(db, admin), owner_admin)
+    policy = db.get(MarzhelpAdminSettings, actor.id)
+    if (not policy or policy.billing_mode != "ALLOCATED_TRAFFIC"
+            or admin_hierarchy.effective_account_status_code(db,actor.id) != admin_hierarchy.ACTIVE
+            or group_id not in {g.id for g in access_groups.list_groups(db, actor)}
+            or "volume" not in sales_policy.form_kinds(db, policy, group_id)
+            or (policy.max_user_duration_days and days > policy.max_user_duration_days)):
+        raise HTTPException(403, detail={"code": "form_unavailable"})
+    cost = owner_pricing.form_price(db, policy, group_id=group_id, data_limit=data_limit,
+                                    expire=int(datetime.now(timezone.utc).timestamp()) + days * 86400)
+    return {"cost":cost, "remaining":int(policy.money_balance_toman or 0) - cost}
+
+
 @router.get("/account/sales")
 def sales_options(db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
     """Read-only bot bootstrap, always scoped to the current identity."""

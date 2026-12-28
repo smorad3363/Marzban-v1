@@ -405,8 +405,9 @@ export const UserDialog: FC<UserDialogProps> = () => {
   const visibleAccessGroups = accessGroupsQuery.data || [];
   const activeGroup = visibleAccessGroups.find(g=>g.id===Number(selectedGroup));
   const kinds = activeGroup?.form_kinds || [];
-  const showType = commercialForm && formBilling==="USED_TRAFFIC" && kinds.includes("volume") && kinds.includes("unlimited");
-  const unlimitedForm = commercialForm && (formBilling==="USER_CREDIT" || formBilling==="USED_TRAFFIC" && (showType?unlimitedChoice:kinds.includes("unlimited")));
+  const ownerCustom = !isEditing && !planMode && isOwner && (!ownerAdmin || ownerAdmin===userData.username);
+  const showType = ownerCustom || (commercialForm && formBilling==="USED_TRAFFIC" && kinds.includes("volume") && kinds.includes("unlimited"));
+  const unlimitedForm = ownerCustom ? unlimitedChoice : commercialForm && (formBilling==="USER_CREDIT" || formBilling==="USED_TRAFFIC" && (showType?unlimitedChoice:kinds.includes("unlimited")));
   useEffect(()=>{
     if(!commercialForm || !accessGroupsQuery.isSuccess)return;
     if(!activeGroup)form.setValue("access_group_id",visibleAccessGroups.length===1?visibleAccessGroups[0].id:null);
@@ -453,15 +454,15 @@ export const UserDialog: FC<UserDialogProps> = () => {
     (mode) => mode.endsWith("_unlimited_devices")
   );
   const allowedModes = effectiveCapabilities.allowed_subscription_modes;
-  const finiteVolumeRequired = commercialForm && !unlimitedForm;
+  const finiteVolumeRequired = (commercialForm || ownerCustom) && !unlimitedForm;
   useEffect(()=>{
-    if(!commercialForm)return;
+    if(!commercialForm && !ownerCustom)return;
     if(unlimitedForm){
       form.setValue("data_limit",null);
       if(!form.getValues("concurrent_user_limit"))form.setValue("concurrent_user_limit",effectiveCapabilities.all_user_limits?1:effectiveCapabilities.allowed_user_limits[0]??null);
     }else form.setValue("concurrent_user_limit",null);
-  },[commercialForm,unlimitedForm,ownerAdmin,activeGroup?.id]);
-  const canUseUnlimitedDevices = !commercialForm && allowedModes.includes(Number(dataLimit) > 0 || finiteVolumeRequired ? "limited_traffic_unlimited_devices" : "unlimited_traffic_unlimited_devices");
+  },[commercialForm,ownerCustom,unlimitedForm,ownerAdmin,activeGroup?.id]);
+  const canUseUnlimitedDevices = isEditing && !commercialForm && allowedModes.includes(Number(dataLimit) > 0 || finiteVolumeRequired ? "limited_traffic_unlimited_devices" : "unlimited_traffic_unlimited_devices");
   useEffect(() => {
     if (!isOpen || isEditing || !selectedOwner || targetPlanOnly || commercialForm) return;
     const modes = selectedOwner.policy.allowed_subscription_modes;
@@ -474,10 +475,23 @@ export const UserDialog: FC<UserDialogProps> = () => {
   }, [isOpen, isEditing, selectedOwner?.id, targetPlanOnly, finiteVolumeRequired, Number(dataLimit) > 0]);
 
   const selectedRestrictedDuration = Number(restrictedDurationDays);
-  const invalidSale = commercialForm && (!activeGroup || !kinds.includes(unlimitedForm?"unlimited":"volume") ||
+  const invalidSale = (ownerCustom && (unlimitedForm ? !Number.isInteger(Number(concurrentUserLimit)) || Number(concurrentUserLimit)<1 : !(Number(dataLimit)>0))) || commercialForm && (!activeGroup || !kinds.includes(unlimitedForm?"unlimited":"volume") ||
     (unlimitedForm ? !Number.isInteger(Number(concurrentUserLimit)) || Number(concurrentUserLimit)<1 : !(Number(dataLimit)>0)));
   const ownerUnlimited = isOwner && requestedOwner === userData.username;
   const creationDurationValid = isEditing || (ownerUnlimited && restrictedDurationDays === "") || (Number.isInteger(selectedRestrictedDuration) && selectedRestrictedDuration > 0);
+  const volumeBytes = Math.round(Number(dataLimit) * 1073741824);
+  const needsQuote = commercialForm && formBilling==="ALLOCATED_TRAFFIC" && !waivePurchase && !invalidSale && creationDurationValid;
+  const quote = useQuery<{cost:number;remaining:number}, Error>(
+    ["form-quote",requestedOwner,selectedGroup,volumeBytes,selectedRestrictedDuration],
+    () => fetch("/account/form-quote",{query:{group_id:selectedGroup,days:selectedRestrictedDuration,data_limit:volumeBytes,
+      ...(selectedOwner ? {owner_admin:selectedOwner.username} : {})}}),
+    {enabled:isOpen && needsQuote, retry:false, cacheTime:0, refetchOnWindowFocus:false}
+  );
+  const remainingDays = selectedOwner ? selectedOwner.quota.time_remaining_days : accountQuery.data?.time_remaining_days;
+  const timeCost = Number(concurrentUserLimit)*selectedRestrictedDuration;
+  const money = selectedOwner ? selectedOwner.policy.money_balance_toman : accountQuery.data?.money_balance_toman;
+  const formatAmount = (n:number) => n.toLocaleString("fa-IR",{maximumFractionDigits:3});
+  const timeShort = commercialForm && formBilling==="USER_CREDIT" && remainingDays != null && timeCost > remainingDays;
   const durationRequiredMessage = "حتماً یک مدت مشخص برای اکانت تنظیم کنید؛ زمان خالی یا نامحدود مجاز نیست.";
   const notifyRequiredDuration = () => {
     if (!toast.isActive("user-duration-required")) toast({ id: "user-duration-required", title: durationRequiredMessage, status: "warning", position: "top", duration: 4000, isClosable: true });
@@ -545,7 +559,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
   }, [editingUser, userData.username]);
 
   const submit = (values: FormType) => {
-    if (planMode || invalidSale) return;
+    if (planMode || invalidSale || timeShort || (needsQuote && !quote.isSuccess)) return;
     if (!creationDurationValid) { notifyRequiredDuration(); return; }
     setLoading(true);
     const methods = { edited: editUser, created: createUser };
@@ -573,7 +587,8 @@ export const UserDialog: FC<UserDialogProps> = () => {
         ...(!isEditing ? { expire: null, status: selectedRestrictedDuration > 0 ? "on_hold" : "active", on_hold_expire_duration: selectedRestrictedDuration > 0 ? selectedRestrictedDuration * 86400 : null, on_hold_timeout: null } : {}),
         concurrent_user_limit: finiteVolumeRequired ? null : concurrent_user_limit,
         data_limit: unlimitedForm ? 0 : values.data_limit,
-        proxies: mergeProxies(selected_proxies, values.proxies),
+        proxies: !isEditing && values.access_group_id ? {} : mergeProxies(selected_proxies, values.proxies),
+        ...(!isEditing && values.access_group_id ? {inbounds:{}} : {}),
         data_limit_reset_strategy:
           values.data_limit && values.data_limit > 0
             ? values.data_limit_reset_strategy
@@ -701,7 +716,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
           overflow="hidden"
           dir={i18n.dir()}
           w="calc(100vw - 24px)"
-          maxW={restrictedCreate ? "34rem" : "54rem"}
+          maxW={isEditing ? "54rem" : "42rem"}
           borderRadius="var(--radius-panel)"
           borderWidth="1px"
           borderColor="var(--panel-border)"
@@ -909,8 +924,10 @@ export const UserDialog: FC<UserDialogProps> = () => {
                           <option value="volume">حجمی</option><option value="unlimited">نامحدود</option>
                         </Select></FormControl>}
                       {commercialForm && !accessGroupsQuery.isLoading && !visibleAccessGroups.length && <Text role="alert">گروه مجاز برای این روش ساخت وجود ندارد.</Text>}
-                      {unlimitedForm && <Text fontSize="sm" alignSelf="center">حجم نامحدود</Text>}
-                      {!unlimitedForm && <FormControl mb={0} flex="0 1 9rem" minW="6rem">
+                      {unlimitedForm && !showType && <Text fontSize="sm" alignSelf="center">حجم نامحدود</Text>}
+                      </Flex>
+                      <Flex wrap="wrap" align="start" gap={3}>
+                      {!unlimitedForm && <FormControl mb={0} flex="1 1 9rem" minW="6rem">
                         <FormLabel>حجم اشتراک{finiteVolumeRequired ? " *" : ""}</FormLabel>
                         <Controller
                           control={form.control}
@@ -936,10 +953,10 @@ export const UserDialog: FC<UserDialogProps> = () => {
                           }}
                         />
                       </FormControl>}
-                      {unlimitedForm && formBilling==="USER_CREDIT" && selectedRestrictedDuration>0 && Number(concurrentUserLimit)>0 &&
-                        <Text role="status" alignSelf="center">{(selectedRestrictedDuration*Number(concurrentUserLimit)/30).toLocaleString("fa-IR")} اعتبار زمانی</Text>}
-                      {(!commercialForm || unlimitedForm) && (
-                        <FormControl mb={0} flex="0 1 10rem" minW="7rem" isInvalid={!!form.formState.errors.concurrent_user_limit}>
+
+
+                      {(isEditing || unlimitedForm) && (
+                        <FormControl mb={0} flex="1 1 9rem" minW="7rem" isInvalid={!!form.formState.errors.concurrent_user_limit}>
                           <FormLabel>تعداد اتصال همزمان</FormLabel>
                           <Controller
                             control={form.control}
@@ -996,7 +1013,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                       )}
                       {finiteVolumeRequired && !allowedModes.some(mode => mode.startsWith("limited_traffic_")) && <Text color="var(--panel-danger)" fontSize="xs" role="alert" flex="1 0 100%">ادمین مجوز ساخت اشتراک با حجم مشخص ندارد.</Text>}
                       {!commercialForm && !modeAllowed && !(finiteVolumeRequired && !Number(dataLimit)) && <Text color="var(--panel-danger)" fontSize="xs" role="alert" flex="1 0 100%">{t("userDialog.subscriptionModeForbidden")}</Text>}
-                      {!commercialForm && Number(dataLimit) > 0 && <FormControl flex="0 1 11rem" minW="8rem">
+                      {isEditing && Number(dataLimit) > 0 && <FormControl flex="0 1 11rem" minW="8rem">
                           <FormLabel>
                             {t("userDialog.periodicUsageReset")}
                           </FormLabel>
@@ -1036,7 +1053,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                         </FormControl>}
 
                       {!isEditing && (
-                        <FormControl flex="0 1 10rem" minW="8rem" isRequired={!ownerUnlimited}>
+                        <FormControl flex="1 1 15rem" minW={0} isRequired={!ownerUnlimited}>
                           <FormLabel>مدت اعتبار (روز)</FormLabel>
                           <ChakraInput
                             type="number"
@@ -1049,7 +1066,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                             isDisabled={disabled || capabilitiesQuery.isLoading}
                             minH="44px"
                           />
-                          <Flex gap={1} wrap="wrap" mt={1}>{[30,60,90].map(days => <Button key={days} size="xs" type="button" variant={Number(restrictedDurationDays) === days ? "solid" : "outline"} isDisabled={disabled} onClick={() => setRestrictedDurationDays(String(days))}>{days} روز</Button>)}{ownerUnlimited && <Button size="xs" type="button" variant={!restrictedDurationDays ? "solid" : "outline"} isDisabled={disabled} onClick={() => setRestrictedDurationDays("")}>نامحدود</Button>}</Flex>
+                          <Flex gap={1} wrap="nowrap" mt={1}>{[30,60,90].map(days => <Button key={days} flex="1" minW={0} px={1} size="sm" type="button" variant={Number(restrictedDurationDays) === days ? "solid" : "outline"} isDisabled={disabled} onClick={() => setRestrictedDurationDays(String(days))}>{days.toLocaleString("fa-IR")} روز</Button>)}{ownerUnlimited && <Button flex="1" minW={0} px={1} size="sm" type="button" variant={!restrictedDurationDays ? "solid" : "outline"} isDisabled={disabled} onClick={() => setRestrictedDurationDays("")}>نامحدود</Button>}</Flex>
                         </FormControl>
                       )}
                       <FormControl flex="0 1 17rem" minW={0} maxW="full" display={!isEditing ? "none" : "block"}>
@@ -1186,6 +1203,21 @@ export const UserDialog: FC<UserDialogProps> = () => {
                         </FormErrorMessage>
                       </FormControl>
                       </Flex>
+                      {commercialForm && !invalidSale && creationDurationValid &&
+                        <Flex wrap="wrap" role="status" justify="space-between" gap={2} mt={2} pt={3} borderTopWidth="1px" borderColor="var(--panel-border)" fontSize="sm">
+                          {formBilling==="USER_CREDIT" ? <>
+                            <Text fontWeight="600">هزینه {formatAmount(timeCost/30)} اعتبار زمانی</Text>
+                            {remainingDays != null && <Text color={timeShort?"var(--panel-danger)":undefined}>{timeShort?"اعتبار کافی نیست":"مانده "+formatAmount((remainingDays-timeCost)/30)+" اعتبار"}</Text>}
+                          </> : needsQuote ? quote.isError ?
+                            <Button size="sm" type="button" onClick={()=>quote.refetch()}>دریافت دوباره هزینه</Button> :
+                            quote.data ? <>
+                              <Text fontWeight="600">هزینه {formatAmount(quote.data.cost)} تومان</Text>
+                              <Text>مانده {formatAmount(quote.data.remaining)} تومان</Text>
+                            </> : <Text>در حال محاسبه هزینه…</Text> : <>
+                              <Text>{waivePurchase?"ساخت رایگان":"کسر اعتبار هنگام مصرف"}</Text>
+                              {money!=null && <Text>مانده {formatAmount(money)} تومان</Text>}
+                            </>}
+                        </Flex>}
                       {!creationDurationValid && (expiryValue || holdDays) ? <Text color="var(--panel-danger)" fontSize="xs" role="alert" aria-live="polite">{durationRequiredMessage}</Text> : null}
                     </Flex>
                     {Boolean(error) && (
@@ -1199,9 +1231,9 @@ export const UserDialog: FC<UserDialogProps> = () => {
                     )}
                   </VStack>
                 </GridItem>}
-                {!restrictedCreate && !planMode && <GridItem minW={0} colSpan={{ base: 1, md: 2 }} borderBlockStart="1px solid" borderColor="var(--panel-divider)" pt={3}>
-                  <Stack spacing={2} minW={0}>
-                    <Text fontSize="sm" fontWeight="600">پروتکل‌ها</Text>
+                {!commercialForm && !planMode && (isEditing || !selectedGroup) && <GridItem minW={0} colSpan={{ base: 1, md: 2 }} borderBlockStart="1px solid" borderColor="var(--panel-divider)" pt={3}>
+                  <details open={isEditing || !!form.formState.errors.selected_proxies}>
+                    <summary style={{cursor:"pointer",fontSize:"0.875rem",fontWeight:600}}>پروتکل‌ها</summary>
                     <FormControl
                       isInvalid={
                         !!form.formState.errors.selected_proxies?.message
@@ -1245,7 +1277,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                         )}
                       </FormErrorMessage>
                     </FormControl>
-                  </Stack>
+                  </details>
                 </GridItem>}
                 {isEditing && editingUser?.used_traffic !== null && usageVisible && (
                   <GridItem pt={2} colSpan={{ base: 1, md: 2 }} minW={0}>
@@ -1359,7 +1391,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                     px={4}
                     colorScheme="primary"
                     isLoading={loading}
-                    isDisabled={disabled || !creationDurationValid || (commercialForm ? invalidSale : lacksCapacity || !modeAllowed)}
+                    isDisabled={disabled || !creationDurationValid || invalidSale || timeShort || (needsQuote && !quote.isSuccess) || (!commercialForm && (lacksCapacity || !modeAllowed))}
                     w="auto"
                   >
                     {isEditing ? t("userDialog.editUser") : t("createUser")}

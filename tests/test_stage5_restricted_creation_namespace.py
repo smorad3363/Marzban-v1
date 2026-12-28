@@ -712,3 +712,69 @@ def test_bot_only_sees_authorized_products_and_current_prices(db,monkeypatch):
     settings.access_group_ids=[]
     session.commit()
     assert not sales_options(session,bot)["groups"]
+
+
+def test_group_offer_selection_and_form_preview(db, monkeypatch):
+    from app.routers.admin_hierarchy import form_quote, sale_options_for_manager
+    from app.utils import admin_plans, tariff_catalog
+    from app.utils.tariff_policy import PlanTerms, SaleState
+    session, _ = db
+    owner, child, settings, tag, group = _delegated_fixture(session, monkeypatch, "ALLOCATED_TRAFFIC")
+    auth = APIAdmin(username=owner.username, is_sudo=True)
+    quote = form_quote(group.id, 30, 2 * 1024**3, child.username, session, auth)
+    assert quote == {"cost": 2000, "remaining": 8000}
+    assert settings.money_balance_toman == 10000
+    from app.db.models import AdminPlanCategory, AdminUserPlan
+    category = AdminPlanCategory(owner_admin_id=owner.id, name="Volume")
+    session.add(category)
+    session.flush()
+    offers = []
+    for volume in (1, 2):
+        terms = PlanTerms(owner.id, volume*1024**3, 30, None, "no_reset", "replace", "extend_max", False)
+        template, _ = tariff_catalog.create_template(session, owner, name=str(volume), terms=terms)
+        offers.append(tariff_catalog.create_offer(session, owner, template_id=template.id,
+            group_id=group.id, price_toman=45000, state=SaleState.ENABLED))
+        session.get(AdminUserPlan, offers[-1].id).category_id = category.id
+    session.flush()
+    admin_plans.replace_admin_categories(session, actor=owner, target=child, category_ids=[category.id])
+    assert len(admin_plans.effective_plans_query(session, child).all()) == 2
+    for offer in offers:
+        admin_plans.replace_sale_selection(session, owner, child, settings, [offer.id])
+        options = sale_options_for_manager(child.username, session, auth)
+        assert [p["id"] for p in options["offers"] if p["assigned"]] == [offer.id]
+    with pytest.raises(admin_hierarchy.HierarchyError):
+        admin_plans.replace_sale_selection(session, child, child, settings, [offers[0].id])
+    with pytest.raises(admin_hierarchy.HierarchyError):
+        admin_plans.replace_sale_selection(session, owner, child, settings, [999999])
+    from app.models.admin import ManagedAdminCreate, ManagedAdminModify, MarzhelpAdminPolicy
+    from app.routers import admin as management
+    from app.db.models import Admin
+    request = Request({"type":"http","method":"POST","path":"/api/admin-management","headers":[]})
+    created = management.create_managed_admin(request, ManagedAdminCreate(
+        username="offer-agent", password="fixture-secret", sale_plan_ids=[offers[0].id],
+        policy=MarzhelpAdminPolicy(billing_mode="ALLOCATED_TRAFFIC", access_group_ids=[group.id])
+    ), session, auth)
+    target = session.get(Admin, created.id)
+    assert admin_plans.can_use_plan(session, target, offers[0].id)
+    assert not admin_plans.can_use_plan(session, target, offers[1].id)
+    management.modify_managed_admin(request, ManagedAdminModify(
+        policy=created.policy, sale_plan_ids=[offers[1].id]), target, session, auth)
+    assert not admin_plans.can_use_plan(session, target, offers[0].id)
+    assert admin_plans.can_use_plan(session, target, offers[1].id)
+    settings.access_group_ids = []
+    with pytest.raises(HTTPException):
+        form_quote(group.id, 30, 1024**3, child.username, session, auth)
+
+
+def test_owner_group_supplies_network(db, monkeypatch):
+    from datetime import datetime, timezone
+    session, _ = db
+    owner, child, settings, tag, group = _delegated_fixture(session, monkeypatch, "ALLOCATED_TRAFFIC")
+    payload = UserCreate(username="groupnetwork", access_group_id=group.id,
+                         data_limit=1024**3, expire=int(datetime.now(timezone.utc).timestamp())+30*86400)
+    saved = add_user(Request({"type":"http","method":"POST","path":"/api/user","headers":[]}),
+                     payload, BackgroundTasks(), session, APIAdmin(username=owner.username,is_sudo=True),
+                     owner_admin=child.username)
+    user = session.query(User).filter_by(username=saved.username).one()
+    assert user.access_group_id == group.id
+    assert user.proxies

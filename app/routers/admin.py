@@ -442,7 +442,7 @@ def get_admin_capabilities(
                 BillingMode.USER_CREDIT,
             ],
             allowed_child_user_creation_modes=[admin_hierarchy.PLAN_ONLY, admin_hierarchy.BOTH, admin_hierarchy.FORM_ONLY],
-            can_delegate_plan_management=True,
+            can_delegate_plan_management=False,
         )
     settings = db.get(MarzhelpAdminSettings, dbadmin.id)
     if settings is None:
@@ -482,7 +482,7 @@ def get_admin_capabilities(
             if admin_hierarchy.allows_form_creation(settings) and admin_hierarchy.allows_plan_creation(settings)
             else list(admin_hierarchy.creation_mode_capabilities(settings))
         ),
-        can_delegate_plan_management=account_active and bool(settings.can_manage_plans),
+        can_delegate_plan_management=False,
     )
 
 
@@ -766,6 +766,8 @@ def create_managed_admin(
                 target=dbadmin,
                 category_ids=new_admin.plan_category_ids or [],
             )
+            if new_admin.sale_plan_ids is not None:
+                admin_plans.replace_sale_selection(db, actor, dbadmin, settings, new_admin.sale_plan_ids)
             if new_admin.plan_prices:
                 money_billing.replace_child_plan_prices(
                     db,
@@ -1203,7 +1205,13 @@ def modify_managed_admin(
             int(settings.used_traffic or 0),
             marzhelp_policy.allocated_credit_baseline(db, dbadmin.id),
         )
-    if modified_admin.plan_category_ids is not None:
+    if modified_admin.sale_plan_ids is not None:
+        try:
+            admin_plans.replace_sale_selection(db, actor, dbadmin, settings, modified_admin.sale_plan_ids)
+        except admin_hierarchy.HierarchyError as exc:
+            db.rollback()
+            raise HTTPException(400, detail={"code": exc.code, "message": str(exc)})
+    elif modified_admin.plan_category_ids is not None:
         try:
             admin_plans.replace_admin_categories(
                 db,

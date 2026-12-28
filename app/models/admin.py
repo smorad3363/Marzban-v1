@@ -455,6 +455,7 @@ class ManagedAdminList(BaseModel):
 
 
 class ManagedAdminCreate(AdminCreate):
+    sale_plan_ids: Optional[list[int]] = None
     policy: MarzhelpAdminPolicy = Field(default_factory=lambda: MarzhelpAdminPolicy(prevent_user_reset=True))
 
     @field_validator("policy")
@@ -476,6 +477,7 @@ class ManagedAdminCreate(AdminCreate):
 
 
 class ManagedAdminModify(AdminModify):
+    sale_plan_ids: Optional[list[int]] = None
     policy: MarzhelpAdminPolicy
     account_limit: Optional[int] = Field(default=None, ge=0)
     expected_account_limit: Optional[int] = Field(default=None, ge=0)

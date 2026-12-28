@@ -161,6 +161,19 @@ def add_user(
                 except admin_hierarchy.HierarchyError as exc:
                     raise HTTPException(status_code=400, detail={"code": exc.code, "message": str(exc)})
 
+    if new_user.access_group_id is not None and dbadmin is not None and not new_user.proxies:
+        # Owner form delegates the network choice entirely to the group.
+        from app.models.proxy import ProxySettings, ProxyTypes
+        try:
+            tags, _, _ = access_groups.validated_scope(db, new_user.access_group_id, dbadmin.id)
+        except admin_hierarchy.HierarchyError as exc:
+            raise HTTPException(403, detail={"code": exc.code, "message": str(exc)})
+        scoped = {}
+        for tag in sorted(tags):
+            protocol = ProxyTypes(xray.config.inbounds_by_tag[tag]["protocol"])
+            scoped.setdefault(protocol, []).append(tag)
+        new_user = new_user.model_copy(update={"inbounds": scoped, "proxies": {
+            protocol: ProxySettings.from_dict(protocol, {}) for protocol in scoped}})
     if not new_user.proxies:
         raise HTTPException(
             status_code=422,
