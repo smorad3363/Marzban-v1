@@ -712,7 +712,7 @@ def create_managed_admin(
                 )
         initial_credit = (
             policy.max_users if requested_mode == BillingMode.USER_CREDIT
-            else policy.total_traffic
+            else None
         ) if hierarchy_on else None
         if hierarchy_on and actor is not None and not admin_hierarchy.is_owner(db, actor):
             parent_settings = db.get(MarzhelpAdminSettings, actor.id)
@@ -1058,7 +1058,7 @@ def modify_managed_admin(
         current_mode = BillingMode(current_settings.billing_mode or BillingMode.LEGACY_COMPAT.value)
         policy = policy.model_copy(
             update={
-                "total_traffic": current_settings.total_traffic,
+                "total_traffic": None,
                 "billing_mode": current_mode,
                 "money_balance_toman": int(current_settings.money_balance_toman or 0),
                 "money_billing_enabled": current_mode != BillingMode.USER_CREDIT,

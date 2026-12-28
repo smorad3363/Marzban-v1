@@ -76,6 +76,7 @@ class BulkAdminPreviewRequest(BaseModel):
 
 
 class BulkAdminJobCreateRequest(BulkAdminPreviewRequest):
+    unit: Optional[str] = None
     operation_id: str = Field(min_length=8, max_length=96)
     operation: BulkAdminOperation
     amount: int = Field(ge=1)

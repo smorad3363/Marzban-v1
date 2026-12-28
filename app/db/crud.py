@@ -1386,7 +1386,7 @@ def upsert_marzhelp_admin_policy(
 
     used_capacity = marzhelp_policy.capacity_used(db, admin_id)
     current_users = marzhelp_policy.user_count_used(db, admin_id)
-    if policy.max_users is not None and current_users > policy.max_users:
+    if policy.billing_mode != "USER_CREDIT" and policy.max_users is not None and current_users > policy.max_users:
         raise marzhelp_policy.MarzhelpPolicyError(
             "user_limit_below_usage",
             (

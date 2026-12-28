@@ -1,3 +1,4 @@
+import { GroupRates } from "./GroupRates";
 import {
   Alert,
   AlertIcon,
@@ -112,7 +113,7 @@ export function TariffCatalog({ group: current }: { group: Group }) {
     () => fetch("/plan-categories")
   );
   const groupId = String(current.id);
-  const [panel, setPanel] = useState<"plans" | "copy" | "rules">("plans");
+  const [panel, setPanel] = useState<"plans" | "rates" | "copy" | "rules">("plans");
   const [adding, setAdding] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
   const [adjust, setAdjust] = useState("");
@@ -317,7 +318,8 @@ export function TariffCatalog({ group: current }: { group: Group }) {
         <Flex gap={1} wrap="wrap">
           {(
             [
-              ["plans", "پلن‌ها و قیمت‌ها"],
+              ["plans", "پلن‌ها"],
+              ["rates","قیمت‌گذاری"],
               ["copy", "کپی از گروه دیگر"],
               ["rules", "قوانین انتقال"],
             ] as const
@@ -335,6 +337,7 @@ export function TariffCatalog({ group: current }: { group: Group }) {
           ))}
         </Flex>
       )}
+      {panel==="rates"&&<GroupRates id={current.id} plans={data.templates.filter(t=>!t.version.is_trial).flatMap(t=>t.tariffs.filter(o=>o.access_group_id===current.id).map(o=>({id:o.id,name:t.name,price:o.version.price_toman})))}/>}
       {panel === "plans" && (
         <>
           <Flex align="center" gap={2} wrap="wrap">

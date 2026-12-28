@@ -865,7 +865,7 @@ def own_credit_spend(db: Session, settings: MarzhelpAdminSettings) -> int:
     if mode == admin_billing.BillingMode.USED_TRAFFIC:
         return marzhelp_policy.used_traffic_spend(db, settings.admin_id)
     if mode == admin_billing.BillingMode.USER_CREDIT:
-        return max(int(settings.user_count_used or 0), int(db.query(User.id).filter(User.admin_id == settings.admin_id).count()))
+        return (int(settings.spent_days or 0) + 29) // 30
     if (settings.calculate_volume or "used_traffic") == "created_traffic":
         return int(settings.used_traffic or 0)
     return marzhelp_policy.used_traffic_spend(db, settings.admin_id)
@@ -873,6 +873,8 @@ def own_credit_spend(db: Session, settings: MarzhelpAdminSettings) -> int:
 
 def available_credit(db: Session, settings: MarzhelpAdminSettings) -> int | None:
     mode = admin_billing.billing_mode(settings)
+    if settings.money_billing_enabled and mode in (admin_billing.BillingMode.ALLOCATED_TRAFFIC, admin_billing.BillingMode.USED_TRAFFIC):
+        return None
     configured_limit = (
         settings.device_capacity_limit
         if mode == admin_billing.BillingMode.SEAT_CREDIT
@@ -1003,6 +1005,8 @@ def transfer_credit(
             target_mode = admin_billing.billing_mode(target_wallet)
             seat_resource = target_mode == admin_billing.BillingMode.SEAT_CREDIT
             user_resource = target_mode == admin_billing.BillingMode.USER_CREDIT
+            if target_wallet.money_billing_enabled and target_mode in (admin_billing.BillingMode.USED_TRAFFIC, admin_billing.BillingMode.ALLOCATED_TRAFFIC):
+                raise HierarchyError("use_money_wallet", "Use the Toman wallet for this account")
             compatible = (
                 source_mode == target_mode
                 or source_mode == admin_billing.BillingMode.USED_TRAFFIC

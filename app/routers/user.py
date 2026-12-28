@@ -135,6 +135,7 @@ def add_user(
                     form_cost_toman = owner_pricing.form_price(
                         db,
                         settings,
+                        group_id=new_user.access_group_id,
                         data_limit=new_user.data_limit or None,
                         expire=quote_expire,
                     )

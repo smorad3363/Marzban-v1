@@ -39,7 +39,7 @@ export const DeleteUserModal: FC<DeleteUserModalProps> = () => {
   const client = useQueryClient();
   const request = useRef<{ username: string; key: string } | null>(null);
   const canVolumeRefund = user?.owner_billing_mode === 'ALLOCATED_TRAFFIC' && !!user.data_limit;
-  const canMoneyRefund = user?.owner_billing_mode === 'ALLOCATED_TRAFFIC' || user?.owner_billing_mode === 'USER_CREDIT';
+  const canMoneyRefund = user?.owner_billing_mode === 'ALLOCATED_TRAFFIC';
   const onClose = () => {
     onDeletingUser(null);
   };

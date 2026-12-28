@@ -492,6 +492,59 @@ class PurchaseIntegrationTests(unittest.TestCase):
                 self.assertIsNone(user.next_plan)
                 self.assertIsNone(tariff_reservation.pending(db, user.id))
                 self.assertEqual(db.query(AdminMoneyTransaction).count(), 5)
+                # End-to-end exercise of time and consumption settlement through the same Plan API.
+                from app.db.models import AdminUserPlanAccess
+                from app.utils.group_billing import available_days
+                for mode in ("USER_CREDIT","USED_TRAFFIC"):
+                    acct = Admin(username="timed" if mode=="USER_CREDIT" else "metered",
+                                 hashed_password="x", parent_admin_id=owner.id, role_id=3)
+                    db.add(acct)
+                    db.flush()
+                    wallet = MarzhelpAdminSettings(admin_id=acct.id, billing_mode=mode,
+                        user_creation_mode_id=2, money_billing_enabled=mode=="USED_TRAFFIC",
+                        money_balance_toman=10000 if mode=="USED_TRAFFIC" else 0,
+                        last_positive_charge_toman=10000 if mode=="USED_TRAFFIC" else 0,
+                        max_users=5 if mode=="USER_CREDIT" else None,
+                        total_traffic=None, renewal_enabled=True, all_inbounds=True, all_user_limits=True)
+                    db.add(wallet)
+                    db.commit()
+                    admin_hierarchy.reparent_subtree(db, owner, acct, owner)
+                    if mode=="USER_CREDIT":
+                        terms45 = PlanTerms(owner.id,0,45,None,"no_reset","replace","extend_max",False)
+                        tpl,_=catalog.create_template(db,owner,name="45 days",terms=terms45)
+                        timed=catalog.create_offer(db,owner,template_id=tpl.id, group_id=a_id,
+                            price_toman=550000,state=SaleState.ENABLED)
+                        pid=timed.id
+                    else:
+                        a.billing_rates={"usage":3500,"allocated":2000,"version":1}
+                        pid=offer_id
+                    db.add(AdminUserPlanAccess(admin_id=acct.id,plan_id=pid))
+                    db.commit()
+                    opts=dict(actor=acct,plan_id=pid,username="service-"+acct.username,
+                              status="active",note=None,idempotency_key="new-"+mode,access_group_id=a_id)
+                    u,_,made=admin_plans.create_user_from_plan(db,**opts)
+                    self.assertTrue(made)
+                    self.assertFalse(admin_plans.create_user_from_plan(db,**opts)[2])
+                    self.assertEqual(wallet.spent_days,45 if mode=="USER_CREDIT" else 0)
+                    admin_plans.renew_user_from_plan(db,actor=acct,user=u,plan_id=pid,
+                        idempotency_key="renew-"+mode,access_group_id=a_id)
+                    if mode=="USER_CREDIT":
+                        self.assertEqual(available_days(wallet),60)
+                        resolved=catalog.resolve_offer(db,plan=db.get(AdminUserPlan,pid),
+                            group_id=a_id,operation=Operation.RESERVE_RENEWAL)
+                        args45=dict(actor=acct,user_id=u.id,plan_id=pid,access_group_id=a_id,
+                            expected_tariff_version_id=resolved.tariff_version.id,
+                            expected_price_toman=550000,idempotency_key="reserve-45-days")
+                        queued,_=tariff_reservation.reserve(db,**args45)
+                        db.commit()
+                        self.assertEqual(available_days(wallet),15)
+                        self.assertFalse(tariff_reservation.reserve(db,**args45)[1])
+                        tariff_reservation.activate(db,u,queued)
+                        db.commit()
+                        self.assertEqual(available_days(wallet),15)
+                        self.assertEqual(wallet.money_balance_toman,0)
+                    else:
+                        self.assertEqual(wallet.money_balance_toman,10000)
         engine.dispose()
 
 

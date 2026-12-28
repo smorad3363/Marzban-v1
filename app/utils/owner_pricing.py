@@ -104,22 +104,25 @@ def duration_days_preset(db: Session, duration_days: int) -> DurationQuote:
     return DurationQuote(duration_days, duration_multiplier_basis_points(duration_days))
 
 
-def form_price(db: Session, settings: MarzhelpAdminSettings, *, data_limit: int | None, expire: int | None) -> int:
+def form_price(db: Session, settings: MarzhelpAdminSettings, *, data_limit: int | None, expire: int | None, group_id=None) -> int:
     mode = billing_mode(settings)
     if mode == BillingMode.USER_CREDIT:
         raise admin_hierarchy.HierarchyError("user_credit_plan_only", "USER_CREDIT is always Plan Only")
-    policy = get_policy(db)
+    from app.utils.group_billing import rate
+    price = rate(db, settings, group_id, "usage" if mode == BillingMode.USED_TRAFFIC else "allocated")
     preset = duration_preset(db, expire)
     if data_limit is None or int(data_limit) <= 0:
         raise admin_hierarchy.HierarchyError("unlimited_form_traffic_forbidden", "Form cannot create unlimited traffic")
-    numerator = int(data_limit) * int(policy.price_per_gib_toman) * int(preset.multiplier_basis_points)
+    if mode == BillingMode.USED_TRAFFIC:
+        return 0
+    numerator = int(data_limit) * int(price) * int(preset.multiplier_basis_points)
     return (numerator + GIB * 10_000 - 1) // (GIB * 10_000)
 
 
 def adjustment_price(db: Session, *, old_limit: int | None, new_limit: int | None,
                      old_expire: int | None, new_expire: int | None,
                      old_duration_days: int | None = None,
-                     old_multiplier_basis_points: int = 10000) -> int:
+                     old_multiplier_basis_points: int = 10000, settings=None, group_id=None) -> int:
     """Quote added traffic or a purchased duration extension; never refund edits."""
     if not new_limit:
         raise admin_hierarchy.HierarchyError("unlimited_form_traffic_forbidden", "Form requires finite traffic")
@@ -140,7 +143,8 @@ def adjustment_price(db: Session, *, old_limit: int | None, new_limit: int | Non
     # A time-only extension buys only the increase in the duration coefficient.
     # Added traffic is priced at the resulting coefficient. No edit refunds.
     weighted_volume = added * factor + int(old_limit or 0) * max(factor - old_multiplier_basis_points, 0)
-    policy = get_policy(db)
+    from app.utils.group_billing import rate
+    price = rate(db, settings, group_id, "allocated") if settings else get_policy(db).price_per_gib_toman
     denominator = GIB * 10_000
-    return (weighted_volume * int(policy.price_per_gib_toman)
+    return (weighted_volume * int(price)
             + denominator - 1) // denominator

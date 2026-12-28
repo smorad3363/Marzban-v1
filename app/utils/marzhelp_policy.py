@@ -411,7 +411,7 @@ def _quota_summary_values(
         used = int(current_usage) + int(reset_usage) + int(deleted_usage)
         configured_limit = settings.total_traffic
     elif settings is not None and billing_mode == admin_billing.BillingMode.USER_CREDIT.value:
-        used = int(current_users)
+        used = (int(settings.spent_days or 0)+29)//30
         configured_limit = settings.max_users
     else:
         used = (
@@ -452,12 +452,13 @@ def _quota_summary_values(
     maximum_users = settings.max_users if settings is not None else None
     delegated_users = int(settings.delegated_traffic or 0) if settings is not None and billing_mode == admin_billing.BillingMode.USER_CREDIT.value else 0
     return {
+        "time_remaining_days": max(0, 30 * (int(maximum_users or 0)-delegated_users) - int(settings.spent_days or 0)) if billing_mode == "USER_CREDIT" else None,
         "current_users": current_users,
         "lifetime_consumed_traffic": lifetime_consumed,
         "lifetime_created_traffic": lifetime_created,
         "max_users": maximum_users,
         "remaining_user_slots": (
-            max(int(maximum_users) - current_users - delegated_users, 0)
+            max(int(maximum_users) - (used if billing_mode == "USER_CREDIT" else current_users) - delegated_users, 0)
             if maximum_users is not None
             else None
         ),
@@ -728,6 +729,10 @@ def _adjust_capacity(
 def _adjust_user_count(db: Session, settings: MarzhelpAdminSettings, delta: int) -> None:
     if delta == 0:
         return
+    if admin_billing.billing_mode(settings) == admin_billing.BillingMode.USER_CREDIT:
+        # Count users for reporting only. Spending is recorded in days under the same row lock.
+        settings.user_count_used = max(0, max(int(settings.user_count_used or 0), user_count_used(db,settings.admin_id)) + delta)
+        return
     for _ in range(3):
         db.expire(settings, ["user_count_used"])
         stored = int(settings.user_count_used or 0)
@@ -918,6 +923,8 @@ def _validate_traffic_credit(
 ) -> None:
     billing_mode = admin_billing.billing_mode(settings)
     legacy_mode = settings.calculate_volume or "used_traffic"
+    if settings.money_billing_enabled and billing_mode in (admin_billing.BillingMode.ALLOCATED_TRAFFIC, admin_billing.BillingMode.USED_TRAFFIC):
+        return
     if billing_mode == admin_billing.BillingMode.SEAT_CREDIT:
         return
     if billing_mode == admin_billing.BillingMode.USER_CREDIT:
@@ -1331,7 +1338,7 @@ def validate_update(
             if expire is None and on_hold_duration:
                 quote_new_expire = quote_now + int(on_hold_duration)
         cost = owner_pricing.adjustment_price(
-            db, old_limit=old_data_limit, new_limit=data_limit,
+            db, settings=settings, group_id=dbuser.access_group_id, old_limit=old_data_limit, new_limit=data_limit,
             old_expire=quote_old_expire, new_expire=quote_new_expire,
             old_duration_days=dbuser.form_duration_days,
             old_multiplier_basis_points=dbuser.duration_multiplier_basis_points,
@@ -1673,6 +1680,7 @@ def capture_delete(db: Session, dbuser: User, *, allocated_refund: int = 0) -> i
         used_traffic_total=used,
         allocated_traffic=dbuser.data_limit,
         refunded_traffic=refund,
+        billing_group_id=dbuser.access_group_id,
         duration_multiplier_basis_points=int(dbuser.duration_multiplier_basis_points or 10000),
     )
     db.add(ledger)

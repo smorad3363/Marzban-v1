@@ -335,7 +335,7 @@ class UserResponse(User):
     access_group_id: Optional[int] = None
     id: int
     form_duration_days: Optional[int] = None
-    duration_multiplier_basis_points: int = 10000
+    duration_multiplier_basis_points: int = Field(default=10000, exclude=True)
     username: str
     status: UserStatus
     used_traffic: Optional[int]

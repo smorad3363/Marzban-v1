@@ -10,6 +10,7 @@ AdminRoleCode = Literal["OWNER", "ADMIN"]
 
 
 class HierarchyAdminNode(BaseModel):
+    money_balance_toman: Optional[int] = None
     id: int
     username: str
     role: AdminRoleCode
@@ -20,6 +21,7 @@ class HierarchyAdminNode(BaseModel):
     total_traffic: Optional[int] = None
     delegated_traffic: int = 0
     own_spend: int = 0
+    time_remaining_days: Optional[int] = None
     available_traffic: Optional[int] = None
     renewal_enabled: bool = True
     renewal_remaining: Optional[int] = None
@@ -240,6 +242,7 @@ class BulkDisableRequest(BaseModel):
 
 
 class AccountSummary(BaseModel):
+    time_remaining_days: Optional[int] = None
     username: str
     user_namespace_prefix: str
     role: AdminRoleCode

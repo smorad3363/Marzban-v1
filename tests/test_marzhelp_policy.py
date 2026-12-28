@@ -488,6 +488,11 @@ def test_account_count_is_independent_of_device_weight(session, mode):
     assert settings.user_count_used == 3
     assert settings.capacity_used == 0
     assert settings.used_traffic == (GB if mode == "ALLOCATED_TRAFFIC" else 0)
+    if mode == "USER_CREDIT":
+        policy.validate_create(session, admin.id, request)
+        assert settings.user_count_used == 4 and settings.spent_days == 0
+        session.rollback()
+        return
     with pytest.raises(policy.MarzhelpPolicyError) as exc:
         policy.validate_create(session, admin.id, request)
     assert exc.value.code == "max_users_exceeded"

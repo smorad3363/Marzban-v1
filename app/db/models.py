@@ -632,6 +632,7 @@ class AdminUserPlanAccess(Base):
 
 
 class AccessGroup(Base):
+    billing_rates = Column(JSON, nullable=True)
     __tablename__ = "access_groups"
     __table_args__ = (
         Index("ix_access_groups_owner_active", "owner_admin_id", "archived_at", "id"),
@@ -808,6 +809,7 @@ class MarzhelpMetadata(Base):
 
 
 class MarzhelpAdminSettings(Base):
+    spent_days = Column(BigInteger, nullable=False, default=0, server_default="0")
     """Canonical Marzhelp policy and admin-accounting settings."""
 
     __tablename__ = "marzhelp_admin_settings"
@@ -1233,6 +1235,7 @@ class OwnerDurationPreset(Base):
 
 
 class MarzhelpDeletedUser(Base):
+    billing_group_id = Column(BigInteger, nullable=True)
     __tablename__ = "marzhelp_deleted_users"
 
     user_id = Column(Integer, primary_key=True)

@@ -121,8 +121,12 @@ def quote(db: Session, *, actor: Admin, user_id: int, destination_group_id: int)
         )
     except TariffPolicyError as exc:
         catalog.fail(exc.code)
+    settings = db.get(MarzhelpAdminSettings, buyer.id)
+    if settings and settings.billing_mode == "USED_TRAFFIC":
+        from app.utils.group_billing import rate
+        rate(db, settings, destination_group_id, "usage")
+        price = 0
     if price:
-        settings = db.get(MarzhelpAdminSettings, buyer.id)
         if settings is None or not settings.money_billing_enabled or settings.billing_mode not in money_billing.PRICED_PLAN_MODES:
             catalog.fail("tariff_transfer_billing_unavailable", "Wallet billing is required")
     return Quote(source, destination, buyer, total, remaining, price, policy, owner)

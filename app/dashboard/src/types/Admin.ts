@@ -78,6 +78,7 @@ export type AdminQuotaSummary = {
   lifetime_consumed_traffic: number;
   lifetime_created_traffic: number;
   max_users: number | null;
+  time_remaining_days?: number | null;
   remaining_user_slots: number | null;
   credit_limit: number | null;
   credit_used: number;
@@ -121,6 +122,8 @@ export type HierarchyAdminNode = {
   total_traffic: number | null;
   delegated_traffic: number;
   own_spend: number;
+  money_balance_toman?: number | null;
+  time_remaining_days?: number | null;
   available_traffic: number | null;
   renewal_enabled: boolean;
   renewal_remaining: number | null;
@@ -152,6 +155,7 @@ export type AccountSummary = {
   total_traffic: number | null;
   delegated_traffic: number;
   own_spend: number;
+  time_remaining_days?: number | null;
   available_traffic: number | null;
   renewal_enabled: boolean;
   renewal_remaining: number | null;

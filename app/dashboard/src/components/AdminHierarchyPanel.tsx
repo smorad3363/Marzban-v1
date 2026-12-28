@@ -15,15 +15,14 @@ import { canManageHierarchyNode } from "utils/adminHierarchyAuthorization";
 const GIB = 1024 ** 3;
 const billingLabels: Record<string, string> = {
   USED_TRAFFIC: "مصرف واقعی", ALLOCATED_TRAFFIC: "حجم ساخته‌شده",
-  USER_CREDIT: "سقف اکانت",
+  USER_CREDIT: "اعتبار زمانی",
 };
 const roleLabels: Record<string, string> = { OWNER: "مالک", ADMIN: "ادمین" };
 type FlatNode = HierarchyAdminNode & { visualDepth: number };
 const flatten = (nodes: HierarchyAdminNode[], depth = 0): FlatNode[] => nodes.flatMap((node) => [{ ...node, visualDepth: depth }, ...flatten(node.children || [], depth + 1)]);
-const resource = (mode: string | null) => mode === "USER_CREDIT" ? "user" : "traffic";
-const unitLabel = (mode: string | null) => mode === "USER_CREDIT" ? "اکانت" : "گیگابایت";
-const toApiAmount = (mode: string | null, amount: number) => resource(mode) === "traffic" ? Math.round(amount * GIB) : Math.round(amount);
-const creditText = (node: FlatNode) => node.available_traffic === null ? "نامحدود" : resource(node.billing_mode) === "traffic" ? String(formatBytes(node.available_traffic)) : `${node.available_traffic} ${unitLabel(node.billing_mode)}`;
+const resource = (mode:string|null)=>mode==="USER_CREDIT"?"months":"toman";
+const unitLabel = (mode:string|null)=>mode==="USER_CREDIT"?"ماه":"تومان";
+const creditText = (node:FlatNode)=>node.billing_mode==="USER_CREDIT"?((node.time_remaining_days??0)/30).toLocaleString("fa-IR")+" ماه":(node.money_balance_toman??0).toLocaleString("fa-IR")+" تومان";
 
 export const AdminHierarchyPanel: FC = () => {
   const { userData } = useGetUser();
@@ -61,13 +60,13 @@ export const AdminHierarchyPanel: FC = () => {
 
   const runBulk = async (operation: "grant_credit" | "reclaim_credit") => {
     const numeric = Number(amount);
-    if (!selected.length || mixed || !Number.isFinite(numeric) || numeric <= 0) return;
+    if (!selected.length || mixed || !Number.isSafeInteger(numeric) || numeric <= 0) return;
     setBusy(true);
     try {
       const operationId = `bulk-admin-${crypto.randomUUID()}`;
       await fetch<BulkJobResponse>("/admin-management/bulk-credit/jobs", {
         method: "POST",
-        body: { operation_id: operationId, operation, selected_admin_ids: selectedIds, amount: toApiAmount(selected[0].billing_mode, numeric) },
+        body: { operation_id: operationId, operation, selected_admin_ids: selectedIds, amount:numeric, unit:resource(selected[0].billing_mode) },
       });
       let result = await fetch<BulkJobResponse>(`/admin-management/bulk-credit/jobs/${operationId}/execute`, { method: "POST", body: { chunk_size: 100 } });
       while (result.has_more) result = await fetch<BulkJobResponse>(`/admin-management/bulk-credit/jobs/${operationId}/execute`, { method: "POST", body: { chunk_size: 100 } });
@@ -86,7 +85,7 @@ export const AdminHierarchyPanel: FC = () => {
       <HStack p={3} justify="space-between" align={{ base: "start", md: "center" }} flexWrap="wrap" borderBottomWidth="1px" borderColor="var(--panel-border)">
         <Box><Text fontWeight="700">زیرمجموعه‌ها</Text><Text mt={0.5} color="var(--panel-text-muted)" fontSize="xs">انتخاب، اعتبار، فریز و ریست تست؛ بدون بازکردن فرم‌های بزرگ.</Text></Box>
         <Select aria-label="دسته‌بندی نوع اعتبار" value={modeFilter} maxW={{ base: "full", md: "230px" }} size="sm" onChange={(event) => { setModeFilter(event.target.value); setSelectedIds([]); }}>
-          <option value="">همه نوع‌های اعتبار</option><option value="USED_TRAFFIC">مصرف واقعی</option><option value="ALLOCATED_TRAFFIC">حجم ساخته‌شده</option><option value="USER_CREDIT">نامحدود با سقف اکانت</option>
+          <option value="">همه نوع‌های اعتبار</option><option value="USED_TRAFFIC">مصرف واقعی</option><option value="ALLOCATED_TRAFFIC">حجم ساخته‌شده</option><option value="USER_CREDIT">نامحدود با اعتبار زمانی</option>
         </Select>
       </HStack>
 
@@ -94,7 +93,7 @@ export const AdminHierarchyPanel: FC = () => {
         <HStack position="sticky" top={0} zIndex={1} p={3} bg="var(--panel-nested)" borderBottomWidth="1px" borderColor="var(--panel-border)" flexWrap="wrap">
           <Badge colorScheme={mixed ? "red" : "yellow"}>{selected.length} انتخاب</Badge>
           {mixed ? <Text fontSize="xs" color="var(--panel-danger)">برای عملیات گروهی، نوع واحد اعتبار باید یکسان باشد.</Text> : <>
-            <Input aria-label="مقدار عملیات گروهی" type="number" min={1} step={resource(selected[0].billing_mode) === "traffic" ? 0.1 : 1} value={amount} onChange={(event) => setAmount(event.target.value)} placeholder={`مقدار (${unitLabel(selected[0].billing_mode)})`} maxW="190px" size="sm" />
+            <Input aria-label="مقدار عملیات گروهی" type="number" min={1} step={1} value={amount} onChange={(event) => setAmount(event.target.value)} placeholder={`مقدار (${unitLabel(selected[0].billing_mode)})`} maxW="190px" size="sm" />
             <Button size="sm" colorScheme="primary" isLoading={busy} isDisabled={Number(amount) <= 0} onClick={() => runBulk("grant_credit")}>افزودن اعتبار</Button>
             <Button size="sm" variant="outline" isLoading={busy} isDisabled={Number(amount) <= 0} onClick={() => runBulk("reclaim_credit")}>پس‌گرفتن</Button>
           </>}

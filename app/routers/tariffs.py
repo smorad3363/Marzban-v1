@@ -448,3 +448,108 @@ def cancel_reservation(username: str, values: ReservationCancelInput, request: R
         return tariff_reservation._response(db, row)
     except Exception as exc:
         fail(db, exc)
+
+
+class RateInput(BaseModel):
+    plans: dict[int, int | None] = Field(default_factory=dict)
+    model_config = ConfigDict(extra="forbid")
+    expected_version: int = Field(ge=0)
+    admin_id: int | None = Field(default=None, gt=0)
+    usage: int | None = Field(default=None, ge=0, le=10**12)
+    allocated: int | None = Field(default=None, ge=0, le=10**12)
+
+
+def _group_rates(db, actor, group_id, lock=False):
+    from app.db.models import Admin as Account, MarzhelpAdminSettings as Settings
+    from app.utils.owner_pricing import get_policy
+    query = db.query(AccessGroup).filter_by(id=group_id, owner_admin_id=actor.id, archived_at=None)
+    group = (query.with_for_update() if lock else query).populate_existing().one_or_none()
+    if not group:
+        raise HTTPException(404, "Group not found")
+    accounts = db.query(Account, Settings).join(Settings, Settings.admin_id == Account.id).filter(
+        Settings.billing_mode.in_(("ALLOCATED_TRAFFIC", "USED_TRAFFIC"))).all()
+    rates = group.billing_rates
+    if rates is None:
+        rates = {"version": 0, "usage": None, "allocated": get_policy(db).price_per_gib_toman,
+                 "overrides": {str(a.id): {"usage": s.used_traffic_price_per_gib_toman}
+                               for a, s in accounts if s.billing_mode == "USED_TRAFFIC"
+                               and s.used_traffic_price_per_gib_toman is not None}}
+    return group, accounts, rates
+
+
+@router.get("/access-groups/{group_id}/billing-rates")
+def get_group_rates(group_id: int, db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    _, accounts, rates = _group_rates(db, owner(db, admin), group_id)
+    from app.db.models import AdminUserPlanPrice
+    plans = {}
+    for entry in db.query(AdminUserPlanPrice).join(PlanTariff, PlanTariff.id==AdminUserPlanPrice.plan_id).filter(PlanTariff.access_group_id==group_id):
+        plans.setdefault(str(entry.admin_id),{})[str(entry.plan_id)] = entry.price_toman
+    return {**rates, "plans":plans, "admins": [{"id": a.id, "username": a.username, "mode": s.billing_mode}
+                                for a, s in accounts]}
+
+
+@router.put("/access-groups/{group_id}/billing-rates")
+def put_group_rates(group_id: int, values: RateInput, request: Request,
+                    db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    from app.db.models import User
+    actor = owner(db, admin)
+    group, accounts, old = _group_rates(db, actor, group_id, True)
+    if old["version"] != values.expected_version:
+        raise HTTPException(409, "Rates changed. Reload before saving")
+    rates = {**old, "version": old["version"]+1, "overrides": dict(old["overrides"])}
+    modes = {a.id: s.billing_mode for a,s in accounts}
+    if values.admin_id is not None:
+        if values.admin_id not in modes:
+            raise HTTPException(422, "Invalid billing account")
+        field = "usage" if modes[values.admin_id] == "USED_TRAFFIC" else "allocated"
+        key = str(values.admin_id)
+        if getattr(values,field) is None:
+            rates["overrides"].pop(key, None)
+        else:
+            rates["overrides"][key] = {field:getattr(values,field)}
+    else:
+        rates.update(usage=values.usage, allocated=values.allocated)
+    def effective(data, account_id, field):
+        return data["overrides"].get(str(account_id),{}).get(field,data[field])
+    for a,s in accounts:
+        field = "usage" if s.billing_mode == "USED_TRAFFIC" else "allocated"
+        price = effective(rates,a.id,field)
+        if field == "usage" and price is None and effective(old,a.id,field) is not None:
+            if db.query(User.id).filter_by(admin_id=a.id, access_group_id=group_id).first():
+                raise HTTPException(409, "Current users require a usage rate")
+        if price is not None and modes.get(a.parent_admin_id)==s.billing_mode:
+            upstream = effective(rates,a.parent_admin_id,field)
+            if upstream is None or price < upstream:
+                raise HTTPException(409, "Parent purchase rate exceeds child rate")
+    if values.plans:
+        from app.db.models import AdminUserPlanPrice, Admin as Account
+        from app.utils.money_billing import effective_plan_price
+        if modes.get(values.admin_id) != "ALLOCATED_TRAFFIC":
+            raise HTTPException(422, "Plan overrides require an allocated account")
+        account = db.get(Account,values.admin_id)
+        for plan_id,amount in sorted(values.plans.items()):
+            binding = db.get(PlanTariff,plan_id)
+            if binding is None or binding.access_group_id != group_id:
+                raise HTTPException(422, "Plan is outside the selected group")
+            plan = db.query(AdminUserPlan).filter_by(id=plan_id).with_for_update().populate_existing().one()
+            if plan.is_trial or amount is not None and not 0 <= amount <= 10**12:
+                raise HTTPException(422, "Invalid price")
+            price = amount if amount is not None else effective_plan_price(db,actor,plan)
+            parent = db.get(Account,account.parent_admin_id) if account.parent_admin_id else None
+            if parent and parent.id != actor.id and price < effective_plan_price(db,parent,plan):
+                raise HTTPException(409,"Plan price below parent")
+            for child in db.query(Account).filter_by(parent_admin_id=account.id,deleted_at=None):
+                if effective_plan_price(db,child,plan) < price:
+                    raise HTTPException(409,"Plan price above child")
+            row = db.get(AdminUserPlanPrice,(account.id,plan_id))
+            if amount is None:
+                if row is not None:
+                    db.delete(row)
+            else:
+                if row is None:
+                    row = AdminUserPlanPrice(admin_id=account.id,plan_id=plan_id)
+                    db.add(row)
+                row.price_toman, row.assigned_by_admin_id = amount, actor.id
+    group.billing_rates = rates
+    finish(db, actor, request, "tariff.group_rates", {"group_id":group_id, "before":old, "after":rates, "admin_id":values.admin_id, "plans":values.plans})
+    return {"version": rates["version"]}

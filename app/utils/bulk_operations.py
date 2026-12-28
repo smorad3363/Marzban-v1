@@ -121,7 +121,7 @@ def preview_selection(db: Session, actor: Admin | object, values: BulkSelectionR
         settings = db.get(MarzhelpAdminSettings, user.admin_id) if user.admin_id else None
         if settings and billing_mode(settings) == BillingMode.ALLOCATED_TRAFFIC and not admin_hierarchy.is_owner(db, dbactor):
             cost_toman += owner_pricing.adjustment_price(
-                db, old_limit=user.data_limit, new_limit=changes.get("data_limit", user.data_limit),
+                db, settings=settings, group_id=user.access_group_id, old_duration_days=user.form_duration_days, old_multiplier_basis_points=user.duration_multiplier_basis_points, old_limit=user.data_limit, new_limit=changes.get("data_limit", user.data_limit),
                 old_expire=user.expire, new_expire=changes.get("expire", user.expire),
             )
     return BulkSelectionPreview(
@@ -338,7 +338,7 @@ def preview_admin_job(
             status_code=403,
         )
     return BulkPreviewResponse(
-        target_scope="SELECTED_ADMINS_DIRECT",
+        target_scope="SELECTED_ADMINS_MONEY" if values.unit=="toman" else "SELECTED_ADMINS_DIRECT",
         selected_admin_ids=values.selected_admin_ids,
         resolved_target_count=len(admins),
         sample_targets=[item.username for item in admins[:20]],
@@ -524,10 +524,15 @@ def create_admin_job(
             "Bulk credit targets must use the same accounting unit",
             status_code=409,
         )
+    wallets = db.query(MarzhelpAdminSettings).filter(MarzhelpAdminSettings.admin_id.in_([a.id for a in admins])).all()
+    monetary = [bool(w.money_billing_enabled and w.billing_mode in ("ALLOCATED_TRAFFIC","USED_TRAFFIC")) for w in wallets]
+    if any(monetary) and (not all(monetary) or values.unit != "toman") or values.unit == "toman" and not any(monetary):
+        raise BulkOperationError("credit_unit_mismatch", "Specify the correct wallet unit", status_code=409)
     note = (values.note or "system:dashboard_bulk_credit").strip()
     payload = {
         "actor_admin_id": dbactor.id,
         "job_kind": "ADMIN_CREDIT",
+        "unit": values.unit,
         "operation": values.operation.value,
         "selected_admin_ids": values.selected_admin_ids,
         "amount": values.amount,
@@ -704,6 +709,15 @@ def _mutate_admin(db: Session, job: AdminBulkJob, target: AdminBulkJobTarget) ->
     operation_type = (
         "grant" if job.operation == BulkAdminOperation.GRANT_CREDIT.value else "reclaim"
     )
+    if job.target_scope == "SELECTED_ADMINS_MONEY":
+        from app.utils.money_billing import transfer_money
+        account = db.get(MarzhelpAdminSettings,admin.id)
+        if not account or not account.money_billing_enabled or account.billing_mode=="USER_CREDIT":
+            raise BulkOperationError("credit_unit_mismatch","Billing mode changed")
+        receipt, created = transfer_money(db,actor=actor,parent=source,child=admin,
+            amount_toman=int(job.amount),operation_type=operation_type,
+            idempotency_key=target.idempotency_key,note=job.note)
+        return "SUCCESS", {**receipt,"created":created}
     transfer, created = admin_hierarchy.transfer_credit(
         db,
         actor=actor,

@@ -256,11 +256,13 @@ def _record_user_usages(restart_suspended=True):
                 admin_by_user = {}
                 if users_usage:
                     ids = [int(item["uid"]) for item in users_usage]
-                    billing_rows = db.query(User.id, User.admin_id, User.duration_multiplier_basis_points).filter(User.id.in_(ids)).order_by(User.id).with_for_update().all()
+                    billing_rows = db.query(User.id, User.admin_id, User.access_group_id, User.duration_multiplier_basis_points).filter(User.id.in_(ids)).order_by(User.id).with_for_update().all()
                     admin_by_user = {row.id: row.admin_id for row in billing_rows}
                     coefficients = {row.id: row.duration_multiplier_basis_points for row in billing_rows}
                     admin_usage = defaultdict(int)
                     weighted_usage = defaultdict(int)
+                    groups = {r.id:r.access_group_id for r in billing_rows}
+                    by_group = defaultdict(int)
                     for item in users_usage:
                         uid = int(item["uid"])
                         admin_id = admin_by_user.get(uid)
@@ -269,9 +271,11 @@ def _record_user_usages(restart_suspended=True):
                             archived = marzhelp_policy.capture_late_deleted_usage(db, uid, int(item["value"]))
                             if archived is not None:
                                 admin_id = archived.admin_id
+                                groups[uid] = archived.billing_group_id
                                 multiplier = archived.duration_multiplier_basis_points or 10000
                         if admin_id is not None:
                             admin_usage[admin_id] += item["value"]
+                            by_group[(admin_id, groups.get(uid))] += int(item["value"]) * int(multiplier)
                             weighted_usage[admin_id] += int(item["value"]) * int(multiplier)
 
                     user_stmt = update(User).where(
@@ -295,7 +299,7 @@ def _record_user_usages(restart_suspended=True):
                             for admin_id, amount in admin_usage.items()
                         ])
                     suspended_admin_ids = money_billing.settle_used_traffic(
-                        db, dict(admin_usage), weighted_usage=dict(weighted_usage)
+                        db, dict(admin_usage), weighted_usage=dict(weighted_usage), grouped_usage=by_group
                     )
                 if not DISABLE_RECORDING_NODE_USAGE:
                     for node_id, items in per_node.items():

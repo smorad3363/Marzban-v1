@@ -377,7 +377,7 @@ export const AdminsPage: FC = () => {
                 <FilterButton active={billingFilter === ""} onClick={() => { setBillingFilter(""); setPage(0); }}>همه</FilterButton>
                 <FilterButton active={billingFilter === "ALLOCATED_TRAFFIC"} onClick={() => { setBillingFilter("ALLOCATED_TRAFFIC"); setPage(0); }}>حجم ساخته‌شده</FilterButton>
                 <FilterButton active={billingFilter === "USED_TRAFFIC"} onClick={() => { setBillingFilter("USED_TRAFFIC"); setPage(0); }}>مصرف واقعی</FilterButton>
-                <FilterButton active={billingFilter === "USER_CREDIT"} onClick={() => { setBillingFilter("USER_CREDIT"); setPage(0); }}>سقف اکانت</FilterButton>
+                <FilterButton active={billingFilter === "USER_CREDIT"} onClick={() => { setBillingFilter("USER_CREDIT"); setPage(0); }}>اعتبار زمانی</FilterButton>
               </HStack>
             </Stack>
 

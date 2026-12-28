@@ -269,11 +269,77 @@ def test_quota_reservations_cannot_be_used_twice(tree):
     settings.money_balance_toman = -10000
     db.commit()
     financial_controls.require_spending(db, child.id)
+    from app.utils.group_billing import plan_event, available_days
+    from types import SimpleNamespace
+    plan = SimpleNamespace(id=1, duration_days=30, data_limit=0)
+    plan_event(db, child, plan, 1, "reserve", "reserve-1", None)
+    assert available_days(settings) == 0
     assert admin_hierarchy.available_credit(db, settings) == 0
     assert marzhelp_policy.quota_summary(db, child.id)["remaining_user_slots"] == 0
-    with pytest.raises(marzhelp_policy.MarzhelpPolicyError) as exc:
-        marzhelp_policy._adjust_user_count(db, settings, 1)
-    assert exc.value.code == "max_users_exceeded"
+    with pytest.raises(admin_hierarchy.HierarchyError) as exc:
+        plan_event(db, child, plan, 1, "reserve", "reserve-2", None)
+    assert exc.value.code == "time_credit_exhausted"
     db.rollback()
     marzhelp_policy._adjust_user_count(db, settings, -1)
     assert settings.user_count_used == 0
+
+
+def test_time_days_exact_and_no_device_or_wallet_charge(tree):
+    from app.utils.group_billing import plan_event, available_days
+    from types import SimpleNamespace
+    db, _, child, user, settings = tree
+    settings.billing_mode = "USER_CREDIT"
+    settings.max_users = 3
+    settings.delegated_traffic = 0
+    before = settings.money_balance_toman
+    version = SimpleNamespace(id=1, duration_days=45, data_limit=0)
+    db.commit()
+    for op, remaining in [("create",45), ("renew",0)]:
+        result = plan_event(db, child, version, 1, op, "test-"+op, user.id)
+        db.commit()
+        assert result["after_days"] == available_days(settings) == remaining
+        assert settings.money_balance_toman == before
+    with pytest.raises(admin_hierarchy.HierarchyError):
+        plan_event(db, child, version, 1, "reserve", "cannot-pay", user.id)
+    db.rollback()
+    assert available_days(settings) == 0
+
+
+def test_pricing_groups_exact_usage_and_defaults(tree):
+    from app.db.models import AccessGroup
+    from app.utils.group_billing import rate
+    db, owner, child, user, settings = tree
+    settings.billing_mode="USED_TRAFFIC"
+    settings.money_billing_enabled=True
+    settings.money_balance_toman=10000
+    a = AccessGroup(owner_admin_id=owner.id,name="A",billing_rates={"usage":3500,"allocated":500})
+    b = AccessGroup(owner_admin_id=owner.id,name="B",billing_rates={"usage":5000,"overrides":{str(child.id):{"usage":2000,"allocated":0}}})
+    db.add_all([a,b])
+    db.commit()
+    assert rate(db,settings,b.id,"allocated")==0
+    assert rate(db,settings,a.id,"allocated")==500
+    gib = 2**30
+    money_billing.settle_used_traffic(db,{child.id:gib},grouped_usage={(child.id,a.id):gib*10000})
+    db.commit()
+    assert settings.money_balance_toman==6500
+    money_billing.settle_used_traffic(db,{child.id:gib},grouped_usage={
+        (child.id,a.id):gib//2*10000,(child.id,b.id):gib//2*11000})
+    db.commit()
+    assert settings.money_balance_toman==3650
+
+
+def test_wallet_only_does_not_spend_traffic(tree):
+    from app.utils import marzhelp_policy
+    db, owner, child, user, settings=tree
+    settings.billing_mode="ALLOCATED_TRAFFIC"
+    settings.money_billing_enabled=True
+    settings.total_traffic=1
+    settings.money_balance_toman=10000
+    db.commit()
+    before = settings.used_traffic
+    marzhelp_policy._validate_traffic_credit(db,settings,allocated_charge=10*2**30)
+    assert settings.used_traffic==before
+    assert admin_hierarchy.available_credit(db,settings) is None
+    money_billing.charge_form_purchase(db,buyer=child,actor=child,user_id=user.id,amount_toman=3500)
+    db.commit()
+    assert settings.money_balance_toman==6500

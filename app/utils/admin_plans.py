@@ -382,6 +382,7 @@ def effective_plans_query(db: Session, actor: Admin):
         settings is not None
         and settings.money_billing_enabled
         and admin_billing.billing_mode(settings) in money_billing.PRICED_PLAN_MODES
+        and not db.query(AdminPlanCategoryAccess).filter_by(admin_id=actor.id).first()
     ):
         return query
     direct = exists().where(
@@ -806,8 +807,11 @@ def create_user_from_plan(
         )
         db.add(assignment)
         db.flush()
-        billing = None
-        if not waive_purchase:
+        from app.utils import group_billing, owner_pricing
+        if settings.billing_mode == "USED_TRAFFIC":
+            user.duration_multiplier_basis_points = owner_pricing.duration_multiplier_basis_points(version.duration_days)
+        billing = group_billing.plan_event(db, beneficiary, version, access_group_id, "create", idempotency_key, user.id, trial=plan.is_trial)
+        if not waive_purchase and billing is None:
             billing = money_billing.charge_plan_purchase(
                 db,
                 buyer=beneficiary,
@@ -1014,7 +1018,8 @@ def _renew_user_from_plan_once(
     if waiting_for_activation:
         marzhelp_policy._validate_expiration(settings, None, pending_duration)
     user.form_duration_days = None
-    user.duration_multiplier_basis_points = 10000
+    from app.utils import group_billing, owner_pricing
+    user.duration_multiplier_basis_points = owner_pricing.duration_multiplier_basis_points(version.duration_days) if settings.billing_mode == "USED_TRAFFIC" else 10000
     if user.used_traffic:
         db.add(UserUsageResetLogs(user_id=user.id, used_traffic_at_reset=user.used_traffic))
     user.used_traffic = 0
@@ -1074,7 +1079,7 @@ def _renew_user_from_plan_once(
         buyer = db.get(Admin, user.admin_id)
         if buyer is None:
             raise admin_hierarchy.HierarchyError("user_owner_missing", "User owner Admin is missing")
-        billing = money_billing.charge_plan_purchase(
+        billing = group_billing.plan_event(db, buyer, version, access_group_id, "renew", idempotency_key, user.id, trial=plan.is_trial) or money_billing.charge_plan_purchase(
             db,
             buyer=buyer,
             actor=actor,

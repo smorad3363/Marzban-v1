@@ -416,6 +416,8 @@ def eligible_plans(db: Session, actor: Admin, plans, *, group_id: int | None,
     """Filter the existing permission-scoped legacy sales catalog."""
     from app.utils import access_groups
 
+    from app.db.models import MarzhelpAdminSettings
+    account = db.get(MarzhelpAdminSettings, actor.id)
     group_ids = {g.id for g in access_groups.list_groups(db, actor)}
     if group_id is not None and group_id not in group_ids:
         fail("access_group_forbidden")
@@ -437,6 +439,14 @@ def eligible_plans(db: Session, actor: Admin, plans, *, group_id: int | None,
             if exc.code in ("tariff_unavailable", "tariff_renew_only"):
                 continue
             raise
+        if account and account.billing_mode == "USER_CREDIT":
+            from app.db.models import AdminUserPlanVersion
+            if plan.is_trial or db.get(AdminUserPlanVersion, plan.current_version_id).data_limit:
+                continue
+        if account and account.billing_mode == "USED_TRAFFIC":
+            from app.utils.group_billing import rate
+            if rate(db, account, tariff.access_group_id, "usage", required=False) is None:
+                continue
         result.append(plan)
     return result
 
@@ -554,9 +564,19 @@ def guard_legacy_user_edit(db: Session, user, modify, actor):
         if "next_plan" in modify.model_fields_set:
             fail("tariff_reservation_pending", "Use the reservation management operation")
     binding = _source_binding(db, user)
-    if binding is None:
-        return
     requested = getattr(modify, "access_group_id", None)
+    if binding is None:
+        if requested is not None and requested != user.access_group_id and user.access_group_id:
+            if not user.data_limit:
+                fail("unlimited_group_transfer_forbidden")
+            if actor is None or not admin_hierarchy.is_owner(db, actor):
+                fail("tariff_transfer_confirmation_required")
+            from app.db.models import MarzhelpAdminSettings
+            from app.utils.group_billing import rate
+            account = db.get(MarzhelpAdminSettings,user.admin_id)
+            if account and account.billing_mode == "USED_TRAFFIC":
+                rate(db,account,requested,"usage")
+        return
     if requested is not None and requested != user.access_group_id:
         buyer = db.get(Admin, user.admin_id)
         if actor is None or buyer is None:

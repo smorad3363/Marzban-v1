@@ -8,6 +8,7 @@ from sqlalchemy.orm import noload
 
 from app import xray
 from app.db import Session, crud, get_db
+from app.utils import group_billing
 from app.db.models import (
     AccessGroup,
     Admin as DBAdmin,
@@ -410,7 +411,9 @@ def _node_response(
         total_traffic=settings.total_traffic if settings else None,
         delegated_traffic=int(settings.delegated_traffic or 0) if settings else 0,
         own_spend=spend,
+        money_balance_toman=settings.money_balance_toman if settings and settings.money_billing_enabled else None,
         available_traffic=available,
+        time_remaining_days=group_billing.available_days(settings) if settings and settings.billing_mode=="USER_CREDIT" else None,
         renewal_enabled=bool(settings.renewal_enabled) if settings else True,
         renewal_remaining=settings.renewal_remaining if settings else None,
         trial_quota=int(settings.trial_quota or 0) if settings else 0,
@@ -547,7 +550,8 @@ def create_child(
         policy = MarzhelpAdminPolicy(
             billing_mode=values.billing_mode,
             prevent_user_reset=True,
-            total_traffic=None if values.billing_mode == admin_billing.BillingMode.USER_CREDIT else 0,
+            total_traffic=None,
+            money_billing_enabled=values.billing_mode != admin_billing.BillingMode.USER_CREDIT,
             max_users=None,
             device_capacity_limit=None,
         )
@@ -581,6 +585,8 @@ def create_child(
             mode=values.user_creation_mode,
             can_manage_plans=values.can_manage_plans,
         )
+        if values.initial_credit and values.billing_mode != admin_billing.BillingMode.USER_CREDIT:
+            raise admin_hierarchy.HierarchyError("use_money_wallet", "Use the Toman wallet for initial funds")
         if values.initial_credit:
             admin_hierarchy.transfer_credit(
                 db,
@@ -1597,6 +1603,7 @@ def account_summary(
         total_traffic=settings.total_traffic if settings else None,
         delegated_traffic=int(settings.delegated_traffic or 0) if settings else 0,
         own_spend=admin_hierarchy.own_credit_spend(db, settings) if settings else 0,
+        time_remaining_days=group_billing.available_days(settings) if settings and settings.billing_mode=="USER_CREDIT" else None,
         available_traffic=admin_hierarchy.available_credit(db, settings) if settings else None,
         renewal_enabled=bool(settings.renewal_enabled) if settings else True,
         renewal_remaining=settings.renewal_remaining if settings else None,

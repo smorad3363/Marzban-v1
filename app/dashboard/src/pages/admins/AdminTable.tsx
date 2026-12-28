@@ -149,7 +149,7 @@ export const AdminTable: FC<Props> = ({
               inputMode="numeric"
               value={amount}
               onChange={(event) => onCreditAmountChange(item.username, event.target.value)}
-              placeholder={item.policy.billing_mode === "USER_CREDIT" ? "تعداد اکانت" : "مبلغ (تومان)"}
+              placeholder={item.policy.billing_mode === "USER_CREDIT" ? "اعتبار ماهانه" : "مبلغ (تومان)"}
               size="sm"
               dir="ltr"
               textAlign="center"
@@ -323,19 +323,19 @@ export const AdminTable: FC<Props> = ({
                     </Td>
                     <Td>
                       <Text fontSize="13px" fontWeight="700" sx={{ fontVariantNumeric: "tabular-nums" }}>
-                        {isItemOwner ? "بدون سقف" : item.policy.billing_mode === "USER_CREDIT" ? "—" : item.policy.money_balance_toman.toLocaleString("fa-IR")}
+                        {isItemOwner ? "بدون سقف" : item.policy.billing_mode === "USER_CREDIT" ? ((item.quota.time_remaining_days??0)/30).toLocaleString("fa-IR") : item.policy.money_balance_toman.toLocaleString("fa-IR")}
                       </Text>
-                      {!isItemOwner && <Text mt={1} color="var(--panel-text-muted)" fontSize="xs">{item.policy.billing_mode === "USER_CREDIT" ? "بدون کیف پول" : "تومان"}</Text>}
+                      {!isItemOwner && <Text mt={1} color="var(--panel-text-muted)" fontSize="xs">{item.policy.billing_mode === "USER_CREDIT" ? "اعتبار زمانی" : "تومان"}</Text>}
                     </Td>
                     <Td>
                       <Text fontSize="13px" fontWeight="700">
                         {item.quota.current_users.toLocaleString("fa-IR")}
                         <Text as="span" color="var(--panel-text-muted)" fontSize="xs" fontWeight="600">
-                          {item.quota.max_users == null ? " / ∞" : ` / ${item.quota.max_users.toLocaleString("fa-IR")}`}
+                          {item.policy.billing_mode==="USER_CREDIT" ? "" : item.quota.max_users == null ? " / ∞" : ` / ${item.quota.max_users.toLocaleString("fa-IR")}`}
                         </Text>
                       </Text>
                       <Text mt={1} color="var(--panel-text-muted)" fontSize="xs">
-                        {item.quota.remaining_user_slots == null ? "بدون سقف" : `${item.quota.remaining_user_slots.toLocaleString("fa-IR")} باقی‌مانده`}
+                        {item.policy.billing_mode==="USER_CREDIT" ? (item.quota.time_remaining_days??0)+" روز باقیمانده" : item.quota.remaining_user_slots == null ? "بدون سقف" : `${item.quota.remaining_user_slots.toLocaleString("fa-IR")} باقی‌مانده`}
                       </Text>
                     </Td>
                     <Td>
@@ -396,8 +396,8 @@ export const AdminTable: FC<Props> = ({
                   </HStack>
                 </Box>
                 <Box>
-                  <Text color="var(--panel-text-muted)" fontSize="xs">{item.policy.billing_mode === "USER_CREDIT" ? "تعداد اکانت" : "کیف پول"}</Text>
-                  <Text mt={1.5} fontWeight="700">{isItemOwner ? "بدون سقف" : item.policy.billing_mode === "USER_CREDIT" ? `${item.quota.current_users} / ${item.quota.max_users ?? "∞"}` : `${item.policy.money_balance_toman.toLocaleString("fa-IR")} تومان`}</Text>
+                  <Text color="var(--panel-text-muted)" fontSize="xs">{item.policy.billing_mode === "USER_CREDIT" ? "اعتبار ماهانه" : "کیف پول"}</Text>
+                  <Text mt={1.5} fontWeight="700">{isItemOwner ? "بدون سقف" : item.policy.billing_mode === "USER_CREDIT" ? ((item.quota.time_remaining_days??0)/30).toLocaleString("fa-IR") : `${item.policy.money_balance_toman.toLocaleString("fa-IR")} تومان`}</Text>
                 </Box>
               </SimpleGrid>
 
@@ -410,7 +410,7 @@ export const AdminTable: FC<Props> = ({
                     inputMode="numeric"
                     value={amount}
                     onChange={(event) => onCreditAmountChange(item.username, event.target.value)}
-                    placeholder={item.policy.billing_mode === "USER_CREDIT" ? "تعداد اکانت" : "مبلغ اعتبار (تومان)"}
+                    placeholder={item.policy.billing_mode === "USER_CREDIT" ? "اعتبار ماهانه" : "مبلغ اعتبار (تومان)"}
                     size="sm"
                     dir="ltr"
                     textAlign="center"

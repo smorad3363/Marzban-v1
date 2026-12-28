@@ -31,16 +31,6 @@ import { SystemBranding } from "types/Admin";
 import { localizedApiError } from "utils/apiError";
 import { queryClient } from "utils/react-query";
 
-type Pricing = {
-  price_per_gib_toman: number;
-  duration_pricing_mode: "CAPPED_DAILY";
-  duration_base_days: number;
-  duration_cap_days: number;
-  duration_max_multiplier: number;
-  duration_examples: Array<{ duration_days: number; multiplier: number }>;
-
-};
-
 type BackupSettings = {
   enabled: boolean;
   destination: "LOCAL" | "TELEGRAM" | "EMAIL" | "TELEGRAM_EMAIL";
@@ -66,7 +56,6 @@ type SectionItem = {
 };
 
 const sections: SectionItem[] = [
-  { id: "base-pricing", title: "قیمت‌گذاری پایه", caption: "فرم آزاد و مدت‌ها" },
   { id: "backup", title: "پشتیبان‌گیری", caption: "بکاپ و بازیابی آفلاین" },
   { id: "branding", title: "هویت پنل", caption: "نام و صفحه ورود" },
 ];
@@ -132,14 +121,10 @@ export const Settings: FC = () => {
   const toast = useToast();
   const [uploading, setUploading] = useState(false);
   const brandingQuery = useQuery<SystemBranding>("system-branding", () => fetch("/branding/public"));
-  const pricingQuery = useQuery<Pricing>("owner-pricing", () => fetch("/owner/pricing"), {
-    refetchOnWindowFocus: false,
-  });
   const backupQuery = useQuery<BackupSettings>("backup-settings", () => fetch("/owner/backups/settings"), {
     refetchOnWindowFocus: false,
   });
   const [branding, setBranding] = useState<SystemBranding | null>(null);
-  const [pricing, setPricing] = useState<Pricing | null>(null);
   const [backup, setBackup] = useState<BackupSettings | null>(null);
   const [restoreFiles, setRestoreFiles] = useState<File[]>([]);
   const [validation, setValidation] = useState<{ token: string; manifest: Record<string, unknown> } | null>(null);
@@ -148,9 +133,6 @@ export const Settings: FC = () => {
   useEffect(() => {
     if (brandingQuery.data) setBranding((current) => current ?? brandingQuery.data!);
   }, [brandingQuery.data]);
-  useEffect(() => {
-    if (pricingQuery.data) setPricing((current) => current ?? pricingQuery.data!);
-  }, [pricingQuery.data]);
   useEffect(() => {
     if (backupQuery.data) setBackup((current) => current ?? backupQuery.data!);
   }, [backupQuery.data]);
@@ -196,17 +178,6 @@ export const Settings: FC = () => {
       setUploading(false);
     }
   };
-
-  const savePricing = useMutation(
-    () => fetch<Pricing>("/owner/pricing", { method: "PUT", body: pricing }),
-    {
-      onSuccess: (value) => {
-        setPricing(value);
-        success("قیمت‌گذاری پایه ذخیره شد");
-      },
-      onError: failure,
-    }
-  );
 
   const saveBackup = useMutation(
     () => fetch<BackupSettings>("/owner/backups/settings", { method: "PUT", body: backup }),
@@ -255,7 +226,7 @@ export const Settings: FC = () => {
   return (
     <AppShell>
       <Stack spacing={4}>
-        <PageHeader eyebrow="تنظیمات فضای کاری" title="پیکربندی" description="تنظیمات سراسری پنل، ظاهر، قیمت‌گذاری و پشتیبان‌گیری." actions={
+        <PageHeader eyebrow="تنظیمات فضای کاری" title="پیکربندی" description="تنظیمات سراسری پنل، ظاهر و پشتیبان‌گیری." actions={
             <HStack pt={2} spacing={2} wrap="wrap">
               <Button as={RouterLink} to="/admins/?create=1" colorScheme="primary" size="sm">
                 ساخت ادمین
@@ -301,53 +272,8 @@ export const Settings: FC = () => {
           </Card>
 
           <Stack spacing={3} minW={0}>
-            <QueryState label="قیمت‌گذاری" query={pricingQuery} />
             <QueryState label="پشتیبان‌گیری" query={backupQuery} />
             <QueryState label="هویت پنل" query={brandingQuery} />
-
-            <Section
-              id="base-pricing"
-              title="قیمت‌گذاری پایه"
-              description="این مقادیر فقط مبنای ساخت کاربر به روش فرم آزاد هستند. قیمت و سیاست اختصاصی هر ادمین در فرم ساخت یا ویرایش ادمین تعیین می‌شود و مشخصات پلن‌های تجاری در صفحه پلن‌ها قرار دارند."
-            >
-              {pricing && (
-                <Stack
-                  as="form"
-                  onSubmit={(event: FormEvent) => {
-                    event.preventDefault();
-                    savePricing.mutate();
-                  }}
-                  spacing={5}
-                >
-                  <SimpleGrid columns={{ base: 1, md: 2 }} gap={4}>
-                    <FormControl>
-                      <FormLabel>قیمت پایه هر گیگابایت</FormLabel>
-                      <Input
-                        type="number"
-                        min={0}
-                        value={pricing.price_per_gib_toman}
-                        onChange={(event) =>
-                          setPricing({ ...pricing, price_per_gib_toman: Number(event.target.value) })
-                        }
-                      />
-                      <FormHelperText>مبلغ به تومان و فقط برای محاسبات فرم آزاد.</FormHelperText>
-                    </FormControl>
-                  </SimpleGrid>
-
-
-
-                  <HStack justify="space-between" wrap="wrap" gap={3}>
-                    <Text color="var(--panel-text-muted)" fontSize="sm">
-                      سیاست ساخت ادمین از این صفحه حذف شده و در صفحه ادمین‌ها مدیریت می‌شود.
-                    </Text>
-                    <Button type="submit" colorScheme="primary" isLoading={savePricing.isLoading}>
-                      ذخیره قیمت‌گذاری
-                    </Button>
-                  </HStack>
-                </Stack>
-              )}
-            </Section>
-
 
             <Section
               id="backup"

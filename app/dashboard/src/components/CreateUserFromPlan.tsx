@@ -17,7 +17,7 @@ export const usePlanCreation = ({ isOpen, onClose, ownerAdmin, billingMode, user
   const [waivePurchase, setWaivePurchase] = useState(false);
   const account = useQuery<AccountSummary>(["account-summary"], () => fetch("/account/summary"), { enabled: isOpen && !ownerAdmin });
   const quotaOnly = (ownerAdmin ? billingMode : account.data?.billing_mode) === "USER_CREDIT";
-  const priced = Boolean(ownerAdmin && billingMode === "ALLOCATED_TRAFFIC");
+  const priced = (ownerAdmin ? billingMode : account.data?.billing_mode) === "ALLOCATED_TRAFFIC";
   const request = useRef<{ key: string; id: string } | null>(null);
   const toast = useToast();
   const groups = useQuery<AccessGroup[]>(["access-groups", ownerAdmin || "self"], () => ownerAdmin ? fetch("/access-groups", { query: { owner_admin: ownerAdmin } }) : fetch("/access-groups"), { enabled: isOpen });
@@ -49,11 +49,11 @@ export const PlanCreationFields = ({ state }: { state: ReturnType<typeof usePlan
       <HStack align="start" flexWrap="wrap" spacing={0} gap={3}>
       <FormControl isRequired flex="1 1 12rem" minW={0}><FormLabel>گروه دسترسی</FormLabel><Select value={groupId} isDisabled={groups.isLoading || create.isLoading} onChange={e => { setPlanId(""); setGroupId(e.target.value); }}><option value="">{groups.isLoading ? "در حال دریافت…" : "انتخاب مسیر اتصال"}</option>{groups.data?.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}</Select></FormControl>
       {!groups.isLoading && !groups.isError && !groups.data?.length && <Alert status="warning" flex="1 0 100%"><AlertIcon />گروه دسترسی موجود نیست؛ ابتدا یک گروه مجاز تعریف کنید.</Alert>}
-      <FormControl isRequired flex="1 1 13rem" minW={0}><FormLabel>پلن</FormLabel><Select value={planId} isDisabled={!groupId || plans.isLoading || create.isLoading} onChange={e => setPlanId(e.target.value)}><option value="">{!groupId ? "ابتدا گروه را انتخاب کنید" : plans.isLoading ? "در حال دریافت…" : "انتخاب پلن"}</option>{plans.data?.map(i => <option key={i.id} value={i.id}>{i.name}{!quotaOnly && (!ownerAdmin || priced) ? ` · ${i.price_toman.toLocaleString("fa-IR")} تومان` : ""}</option>)}</Select></FormControl>
+      <FormControl isRequired flex="1 1 13rem" minW={0}><FormLabel>پلن</FormLabel><Select value={planId} isDisabled={!groupId || plans.isLoading || create.isLoading} onChange={e => setPlanId(e.target.value)}><option value="">{!groupId ? "ابتدا گروه را انتخاب کنید" : plans.isLoading ? "در حال دریافت…" : "انتخاب پلن"}</option>{plans.data?.map(i => <option key={i.id} value={i.id}>{i.name}{priced ? ` · ${i.price_toman.toLocaleString("fa-IR")} تومان` : ""}</option>)}</Select></FormControl>
       {!!groupId && !plans.isLoading && !plans.isError && !plans.data?.length && <Text role="status" flex="1 0 100%">تعرفه قابل خرید برای این گروه وجود ندارد</Text>}
-      {priced && <FormControl flex="1 1 9rem" minW={0}><FormLabel>حسابداری ساخت</FormLabel><Select value={waivePurchase ? "free" : "paid"} isDisabled={create.isLoading} onChange={e => setWaivePurchase(e.target.value === "free")}><option value="paid">طبق تعرفه</option><option value="free">رایگان</option></Select></FormControl>}
+      {ownerAdmin && priced && <FormControl flex="1 1 9rem" minW={0}><FormLabel>حسابداری ساخت</FormLabel><Select value={waivePurchase ? "free" : "paid"} isDisabled={create.isLoading} onChange={e => setWaivePurchase(e.target.value === "free")}><option value="paid">طبق تعرفه</option><option value="free">رایگان</option></Select></FormControl>}
       </HStack>
-      {plan && <Box role="status" p={3} bg="var(--panel-nested)" borderRadius="10px"><HStack justify="space-between" flexWrap="wrap"><Text>{plan.duration_days.toLocaleString("fa-IR")} روز · {plan.data_limit ? String(formatBytes(plan.data_limit)) : "حجم نامحدود"}</Text>{!quotaOnly && (!ownerAdmin || priced) && <Text fontWeight="500" sx={{fontVariantNumeric:"tabular-nums"}}>{(priced && waivePurchase ? 0 : plan.price_toman).toLocaleString("fa-IR")} تومان</Text>}</HStack></Box>}
+      {plan && <Box role="status" p={3} bg="var(--panel-nested)" borderRadius="10px"><HStack justify="space-between" flexWrap="wrap"><Text>{plan.duration_days.toLocaleString("fa-IR")} روز · {plan.data_limit ? String(formatBytes(plan.data_limit)) : "حجم نامحدود"}</Text>{quotaOnly&&<Text>{(plan.duration_days/30).toLocaleString("fa-IR")} اعتبار زمانی</Text>}{priced && <Text fontWeight="500" sx={{fontVariantNumeric:"tabular-nums"}}>{(priced && waivePurchase ? 0 : plan.price_toman).toLocaleString("fa-IR")} تومان</Text>}</HStack></Box>}
   </Stack>;
 };
 
@@ -63,7 +63,7 @@ export const CreateUserFromPlan = ({ isOpen, onClose, ownerAdmin, billingMode, i
   const state = usePlanCreation({ isOpen, onClose, ownerAdmin, billingMode, username });
   const { create } = state;
   return <Modal isOpen={isOpen} onClose={create.isLoading ? () => undefined : onClose} isCentered scrollBehavior="inside"><ModalOverlay /><ModalContent dir="rtl" mx={3} as="form" onSubmit={event => { event.preventDefault(); state.submit(); }}>
-    <ModalHeader>ساخت از پلن{ownerAdmin ? ` · ${ownerAdmin}` : ""}{ownerAdmin && billingMode && <Text as="span" display="block" fontSize="xs" color="var(--panel-text-muted)" fontWeight="400">{({ USED_TRAFFIC: "مصرف واقعی", ALLOCATED_TRAFFIC: "حجم ساخته‌شده", USER_CREDIT: "سقف اکانت" } as Record<string, string>)[billingMode]}</Text>}</ModalHeader><ModalCloseButton aria-label="بستن ساخت کاربر" isDisabled={create.isLoading} />
+    <ModalHeader>ساخت از پلن{ownerAdmin ? ` · ${ownerAdmin}` : ""}{ownerAdmin && billingMode && <Text as="span" display="block" fontSize="xs" color="var(--panel-text-muted)" fontWeight="400">{({ USED_TRAFFIC: "مصرف واقعی", ALLOCATED_TRAFFIC: "حجم ساخته‌شده", USER_CREDIT: "اعتبار زمانی" } as Record<string, string>)[billingMode]}</Text>}</ModalHeader><ModalCloseButton aria-label="بستن ساخت کاربر" isDisabled={create.isLoading} />
     <ModalBody><Stack spacing={3}>
       <FormControl isRequired><FormLabel>نام کاربری</FormLabel><HStack><Input dir="ltr" autoComplete="off" maxLength={32} value={username} isDisabled={create.isLoading} onChange={e => setUsername(e.target.value)} /><Button type="button" minW="44px" variant="outline" aria-label="ساخت نام تصادفی" isDisabled={create.isLoading} onClick={() => setUsername(randomUsername())}><ArrowPathIcon width={16} /></Button></HStack></FormControl>
       <PlanCreationFields state={state} />

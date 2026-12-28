@@ -140,10 +140,11 @@ def reserve(db, *, actor, user_id, plan_id, access_group_id,
         idempotency_key=idempotency_key,
     )
     db.add(assignment)
-    billing = money_billing.charge_plan_purchase(
+    from app.utils.group_billing import plan_event
+    billing = plan_event(db, buyer, version, access_group_id, "reserve", idempotency_key, user.id) or money_billing.charge_plan_purchase(
         db, buyer=buyer, actor=actor, plan=offer.legacy_plan, version=version,
         operation_type="reserve", idempotency_key=idempotency_key, user_id=user.id)
-    if billing and billing["buyer_price_toman"] != price:
+    if billing and billing.get("buyer_price_toman",price) != price:
         catalog.fail("tariff_quote_conflict", "Reservation price changed; confirm again")
     if (price > 0 and not admin_hierarchy.is_owner(db, buyer)
             and mode == admin_billing.BillingMode.ALLOCATED_TRAFFIC
@@ -198,7 +199,8 @@ def activate(db, user, row):
     user.concurrent_user_limit = version.concurrent_user_limit
     user.data_limit_reset_strategy = UserDataLimitResetStrategy(version.reset_strategy)
     user.form_duration_days = None
-    user.duration_multiplier_basis_points = 10000
+    from app.utils.owner_pricing import duration_multiplier_basis_points
+    user.duration_multiplier_basis_points = duration_multiplier_basis_points(version.duration_days) if purchase.billing_snapshot.get("settlement") == "usage" else 10000
     if user.status == UserStatus.on_hold and not user.expire and not user.online_at:
         user.on_hold_expire_duration = int(user.on_hold_expire_duration or 0) + version.duration_days * 86400
         user.expire = None

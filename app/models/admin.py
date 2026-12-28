@@ -369,6 +369,7 @@ class MarzhelpAdminPolicy(BaseModel):
 
 
 class AdminQuotaSummary(BaseModel):
+    time_remaining_days: Optional[int] = None
     current_users: int
     lifetime_consumed_traffic: int = 0
     lifetime_created_traffic: int = 0

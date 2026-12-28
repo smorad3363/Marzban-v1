@@ -172,7 +172,9 @@ def validate_child_usage_price(
     parent: Admin,
     child_price_per_gib_toman: int | None,
 ) -> None:
-    if child_price_per_gib_toman is None or child_price_per_gib_toman < 0:
+    if child_price_per_gib_toman is None:
+        return
+    if child_price_per_gib_toman < 0:
         raise admin_hierarchy.HierarchyError(
             "usage_price_required", "Actual-usage Admin requires a purchase price per GiB"
         )
@@ -521,7 +523,7 @@ def charge_form_purchase(
     financial_controls.reconcile(db, {buyer.id})
 
 
-def settle_used_traffic(db: Session, usage_by_admin: dict[int, int], *, weighted_usage: dict[int, int] | None = None) -> set[int]:
+def settle_used_traffic(db: Session, usage_by_admin: dict[int, int], *, weighted_usage: dict[int, int] | None = None, grouped_usage=None) -> set[int]:
     usage_by_admin = {int(k): int(v) for k, v in usage_by_admin.items() if int(v) > 0}
     if not usage_by_admin:
         return set()
@@ -543,7 +545,12 @@ def settle_used_traffic(db: Session, usage_by_admin: dict[int, int], *, weighted
         .all()
     }
     billable: dict[int, int] = defaultdict(int)
-    billable_weighted: dict[int, int] = defaultdict(int)
+    from app.utils.group_billing import rate
+    grouped = defaultdict(list)
+    for (account_id, group_id), units in (grouped_usage or {}).items():
+        grouped[account_id].append((group_id, units))
+    costs = defaultdict(int)
+    rate_cache = {}
     for owner_id, byte_count in usage_by_admin.items():
         current = admins.get(owner_id)
         while current is not None and not admin_hierarchy.is_owner(db, current):
@@ -555,7 +562,14 @@ def settle_used_traffic(db: Session, usage_by_admin: dict[int, int], *, weighted
             ):
                 break
             billable[current.id] += byte_count
-            billable_weighted[current.id] += (weighted_usage or {}).get(owner_id, byte_count * 10000)
+            fallback = [(None, (weighted_usage or {}).get(owner_id, byte_count * 10000))]
+            for group_id, units in grouped.get(owner_id, fallback):
+                price = rate(db, settings, group_id, "usage", cache=rate_cache, required=False)
+                if price is None:
+                    if grouped_usage is None:
+                        continue
+                    raise admin_hierarchy.HierarchyError("group_rate_missing", "Unpriced traffic cannot be settled")
+                costs[current.id] += int(units) * price
             current = admins.get(current.parent_admin_id)
     if not billable:
         return set()
@@ -570,12 +584,9 @@ def settle_used_traffic(db: Session, usage_by_admin: dict[int, int], *, weighted
     charges: dict[int, int] = {}
     for admin_id, byte_count in billable.items():
         row = locked[admin_id]
-        price = row.used_traffic_price_per_gib_toman
-        if price is None:
-            continue
         numerator = (int(row.usage_billing_remainder or 0) * 10000
                      + int(row.usage_billing_fraction or 0)
-                     + billable_weighted[admin_id] * int(price))
+                     + costs[admin_id])
         charge, remainder = divmod(numerator, GIB * 10000)
         row.usage_billing_remainder, row.usage_billing_fraction = divmod(remainder, 10000)
         charges[admin_id] = charge

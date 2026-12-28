@@ -388,7 +388,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
   const selectedOwner = adminsQuery.data?.find(
     (admin) => admin.username === ownerAdmin
   );
-  const billingLabels: Record<string, string> = { USED_TRAFFIC: "مصرف واقعی", ALLOCATED_TRAFFIC: "حجم ساخته‌شده", USER_CREDIT: "سقف اکانت" };
+  const billingLabels: Record<string, string> = { USED_TRAFFIC: "مصرف واقعی", ALLOCATED_TRAFFIC: "حجم ساخته‌شده", USER_CREDIT: "اعتبار زمانی" };
   const targetPlanOnly = Boolean(!isEditing && selectedOwner && (selectedOwner.user_creation_mode === "PLAN_ONLY" || selectedOwner.policy.billing_mode === "USER_CREDIT"));
   const targetCanUsePlan = Boolean(!isEditing && selectedOwner && (targetPlanOnly || selectedOwner.user_creation_mode === "BOTH"));
   const planMode = targetPlanOnly || (targetCanUsePlan && choosePlan);

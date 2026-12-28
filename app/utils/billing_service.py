@@ -82,6 +82,7 @@ def assign_billing_mode(
         has_economic_state = any(
             int(value or 0) != 0
             for value in (
+                settings.spent_days, settings.money_balance_toman, settings.max_users, settings.total_traffic,
                 settings.used_traffic,
                 settings.capacity_used,
                 settings.delegated_traffic,
@@ -94,6 +95,9 @@ def assign_billing_mode(
                 "Existing users or balances must be explicitly settled before changing billing mode",
             )
         settings.billing_mode = mode.value
+        settings.money_billing_enabled = mode != admin_billing.BillingMode.USER_CREDIT
+        if not settings.money_billing_enabled:
+            settings.user_creation_mode_id = admin_hierarchy.USER_CREATION_MODE_IDS[admin_hierarchy.PLAN_ONLY]
     db.add(
         MarzhelpAccountingTransaction(
             operation_key=operation_key,
@@ -197,7 +201,7 @@ def _approve_volume(db, actor, row, user, operation_key, explanation):
     if amount <= 0:
         raise admin_hierarchy.HierarchyError("refund_exceeds_remaining", "No unused traffic remains")
     settings = db.query(MarzhelpAdminSettings).filter_by(admin_id=row.account_admin_id).with_for_update().populate_existing().one()
-    if admin_billing.billing_mode(settings) != admin_billing.BillingMode.ALLOCATED_TRAFFIC:
+    if settings.money_billing_enabled or admin_billing.billing_mode(settings) != admin_billing.BillingMode.ALLOCATED_TRAFFIC:
         raise admin_hierarchy.HierarchyError("refund_mode_changed", "Account billing mode changed")
     before = int(settings.used_traffic or 0)
     if amount > before:
@@ -267,7 +271,7 @@ def create_refund_request(
     settings = db.query(MarzhelpAdminSettings).filter_by(admin_id=user.admin_id).with_for_update().populate_existing().one_or_none()
     if account is None or settings is None:
         raise admin_hierarchy.HierarchyError("policy_missing", "User owner billing policy is missing")
-    if admin_billing.billing_mode(settings) != admin_billing.BillingMode.ALLOCATED_TRAFFIC:
+    if settings.money_billing_enabled or admin_billing.billing_mode(settings) != admin_billing.BillingMode.ALLOCATED_TRAFFIC:
         raise admin_hierarchy.HierarchyError("refund_mode_forbidden", "Refund requests are only valid for ALLOCATED_TRAFFIC")
     if settings.prevent_user_deletion:
         raise admin_hierarchy.HierarchyError("deletion_forbidden", "User deletion is disabled")
