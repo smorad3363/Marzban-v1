@@ -10,6 +10,10 @@ import {
   FormLabel,
   HStack,
   Input,
+  Menu,
+  MenuButton,
+  MenuList,
+  MenuItem,
   Modal,
   ModalBody,
   ModalCloseButton,
@@ -29,7 +33,7 @@ import { fetch } from "service/http";
 import { localizedApiError } from "utils/apiError";
 
 type State = "enabled" | "renew_only" | "disabled";
-type Policy = "free" | "difference" | "renew_only" | "owner_only";
+
 type Version = {
   id: number;
   version_number: number;
@@ -59,26 +63,8 @@ type Group = { id: number; name: string };
 type Catalog = {
   templates: Template[];
   groups: Group[];
-  transfer_rules: {
-    source_group_id: number;
-    destination_group_id: number;
-    policy: Policy;
-  }[];
 };
-type CopyRow = {
-  source_tariff_id: number;
-  expected_source_version_id: number;
-  expected_template_version_id: number;
-  price_toman: number;
-  original: number;
-  name: string;
-  state: State;
-};
-type CopyPreview = {
-  source_group_id: number;
-  destination_group_id: number;
-  rows: CopyRow[];
-};
+
 type Change = {
   tariff_id: number;
   expected_version: number;
@@ -90,12 +76,7 @@ const stateLabels: Record<State, string> = {
   renew_only: "فقط تمدید",
   disabled: "غیرفعال",
 };
-const policyLabels: Record<Policy, string> = {
-  free: "رایگان",
-  difference: "مابه‌التفاوت حجم",
-  renew_only: "هنگام تمدید",
-  owner_only: "فقط مالک",
-};
+
 const n = (x: number) => x.toLocaleString("fa-IR");
 const GIB = 2 ** 30;
 const integer = (s: string) =>
@@ -112,8 +93,11 @@ export function TariffCatalog({ group: current }: { group: Group }) {
     "plan-categories",
     () => fetch("/plan-categories")
   );
-  const groupId = String(current.id);
-  const [panel, setPanel] = useState<"plans" | "rates" | "copy" | "rules">("plans");
+  const [target, setTarget] = useState("");
+  const [quick, setQuick] = useState<{ offer: Offer; value: string } | null>(
+    null
+  );
+
   const [adding, setAdding] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
   const [adjust, setAdjust] = useState("");
@@ -139,13 +123,7 @@ export function TariffCatalog({ group: current }: { group: Group }) {
   const [reset, setReset] = useState<Terms["reset_strategy"]>("no_reset");
   const [trial, setTrial] = useState(false);
   const [newOffers, setNewOffers] = useState<Record<number, string>>({});
-  const [source, setSource] = useState("");
-  const [copyMode, setCopyMode] = useState("percent");
-  const [copyAdjust, setCopyAdjust] = useState("0");
-  const [copyRound, setCopyRound] = useState("1");
-  const [copyPreview, setCopyPreview] = useState<CopyPreview | null>(null);
-  const [dest, setDest] = useState("");
-  const [policy, setPolicy] = useState<Policy>("renew_only");
+
   const invalidate = () => {
     qc.invalidateQueries("tariff-catalog");
     qc.invalidateQueries("available-user-plans");
@@ -155,11 +133,11 @@ export function TariffCatalog({ group: current }: { group: Group }) {
   const success = () => {
     invalidate();
     setAdding(false);
-    if (panel === "copy") setPanel("plans");
+    setQuick(null);
     setEdit(null);
     setForm(undefined);
     setPreview(false);
-    setCopyPreview(null);
+
     setSelected([]);
     setChanges([]);
     toast({ title: "تغییرات ذخیره شد", status: "success" });
@@ -250,57 +228,11 @@ export function TariffCatalog({ group: current }: { group: Group }) {
       setPreview(true);
     }
   };
-  const copyCandidates = (data?.templates || []).flatMap((t) => {
-    const o = t.tariffs.find((o) => String(o.access_group_id) === source);
-    if (
-      !o ||
-      !groupId ||
-      source === groupId ||
-      t.tariffs.some((o) => String(o.access_group_id) === groupId)
-    )
-      return [];
-    const step = Number(copyRound),
-      delta = Number(copyAdjust);
-    const price = t.version.is_trial
-      ? 0
-      : Math.max(
-          0,
-          Math.round(
-            (o.version.price_toman +
-              (copyMode === "percent"
-                ? (o.version.price_toman * delta) / 100
-                : delta)) /
-              step
-          ) * step
-        );
-    return [
-      {
-        source_tariff_id: o.id,
-        expected_source_version_id: o.version.id,
-        expected_template_version_id: t.version.id,
-        price_toman: price,
-        original: o.version.price_toman,
-        name: t.name,
-        state: o.version.state,
-      },
-    ];
-  });
-  const canCopy =
-    copyCandidates.length > 0 &&
-    copyCandidates.length <= 500 &&
-    copyAdjust.trim() !== "" &&
-    copyCandidates.every((row) => Number.isSafeInteger(row.price_toman));
+
   const historyOffer = data?.templates
     .flatMap((t) => t.tariffs)
     .find((o) => o.id === historyId);
-  const selectPolicy = (s: string, d: string) =>
-    setPolicy(
-      data?.transfer_rules.find(
-        (r) =>
-          String(r.source_group_id) === s &&
-          String(r.destination_group_id) === d
-      )?.policy || "renew_only"
-    );
+
   if (catalog.isLoading) return <Text>در حال دریافت تعرفه‌ها…</Text>;
   if (catalog.isError || !data)
     return (
@@ -314,31 +246,34 @@ export function TariffCatalog({ group: current }: { group: Group }) {
     );
   return (
     <Stack spacing={4} dir="rtl" lang="fa">
-      {current && (
-        <Flex gap={1} wrap="wrap">
-          {(
-            [
-              ["plans", "پلن‌ها"],
-              ["rates","قیمت‌گذاری"],
-              ["copy", "کپی از گروه دیگر"],
-              ["rules", "قوانین انتقال"],
-            ] as const
-          ).map(([v, label]) => (
-            <Button
-              key={v}
-              size="sm"
-              minH="40px"
-              variant={panel === v ? "solid" : "ghost"}
-              aria-pressed={panel === v}
-              onClick={() => setPanel(v)}
-            >
-              {label}
-            </Button>
-          ))}
-        </Flex>
-      )}
-      {panel==="rates"&&<GroupRates id={current.id} plans={data.templates.filter(t=>!t.version.is_trial).flatMap(t=>t.tariffs.filter(o=>o.access_group_id===current.id).map(o=>({id:o.id,name:t.name,price:o.version.price_toman})))}/>}
-      {panel === "plans" && (
+      <GroupRates
+        id={current.id}
+        target={target}
+        onTarget={(v) => {
+          setTarget(v);
+          setSelected([]);
+          setQuick(null);
+        }}
+        plans={data.templates
+          .filter((t) => !t.version.is_trial)
+          .flatMap((t) =>
+            t.tariffs
+              .filter((o) => o.access_group_id === current.id)
+              .map((o) => ({
+                id: o.id,
+                name: t.name,
+                price: o.version.price_toman,
+                terms:
+                  (t.version.data_limit
+                    ? n(t.version.data_limit / GIB) + " گیگ"
+                    : "نامحدود") +
+                  " · " +
+                  n(t.version.duration_days) +
+                  " روز",
+              }))
+          )}
+      />
+      {!target && (
         <>
           <Flex align="center" gap={2} wrap="wrap">
             <Text
@@ -348,26 +283,26 @@ export function TariffCatalog({ group: current }: { group: Group }) {
             >
               {n(visibleOffers.length)} پلن · قیمت به تومان
             </Text>
-            {current && (
-              <Button
+            <Menu placement="bottom-end">
+              <MenuButton
+                as={Button}
                 size="sm"
                 minH="40px"
-                variant="outline"
-                onClick={() => setAdding(true)}
+                colorScheme="primary"
               >
-                افزودن از پلن‌های موجود
-              </Button>
-            )}
-            <Button
-              size="sm"
-              minH="40px"
-              colorScheme="primary"
-              onClick={() => openTemplate(null)}
-            >
-              ساخت پلن جدید
-            </Button>
+                افزودن پلن <span aria-hidden>⌄</span>
+              </MenuButton>
+              <MenuList dir="rtl" zIndex="dropdown">
+                <MenuItem onClick={() => openTemplate(null)}>
+                  ساخت پلن جدید
+                </MenuItem>
+                <MenuItem onClick={() => setAdding(true)}>
+                  افزودن از پلن‌های موجود
+                </MenuItem>
+              </MenuList>
+            </Menu>
           </Flex>
-          {adjustable.length > 0 && (
+          {adjustable.length > 1 && (
             <Checkbox
               isChecked={
                 selected.length > 0 &&
@@ -429,28 +364,96 @@ export function TariffCatalog({ group: current }: { group: Group }) {
                       {t.version.is_trial ? " · تست" : ""}
                     </Text>
                   </Box>
-                  <Box textAlign="end" minW="90px">
-                    <Text
-                      fontWeight="600"
-                      sx={{ fontVariantNumeric: "tabular-nums" }}
-                    >
-                      {offer.version.price_toman
-                        ? n(offer.version.price_toman)
-                        : "رایگان"}
-                    </Text>
-                    <Text color="var(--panel-text-muted)" fontSize="xs">
-                      {stateLabels[offer.version.state]}
-                    </Text>
-                  </Box>
+                  {quick?.offer.id === offer.id ? (
+                    <Flex gap={1} align="center" wrap="wrap">
+                      <Input
+                        autoFocus
+                        w="120px"
+                        aria-label={"قیمت " + t.name}
+                        inputMode="numeric"
+                        dir="ltr"
+                        value={quick.value}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") setQuick(null);
+                        }}
+                        onChange={(e) =>
+                          setQuick({
+                            ...quick,
+                            value: e.target.value
+                              .replace(/[۰-۹]/g, (c) =>
+                                String(c.charCodeAt(0) - 1776)
+                              )
+                              .replace(/[,٬]/g, ""),
+                          })
+                        }
+                      />
+                      <Button
+                        size="sm"
+                        colorScheme="primary"
+                        isLoading={save.isLoading}
+                        isDisabled={
+                          !/^\d+$/.test(quick.value) ||
+                          !integer(quick.value) ||
+                          Number(quick.value) ===
+                            quick.offer.version.price_toman
+                        }
+                        onClick={() =>
+                          save.mutate({
+                            url: "/plan-tariffs/" + offer.id,
+                            method: "PUT",
+                            body: {
+                              expected_version:
+                                quick.offer.version.version_number,
+                              price_toman: Number(quick.value),
+                              state: quick.offer.version.state,
+                            },
+                          })
+                        }
+                      >
+                        ثبت قیمت
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setQuick(null)}
+                      >
+                        انصراف
+                      </Button>
+                    </Flex>
+                  ) : (
+                    <Box textAlign="end" minW="90px">
+                      {t.version.is_trial ? (
+                        <Text>رایگان</Text>
+                      ) : (
+                        <Button
+                          variant="link"
+                          minH="32px"
+                          aria-label={"ویرایش قیمت " + t.name}
+                          onClick={() =>
+                            setQuick({
+                              offer,
+                              value: String(offer.version.price_toman),
+                            })
+                          }
+                        >
+                          {offer.version.price_toman
+                            ? n(offer.version.price_toman)
+                            : "رایگان"}
+                        </Button>
+                      )}
+                    </Box>
+                  )}
                   <Flex gap={1} wrap="wrap">
                     <Button
                       size="sm"
                       variant="outline"
                       minH="40px"
+                      title="وضعیت فروش و دسته‌بندی"
                       onClick={() => openEdit(t, current, offer)}
                     >
-                      ویرایش قیمت
+                      {stateLabels[offer.version.state]}
                     </Button>
+
                     <Button
                       size="sm"
                       variant="ghost"
@@ -513,139 +516,7 @@ export function TariffCatalog({ group: current }: { group: Group }) {
           )}
         </>
       )}
-      {panel === "copy" && (
-        <Surface p={3}>
-          <Stack spacing={3}>
-            <Text fontWeight="500">کپی تعرفه از گروه دیگر</Text>
-            <Text fontSize="sm" color="var(--panel-text-muted)">
-              فقط تعرفه‌های تعریف‌نشده در مقصد اضافه می‌شوند. قیمت‌های موجود و
-              مجوز نمایندگان تغییر نمی‌کنند.
-            </Text>
-            <Flex gap={2} wrap="wrap" align="end">
-              <FormControl flex="1 1 160px">
-                <FormLabel fontSize="sm">گروه مبدأ</FormLabel>
-                <Select
-                  value={source}
-                  onChange={(e) => setSource(e.target.value)}
-                >
-                  <option value="">انتخاب مبدأ</option>
-                  {data.groups
-                    .filter((g) => String(g.id) !== groupId)
-                    .map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name}
-                      </option>
-                    ))}
-                </Select>
-              </FormControl>
-              <FormControl flex="1 1 120px">
-                <FormLabel fontSize="sm">نوع تغییر</FormLabel>
-                <Select
-                  value={copyMode}
-                  onChange={(e) => setCopyMode(e.target.value)}
-                >
-                  <option value="percent">درصدی</option>
-                  <option value="fixed">مبلغ ثابت</option>
-                </Select>
-              </FormControl>
-              <FormControl flex="1 1 96px">
-                <FormLabel fontSize="sm">مقدار تغییر</FormLabel>
-                <Input
-                  aria-label="مقدار تغییر کپی"
-                  dir="ltr"
-                  type="number"
-                  value={copyAdjust}
-                  onChange={(e) => setCopyAdjust(e.target.value)}
-                />
-              </FormControl>
-              <FormControl flex="1 1 120px">
-                <FormLabel fontSize="sm">گرد کردن</FormLabel>
-                <Select
-                  value={copyRound}
-                  onChange={(e) => setCopyRound(e.target.value)}
-                >
-                  <option value="1">بدون گرد کردن</option>
-                  <option value="100">صد تومان</option>
-                  <option value="1000">هزار تومان</option>
-                </Select>
-              </FormControl>
-              <Button
-                colorScheme="primary"
-                isDisabled={!canCopy || save.isLoading}
-                onClick={() =>
-                  setCopyPreview({
-                    source_group_id: Number(source),
-                    destination_group_id: Number(groupId),
-                    rows: copyCandidates,
-                  })
-                }
-              >
-                پیش‌نمایش کپی
-              </Button>
-            </Flex>
-            {source && (
-              <Text fontSize="sm" color="var(--panel-text-muted)">
-                {n(copyCandidates.length)} تعرفه قابل کپی
-              </Text>
-            )}
-          </Stack>
-        </Surface>
-      )}
-      {current && panel === "rules" && (
-        <Surface p={3}>
-          <Stack spacing={3}>
-            <Text fontWeight="500">
-              انتقال از <bdi>{current.name}</bdi>
-            </Text>
-            <Flex gap={2} wrap="wrap">
-              <Select
-                aria-label="گروه مقصد"
-                value={dest}
-                onChange={(e) => {
-                  setDest(e.target.value);
-                  selectPolicy(groupId, e.target.value);
-                }}
-                maxW="180px"
-              >
-                <option value="">انتخاب گروه مقصد</option>
-                {data.groups
-                  .filter((g) => String(g.id) !== groupId)
-                  .map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name}
-                    </option>
-                  ))}
-              </Select>
-              <Select
-                aria-label="سیاست انتقال"
-                isDisabled={!dest}
-                value={policy}
-                onChange={(e) => setPolicy(e.target.value as Policy)}
-                maxW="200px"
-              >
-                {Object.entries(policyLabels).map(([v, l]) => (
-                  <option key={v} value={v}>
-                    {l}
-                  </option>
-                ))}
-              </Select>
-              <Button
-                isDisabled={!groupId || !dest || groupId === dest}
-                isLoading={save.isLoading}
-                onClick={() =>
-                  save.mutate({
-                    url: "/tariff-transfer-rules/" + groupId + "/" + dest,
-                    method: "PUT",
-                    body: { policy },
-                  })
-                }
-              >
-                ذخیره قانون
-              </Button>
-            </Flex>
-          </Stack>
-        </Surface>
-      )}
+
       {current && (
         <Modal
           isOpen={adding}
@@ -1024,97 +895,7 @@ export function TariffCatalog({ group: current }: { group: Group }) {
           </ModalFooter>
         </ModalContent>
       </Modal>
-      <Modal
-        isOpen={!!copyPreview}
-        onClose={() => !save.isLoading && setCopyPreview(null)}
-        isCentered
-        scrollBehavior="inside"
-      >
-        <ModalOverlay />
-        <ModalContent mx={3} dir="rtl" lang="fa">
-          <ModalHeader fontWeight="500">پیش‌نمایش کپی تعرفه‌ها</ModalHeader>
-          <ModalCloseButton isDisabled={save.isLoading} />
-          <ModalBody>
-            <Stack spacing={3}>
-              <Text fontSize="sm" color="var(--panel-text-muted)">
-                <bdi>
-                  {
-                    data.groups.find(
-                      (g) => g.id === copyPreview?.source_group_id
-                    )?.name
-                  }
-                </bdi>{" "}
-                به{" "}
-                <bdi>
-                  {
-                    data.groups.find(
-                      (g) => g.id === copyPreview?.destination_group_id
-                    )?.name
-                  }
-                </bdi>
-              </Text>
-              {copyPreview?.rows.map((r) => (
-                <Flex
-                  key={r.source_tariff_id}
-                  py={2}
-                  gap={3}
-                  borderBottomWidth="1px"
-                  borderColor="var(--panel-border)"
-                  justify="space-between"
-                  align="center"
-                >
-                  <Box>
-                    <Text fontWeight="500">
-                      <bdi>{r.name}</bdi>
-                    </Text>
-                    <Text fontSize="sm" color="var(--panel-text-muted)">
-                      {stateLabels[r.state]}
-                    </Text>
-                  </Box>
-                  <Box
-                    textAlign="end"
-                    sx={{ fontVariantNumeric: "tabular-nums" }}
-                  >
-                    <Text fontSize="sm" color="var(--panel-text-muted)">
-                      {n(r.original)}
-                    </Text>
-                    <Text>{n(r.price_toman)} تومان</Text>
-                  </Box>
-                </Flex>
-              ))}
-            </Stack>
-          </ModalBody>
-          <ModalFooter gap={2}>
-            <Button
-              variant="ghost"
-              isDisabled={save.isLoading}
-              onClick={() => setCopyPreview(null)}
-            >
-              انصراف
-            </Button>
-            <Button
-              colorScheme="primary"
-              isLoading={save.isLoading}
-              onClick={() =>
-                copyPreview &&
-                save.mutate({
-                  url: "/plan-tariffs/copy",
-                  method: "POST",
-                  body: {
-                    source_group_id: copyPreview.source_group_id,
-                    destination_group_id: copyPreview.destination_group_id,
-                    items: copyPreview.rows.map(
-                      ({ original, name, state, ...item }) => item
-                    ),
-                  },
-                })
-              }
-            >
-              تأیید کپی
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
+
       <Modal
         isOpen={historyId !== null}
         onClose={() => setHistoryId(null)}

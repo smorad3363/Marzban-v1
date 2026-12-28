@@ -26,8 +26,14 @@ type Response = Rates & {
   admins: { id: number; username: string; mode: string }[];
   plans: Record<string, Record<string, number>>;
 };
-type Plan = { id: number; name: string; price: number };
-export function GroupRates({ id, plans }: { id: number; plans: Plan[] }) {
+type Plan = { id: number; name: string; terms: string; price: number };
+type Target = { target: string; onTarget: (value: string) => void };
+export function GroupRates({
+  id,
+  plans,
+  target,
+  onTarget,
+}: { id: number; plans: Plan[] } & Target) {
   const url = "/access-groups/" + id + "/billing-rates";
   const q = useQuery<Response>(url, () => fetch(url), {
     refetchOnWindowFocus: false,
@@ -40,18 +46,28 @@ export function GroupRates({ id, plans }: { id: number; plans: Plan[] }) {
       </Alert>
     );
   if (!q.data) return <Text>در حال دریافت قیمت‌ها…</Text>;
-  return <Editor key={q.data.version} data={q.data} url={url} plans={plans} />;
+  return (
+    <Editor
+      target={target}
+      onTarget={onTarget}
+      key={q.data.version}
+      data={q.data}
+      url={url}
+      plans={plans}
+    />
+  );
 }
 function Editor({
   data,
+  target,
+  onTarget,
   url,
   plans,
 }: {
   data: Response;
   url: string;
   plans: Plan[];
-}) {
-  const [target, setTarget] = useState("");
+} & Target) {
   const qc = useQueryClient(),
     toast = useToast();
   const [values, setValues] = useState<Record<string, string>>({});
@@ -80,6 +96,10 @@ function Editor({
         void toast({ title: localizedApiError(e), status: "error" }),
     }
   );
+  if (target && !admin)
+    return (
+      <Button onClick={() => onTarget("")}>بازگشت به قیمت‌های گروه</Button>
+    );
   const entries = fields.map((k) => ({
     key: k,
     name: k === "usage" ? "مصرف واقعی هر گیگ" : "هر گیگ فرم آزاد",
@@ -92,7 +112,7 @@ function Editor({
     for (const p of plans)
       entries.push({
         key: String(p.id),
-        name: p.name,
+        name: p.name + " · " + p.terms,
         base: p.price,
         price: data.plans[target]?.[p.id],
       });
@@ -108,18 +128,23 @@ function Editor({
       <Stack spacing={4}>
         <Flex gap={3} wrap="wrap" align="center">
           <Box flex="1 1 200px">
-            <Text fontWeight="600">قیمت‌گذاری گروه</Text>
+            <Text fontWeight="600">قیمت‌گذاری</Text>
             <Text color="var(--panel-text-muted)" fontSize="sm">
-              همه مبالغ به تومان هستند. صفر یعنی رایگان.
+              مبالغ به تومان · صفر یعنی رایگان
             </Text>
           </Box>
           <Select
             aria-label="قیمت برای"
-            maxW="300px"
+            maxW={{ base: "100%", md: "300px" }}
             value={target}
             isDisabled={save.isLoading}
             onChange={(e) => {
-              setTarget(e.target.value);
+              if (
+                Object.keys(values).length &&
+                !window.confirm("تغییرات ذخیره نشده کنار گذاشته شوند؟")
+              )
+                return;
+              onTarget(e.target.value);
               setValues({});
             }}
           >
@@ -134,12 +159,12 @@ function Editor({
         <Text fontSize="sm">
           {target
             ? "خالی گذاشتن هر مبلغ، قیمت پیش‌فرض گروه را اعمال می‌کند."
-            : "برای قیمت اختصاصی، ادمین را از فهرست انتخاب کنید. نرخ خالی یعنی این روش در دسترس نیست."}
+            : "نرخ خالی، فروش با آن روش را غیرفعال می‌کند."}
         </Text>
-        <SimpleGrid columns={{ base: 1, md: 2 }} spacing={3}>
+        <SimpleGrid columns={target ? { base: 1, md: 2 } : 2} spacing={3}>
           {entries.map((e) => (
-            <FormControl key={e.key}>
-              <FormLabel>{e.name}</FormLabel>
+            <FormControl key={e.key} minW={0} isDisabled={save.isLoading}>
+              <FormLabel fontSize="sm">{e.name}</FormLabel>
               <Input
                 dir="ltr"
                 inputMode="numeric"
@@ -167,41 +192,43 @@ function Editor({
             </FormControl>
           ))}
         </SimpleGrid>
-        <Flex justify="end" wrap="wrap" gap={2}>
-          {target && (
+        {(target || Object.keys(values).length > 0) && (
+          <Flex justify="end" wrap="wrap" gap={2}>
+            {target && (
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  setValues(Object.fromEntries(entries.map((e) => [e.key, ""])))
+                }
+              >
+                بازگشت به پیش‌فرض
+              </Button>
+            )}
             <Button
-              variant="ghost"
+              colorScheme="primary"
+              isDisabled={invalid || !Object.keys(values).length}
+              isLoading={save.isLoading}
               onClick={() =>
-                setValues(Object.fromEntries(entries.map((e) => [e.key, ""])))
+                save.mutate({
+                  expected_version: data.version,
+                  admin_id: target ? Number(target) : null,
+                  ...Object.fromEntries(
+                    entries
+                      .filter((e) => fields.includes(e.key))
+                      .map((e) => [e.key, parse(value(e))])
+                  ),
+                  plans: Object.fromEntries(
+                    entries
+                      .filter((e) => !fields.includes(e.key) && e.key in values)
+                      .map((e) => [e.key, parse(value(e))])
+                  ),
+                })
               }
             >
-              بازگشت به پیش‌فرض
+              ذخیره قیمت‌ها
             </Button>
-          )}
-          <Button
-            colorScheme="primary"
-            isDisabled={invalid || !Object.keys(values).length}
-            isLoading={save.isLoading}
-            onClick={() =>
-              save.mutate({
-                expected_version: data.version,
-                admin_id: target ? Number(target) : null,
-                ...Object.fromEntries(
-                  entries
-                    .filter((e) => fields.includes(e.key))
-                    .map((e) => [e.key, parse(value(e))])
-                ),
-                plans: Object.fromEntries(
-                  entries
-                    .filter((e) => !fields.includes(e.key) && e.key in values)
-                    .map((e) => [e.key, parse(value(e))])
-                ),
-              })
-            }
-          >
-            ذخیره قیمت‌ها
-          </Button>
-        </Flex>
+          </Flex>
+        )}
       </Stack>
     </Surface>
   );
