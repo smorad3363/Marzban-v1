@@ -27,9 +27,24 @@ type Data = {
   admin: Row[];
   balance: number[];
 };
-type Options = { admins: Pairs; groups: Pairs; plans: Pairs; owner: boolean };
+type Options = {
+  modes?: Record<string, string>;
+  admins: Pairs;
+  groups: Pairs;
+  plans: Pairs;
+  owner: boolean;
+};
 const names: Record<string, string> = {
   net: "خالص فروش",
+  reserved: "تمدید رزروی",
+  trials: "اشتراک تست",
+  unlimited: "فروش نامحدود",
+  metered_count: "اشتراک مصرفی",
+  no_charge: "بدون کسر اعتبار",
+  plan_cost: "فروش پلن",
+  form_cost: "ساخت سفارشی",
+  usage_cost: "تسویه مصرف",
+  funded: "شارژ و انتقال دریافتی",
   sales: "تعداد فروش",
   created: "ساخت",
   renewed: "تمدید و رزرو",
@@ -128,20 +143,30 @@ function show(k: string, v: Row[string]) {
 const choices = (keys: string): Pairs =>
   keys.split(" ").map((k) => [k, words[k] || names[k]]);
 const defaults: Record<string, string> = {
-  period: "month",
+  period: "today",
   branch: "all",
   interval: "day",
   sort: "at",
-  view: "all",
+  view: "admin",
 };
-export function Reports({ finance = false }: { finance?: boolean }) {
+export function Reports({
+  initialFinance = false,
+}: {
+  initialFinance?: boolean;
+}) {
+  const [finance, journal] = useState(initialFinance);
+  const [chart, toggleChart] = useState(false);
+  const [unit, setUnit] = useState("");
+  const [ascending, setAscending] = useState(false);
+  const [order, setOrder] = useState("at");
   const { userData } = useGetUser();
   const [f, set] = useState({
     ...defaults,
-    view: finance ? "finance" : "all",
+    view: "admin",
+    sort: "net",
   } as Record<string, string>);
   const [extra, expand] = useState(false);
-  const active = ["group", "plan", "mode", "kind", "category"].filter(
+  const active = ["group", "mode", "kind", "category"].filter(
     (k) => f[k]
   ).length;
   const [offset, page] = useState(0),
@@ -149,6 +174,16 @@ export function Reports({ finance = false }: { finance?: boolean }) {
     [busy, wait] = useState(false),
     [error, fail] = useState(false);
   const update = (k: string, v: string) => {
+    if (finance && k === "unit") {
+      setUnit(v);
+      page(0);
+      return;
+    }
+    if (finance && k === "sort") {
+      setOrder(v);
+      page(0);
+      return;
+    }
     set((old) => ({
       ...old,
       [k]: v,
@@ -160,11 +195,22 @@ export function Reports({ finance = false }: { finance?: boolean }) {
   const options = useQuery<Options>(["report-options", userData.username], () =>
     fetch("/reports/options")
   );
+  const journalFilters = {
+    period: f.period,
+    start: f.start,
+    end: f.end,
+    selected: f.selected,
+    branch: f.branch,
+    unit,
+    sort: order,
+    asc: ascending ? "true" : "",
+    view: "finance",
+  };
   const params = new URLSearchParams(
-    Object.entries({ ...f, offset: String(offset) } as Record<
-      string,
-      string
-    >).filter(([, v]) => v)
+    Object.entries({
+      ...(finance ? journalFilters : f),
+      offset: String(offset),
+    } as Record<string, string>).filter(([, v]) => v)
   );
   const valid =
     f.period !== "custom" ||
@@ -178,17 +224,21 @@ export function Reports({ finance = false }: { finance?: boolean }) {
   );
   const d = valid ? query.data : undefined;
   const grouped = !finance && f.view !== "all";
-  async function save() {
+  async function save(view: string) {
     wait(true);
     fail(false);
     try {
-      const blob = await $fetch("/reports?" + params + "&excel=true", {
+      const fileParams = new URLSearchParams(params);
+      fileParams.set("view", view);
+      fileParams.delete("offset");
+      if (view !== f.view) fileParams.set("sort", "at");
+      const blob = await $fetch("/reports?" + fileParams + "&excel=true", {
         responseType: "blob",
         headers: { Authorization: "Bearer " + getAuthToken() },
       });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob as Blob);
-      a.download = "sales.xlsx";
+      a.download = view + ".xlsx";
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     } catch {
@@ -200,7 +250,12 @@ export function Reports({ finance = false }: { finance?: boolean }) {
   const field = (k: string, label: string, list: Pairs = [], all = true) => (
     <label>
       {label}
-      <select value={f[k] || ""} onChange={(e) => update(k, e.target.value)}>
+      <select
+        value={
+          (finance ? (journalFilters as Record<string, string>)[k] : f[k]) || ""
+        }
+        onChange={(e) => update(k, e.target.value)}
+      >
         {all && <option value="">همه</option>}
         {list.map(([id, n]) => (
           <option key={id} value={id}>
@@ -210,6 +265,29 @@ export function Reports({ finance = false }: { finance?: boolean }) {
       </select>
     </label>
   );
+  const periods = [
+    ["today", "امروز"],
+    ["yesterday", "دیروز"],
+    ["week", "هفته"],
+    ["month", "ماه"],
+    ["quarter", "سه ماه"],
+    ["custom", "دلخواه"],
+  ];
+  const views = [
+    ["admin", "ادمین‌ها"],
+    ["product", "محصولات"],
+    ["group", "گروه‌ها"],
+    ["all", "ریز فروش"],
+  ];
+  const scopeMode =
+    f.mode ||
+    (f.selected && f.branch === "direct"
+      ? options.data?.modes?.[f.selected]
+      : "");
+  const timeOnly = scopeMode === "USER_CREDIT";
+  const cur = d?.current || {};
+  const count = (key: string) => Number(cur[key] || 0);
+  const monetary = !timeOnly || !!count("net") || !!count("refund");
   const columns = finance
     ? [
         "at",
@@ -224,42 +302,85 @@ export function Reports({ finance = false }: { finance?: boolean }) {
     : grouped
     ? [
         "name",
-        "net",
+        "created",
+        "renewed",
         "sales",
-        "direct",
-        "children",
-        "volume",
-        "days",
-        "traffic",
+        ...(count("days") ? ["days"] : []),
+        ...(monetary ? ["net"] : []),
       ]
-    : ["at", "admin", "name", "kind", "category", "net", "days", "traffic"];
+    : [
+        "at",
+        "admin",
+        "name",
+        "kind",
+        "category",
+        ...(count("days") ? ["days"] : []),
+        ...(monetary ? ["net"] : []),
+      ];
+  const label = (k: string) =>
+    k === "name"
+      ? f.view === "admin"
+        ? "ادمین"
+        : f.view === "group"
+        ? "گروه دسترسی"
+        : "محصول"
+      : names[k];
   const scale = Math.max(1, ...(d?.trend || []).map((t) => Math.abs(t[1])));
+  const line = (text: string, value: string, em = false) => (
+    <div className={"summary-line" + (em ? " total" : "")}>
+      <span>{text}</span>
+      <bdi>{value}</bdi>
+    </div>
+  );
+  const metric = (key: string, em = false) =>
+    line(names[key], show(key, cur[key] ?? 0), em);
+  const cash = (key: string, em = false) =>
+    line(names[key], num(count(key)), em);
+  const switchJournal = () => {
+    journal(!finance);
+    page(0);
+    open(null);
+    expand(false);
+    fail(false);
+  };
+  const asc = finance ? ascending : !!f.asc;
   return (
     <section className="nm-report" dir="rtl" lang="fa">
+      <div className="nm-tools">
+        <div className="nm-switch" role="group" aria-label="بازه شمسی">
+          {periods.map(([k, v]) => (
+            <button
+              type="button"
+              key={k}
+              aria-pressed={f.period === k}
+              onClick={() => update("period", k)}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+        <div className="nm-actions">
+          <Button size="sm" variant="outline" onClick={switchJournal}>
+            {finance ? "بازگشت به فروش" : "ریز مالی"}
+          </Button>
+          <select
+            aria-label="خروجی اکسل"
+            value=""
+            disabled={!valid || busy || !d?.total}
+            onChange={(e) => save(e.target.value)}
+          >
+            <option value="" disabled>
+              {busy ? "در حال دریافت…" : "خروجی اکسل"}
+            </option>
+            {(finance ? [["finance", "ریز مالی"]] : views).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
       <div className="nm-controls">
-        {!finance &&
-          field(
-            "view",
-            "نمای گزارش",
-            [
-              ["all", "گزارش کلی"],
-              ["admin", "به تفکیک ادمین"],
-              ["product", "محصول و پلن"],
-            ],
-            false
-          )}
-        {field(
-          "period",
-          "بازه شمسی",
-          [
-            ["today", "امروز"],
-            ["yesterday", "دیروز"],
-            ["week", "این هفته"],
-            ["month", "این ماه"],
-            ["custom", "دلخواه"],
-          ],
-          false
-        )}
         {f.period === "custom" &&
           ["start", "end"].map((k, i) => (
             <label key={k}>
@@ -272,85 +393,99 @@ export function Reports({ finance = false }: { finance?: boolean }) {
               />
             </label>
           ))}
+
         {field("selected", "ادمین", options.data?.admins)}
-        {field(
-          "branch",
-          "محدوده",
-          [
-            ["all", "همراه زیرمجموعه"],
-            ["direct", "فقط مستقیم"],
-            ["children", "فقط زیرمجموعه"],
-          ],
-          false
-        )}
-        {finance ? (
+        {!finance && field("plan", "محصول", options.data?.plans)}
+        {finance &&
           field(
             "unit",
             "نوع اعتبار",
             choices("toman time traffic_credit seat_credit")
-          )
-        ) : (
-          <>
-            <Button
-              className="nm-more"
-              size="sm"
-              variant="outline"
-              aria-expanded={extra}
-              onClick={() => expand(!extra)}
-            >
-              {extra ? "بستن فیلترها" : "فیلترهای بیشتر"}
-              {active ? " (" + num(active) + ")" : ""}
-            </Button>
-            <div className={extra ? "nm-more-fields open" : "nm-more-fields"}>
-              {field("group", "گروه دسترسی", options.data?.groups)}
-              {field("plan", "پلن", options.data?.plans)}
-              {field(
-                "mode",
-                "حسابداری",
-                choices("USED_TRAFFIC ALLOCATED_TRAFFIC USER_CREDIT")
-              )}
-              {field(
-                "kind",
-                "عملیات",
-                choices("create renew reserve form usage")
-              )}
-              {field(
-                "category",
-                "وضعیت",
-                choices(
-                  "paid time trial waived free metered uncharged refund usage unknown"
-                )
-              )}
-            </div>
-            <Button
-              size="sm"
-              isLoading={busy}
-              isDisabled={!d?.total}
-              onClick={save}
-            >
-              خروجی اکسل
-            </Button>
-          </>
-        )}
+          )}
         <Button
           size="sm"
           variant="ghost"
-          onClick={() => {
-            set({ ...defaults, view: finance ? "finance" : "all" });
-            page(0);
-            open(null);
-          }}
+          aria-expanded={extra}
+          onClick={() => expand(!extra)}
         >
-          پاک‌کردن فیلترها
+          {extra ? "بستن فیلترها" : "فیلتر بیشتر"}
+          {(finance ? 0 : active) + (f.branch !== "all" ? 1 : 0) > 0
+            ? " • " + num((finance ? 0 : active) + (f.branch !== "all" ? 1 : 0))
+            : ""}
         </Button>
+        {(!!f.selected ||
+          !!f.plan ||
+          active > 0 ||
+          f.branch !== "all" ||
+          !!unit) && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              set({
+                ...defaults,
+                sort: "net",
+                period: f.period,
+                start: f.start || "",
+                end: f.end || "",
+              });
+              setUnit("");
+              page(0);
+            }}
+          >
+            پاک کردن
+          </Button>
+        )}
+        {extra && (
+          <>
+            {field(
+              "branch",
+              "محدوده",
+              [
+                ["all", "همراه زیرمجموعه"],
+                ["direct", "فقط مستقیم"],
+                ["children", "فقط زیرمجموعه"],
+              ],
+              false
+            )}
+            {!finance && (
+              <>
+                {field("group", "گروه دسترسی", options.data?.groups)}
+                {field(
+                  "mode",
+                  "حسابداری",
+                  choices("USED_TRAFFIC ALLOCATED_TRAFFIC USER_CREDIT")
+                )}
+                {field(
+                  "kind",
+                  "عملیات",
+                  choices("create renew reserve form usage")
+                )}
+                {field(
+                  "category",
+                  "وضعیت",
+                  choices(
+                    "paid time trial waived free metered uncharged refund usage unknown"
+                  )
+                )}
+              </>
+            )}
+          </>
+        )}
       </div>
-      {!valid && <p>هر دو تاریخ شمسی را به صورت سال/ماه/روز وارد کنید.</p>}
-      {error && <p role="alert">دریافت اکسل ممکن نشد.</p>}
-      {query.isLoading && <Spinner />}
+      {finance && (
+        <p>
+          ریز مالی بر اساس بازه، ادمین و محدوده است. فیلتر محصول و نوع فروش
+          اینجا اعمال نمی‌شود.
+        </p>
+      )}
+      {!valid && <p role="status">تاریخ شروع و پایان را به شمسی وارد کنید.</p>}
+      {error && <p role="alert">دریافت اکسل انجام نشد.</p>}
+      {options.isError && <p role="alert">فیلترها دریافت نشدند.</p>}
+      {query.isLoading && valid && <Spinner />}
       {query.isError && (
         <p role="alert">
-          گزارش دریافت نشد. تاریخ‌ها و دسترسی را بررسی کنید. حداکثر بازه ۳۶۶ روز
-          است.
+          تاریخ و دسترسی را بررسی کنید. حداکثر بازه ۳۶۶ روز است.
         </p>
       )}
       {d && (
@@ -360,53 +495,82 @@ export function Reports({ finance = false }: { finance?: boolean }) {
               {[
                 "مانده فعلی (تومان)",
                 "بدهی فعلی (تومان)",
-                "اعتبار زمانی باقیمانده",
-              ].map((s, i) => (
-                <div key={s}>
-                  {s}
+                "اعتبار زمانی باقی‌مانده",
+              ].map((x, i) => (
+                <div key={x}>
+                  {x}
                   <strong>{num(d.balance[i] / (i === 2 ? 30 : 1))}</strong>
                 </div>
               ))}
             </div>
           ) : (
             <>
-              <div className="nm-stats">
-                {[
-                  "net",
-                  "sales",
-                  "created",
-                  "renewed",
-                  "refund",
-                  "volume",
-                  "days",
-                  "traffic",
-                  "direct",
-                  "children",
-                ].map((k) => (
-                  <div key={k}>
-                    {names[k]}
-                    <strong>
-                      <bdi>{show(k, d.current[k])}</bdi>
-                    </strong>
-                    <small>
-                      دوره قبل <bdi>{show(k, d.previous[k])}</bdi>
-                    </small>
-                  </div>
-                ))}
+              <div className="nm-summary">
+                <div>
+                  <h3>اشتراک‌ها</h3>
+                  {metric("sales", true)}
+                  {line("اشتراک جدید", num(count("created")))}
+                  {line(
+                    "تمدید عادی",
+                    num(count("renewed") - count("reserved"))
+                  )}
+                  {metric("reserved")}
+                  {!!count("unlimited") && metric("unlimited")}
+                  {!!count("trials") && metric("trials")}
+                  {!!count("no_charge") && metric("no_charge")}
+                  {!!count("metered_count") && metric("metered_count")}
+                </div>
+                <div>
+                  <h3>{monetary ? "مالی · تومان" : "اعتبار زمانی"}</h3>
+                  {monetary && (
+                    <>
+                      {cash("net", true)}
+                      {cash("plan_cost")}
+                      {cash("form_cost")}
+                      {cash("usage_cost")}
+                      {cash("refund")}
+                    </>
+                  )}
+                  {(timeOnly || !!count("days")) &&
+                    line(
+                      "اعتبار مصرف‌شده",
+                      num(count("days") / 30) + " نفرماه",
+                      timeOnly
+                    )}
+                  {monetary && cur.funded != null && cash("funded")}
+                </div>
               </div>
-              <p>
-                خالص فروش شامل کسر خرید و تسویه مستقیم مصرف، پس از بازگشت اعتبار
-                است. تعداد فروش فقط خریدهای تومانی و زمانی را نشان می‌دهد. هر
-                اعتبار زمانی برابر ۳۰ کاربرروز است.
-              </p>
-              {!!d.current.incomplete && (
+              <div className="nm-strip">
+                {!timeOnly && (
+                  <span>
+                    حجم فروش <bdi>{show("volume", cur.volume)}</bdi>
+                  </span>
+                )}
+                {!timeOnly && (
+                  <span>
+                    مصرف واقعی <bdi>{show("traffic", cur.traffic)}</bdi>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  aria-expanded={chart}
+                  onClick={() => toggleChart(!chart)}
+                >
+                  {chart ? "بستن نمودار" : "نمایش نمودار"}
+                </button>
+              </div>
+              {!!cur.incomplete && (
                 <p role="status">
-                  {num(Number(d.current.incomplete))} رویداد اطلاعات ناقص دارد.
-                  قیمت و مدل نامشخص از تنظیمات امروز محاسبه نشده‌اند.
+                  {num(count("incomplete"))} رویداد اطلاعات ناقص دارد.
                 </p>
               )}
-              <div className="nm-grid">
+              {chart && (
                 <div>
+                  {line("خالص فروش دوره قبل", show("net", d.previous.net))}
+                  {line(
+                    "فروش مستقیم / زیرمجموعه",
+                    num(count("direct")) + " / " + num(count("children"))
+                  )}
                   <div className="nm-line">
                     <strong>روند خالص فروش (تومان)</strong>
                     <small>
@@ -454,25 +618,21 @@ export function Reports({ finance = false }: { finance?: boolean }) {
                     <bdi>{show("date", d.trend[d.trend.length - 1]?.[0])}</bdi>
                   </div>
                 </div>
-                {(["admin", "product"] as const).map((by) => (
-                  <div key={by}>
-                    <strong>
-                      {by === "admin" ? "ادمین‌های برتر" : "محصولات برتر"}
-                    </strong>
-                    {!d[by].length && <p>فروش ثبت نشده</p>}
-                    {d[by].map((r, i) => (
-                      <button
-                        className="nm-line"
-                        key={i}
-                        onClick={() => open(r)}
-                      >
-                        <bdi>
-                          {num(i + 1)}. {r.name}
-                        </bdi>
-                        <bdi>{show("net", r.net)}</bdi>
-                      </button>
-                    ))}
-                  </div>
+              )}
+              <div
+                className="nm-switch views"
+                role="group"
+                aria-label="تفکیک فروش"
+              >
+                {views.map(([k, v]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={f.view === k}
+                    onClick={() => update("view", k)}
+                  >
+                    {v}
+                  </button>
                 ))}
               </div>
             </>
@@ -497,9 +657,14 @@ export function Reports({ finance = false }: { finance?: boolean }) {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => update("asc", f.asc ? "" : "true")}
+              onClick={() => {
+                if (finance) {
+                  setAscending(!ascending);
+                  page(0);
+                } else update("asc", asc ? "" : "true");
+              }}
             >
-              {f.asc ? "صعودی" : "نزولی"}
+              {asc ? "صعودی" : "نزولی"}
             </Button>
           </div>
           {!d.rows.length ? (
@@ -510,13 +675,7 @@ export function Reports({ finance = false }: { finance?: boolean }) {
                 <thead>
                   <tr>
                     {columns.map((k) => (
-                      <th key={k}>
-                        {k === "name"
-                          ? f.view === "admin"
-                            ? "ادمین"
-                            : "محصول"
-                          : names[k]}
-                      </th>
+                      <th key={k}>{label(k)}</th>
                     ))}
                   </tr>
                 </thead>
@@ -531,16 +690,7 @@ export function Reports({ finance = false }: { finance?: boolean }) {
                       onClick={() => open(r)}
                     >
                       {columns.map((k) => (
-                        <td
-                          key={k}
-                          data-label={
-                            k === "name"
-                              ? f.view === "admin"
-                                ? "ادمین"
-                                : "محصول"
-                              : names[k]
-                          }
-                        >
+                        <td key={k} data-label={label(k)}>
                           <bdi>{show(k, r[k])}</bdi>
                           {k === columns[0] && !!r.incomplete && (
                             <small> • ناقص</small>
@@ -553,24 +703,26 @@ export function Reports({ finance = false }: { finance?: boolean }) {
               </table>
             </div>
           )}
-          <div className="nm-line">
-            <Button
-              size="sm"
-              isDisabled={!offset}
-              onClick={() => page(offset - 25)}
-            >
-              قبلی
-            </Button>
-            صفحه {num(1 + offset / 25)} از{" "}
-            {num(Math.max(1, Math.ceil(d.total / 25)))}
-            <Button
-              size="sm"
-              isDisabled={offset + 25 >= d.total}
-              onClick={() => page(offset + 25)}
-            >
-              بعدی
-            </Button>
-          </div>
+          {d.total > 25 && (
+            <div className="nm-line">
+              <Button
+                size="sm"
+                isDisabled={!offset}
+                onClick={() => page(offset - 25)}
+              >
+                قبلی
+              </Button>
+              صفحه {num(1 + offset / 25)} از{" "}
+              {num(Math.max(1, Math.ceil(d.total / 25)))}
+              <Button
+                size="sm"
+                isDisabled={offset + 25 >= d.total}
+                onClick={() => page(offset + 25)}
+              >
+                بعدی
+              </Button>
+            </div>
+          )}
         </>
       )}
       <Drawer placement="left" isOpen={!!detail} onClose={() => open(null)}>
@@ -587,7 +739,7 @@ export function Reports({ finance = false }: { finance?: boolean }) {
               .filter(([k]) => k !== "tariff" || options.data?.owner)
               .map(([k, v]) => (
                 <div className="nm-line" key={k}>
-                  {names[k] || "تاریخ"}
+                  {k === "aid" ? "شناسه ادمین" : names[k] || "تاریخ"}
                   <bdi>{show(k, v)}</bdi>
                 </div>
               ))}

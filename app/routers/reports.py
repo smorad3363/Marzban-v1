@@ -36,6 +36,10 @@ def window(period, start, end):
     today = datetime.now(TZ).date()
     if period == "custom":
         a, b = parse_day(start), parse_day(end)
+    elif period == "quarter":
+        j = jdatetime.date.fromgregorian(date=today)
+        y, m = divmod(j.year * 12 + j.month - 3, 12)
+        a, b = jdatetime.date(y,m+1,1).togregorian(), today
     elif period == "yesterday":
         a = b = today - timedelta(days=1)
     else:
@@ -75,7 +79,8 @@ def options(db=Depends(get_db), admin=Depends(Admin.get_current)):
     def pairs(cls, field, key):
         q = db.query(cls.id, field).filter(cls.id.in_(select(key).where(F.admin_id.in_(allowed))))
         return [list(r) for r in q.order_by(field)]
-    return dict(admins=[list(r) for r in db.query(A.id,A.username).filter(A.id.in_(allowed)).order_by(A.username)],
+    modes = {str(i): m for i,m in db.query(S.admin_id,S.billing_mode).filter(S.admin_id.in_(allowed))}
+    return dict(modes=modes, admins=[list(r) for r in db.query(A.id,A.username).filter(A.id.in_(allowed)).order_by(A.username)],
                 groups=pairs(G,G.name,F.group_id), plans=pairs(P,P.name,F.plan_id), owner=owner)
 
 
@@ -116,7 +121,7 @@ def timeline(q, interval, a, b):
     return [[str(jdatetime.date.fromgregorian(date=d)),n] for d,n in zip(edges,values)]
 
 
-def finance(db, ids, lo, hi, offset, limit, unit, direction, sort):
+def finance(db, ids, lo, hi, offset, limit, unit, direction, sort, excel=False):
     def part(model, aid, resource, amount, before, after, peer, condition):
         return select(model.id.label("id"),model.created_at.label("at"),aid.label("aid"),
                       resource.label("unit"),model.operation_type.label("kind"),amount.label("amount"),
@@ -141,7 +146,12 @@ def finance(db, ids, lo, hi, offset, limit, unit, direction, sort):
     elif unit:
         q = q.filter(c.unit==unit)
     order = c.amount if sort=="net" else c.at
-    rows = [dict(r._mapping) for r in q.order_by(direction(order),c.id.desc(),c.unit).offset(offset).limit(limit)]
+    ordered = q.order_by(direction(order),c.id.desc(),c.unit)
+    if excel:
+        from app.utils.report_excel import workbook
+        return workbook(ordered.with_entities(c.at,A.username.label("admin"),c.kind,c.unit,c.amount,
+                                              c.before,c.after,other.username.label("counterparty")),False,financial=True)
+    rows = [dict(r._mapping) for r in ordered.offset(offset).limit(limit)]
     for row in rows:
         row.pop("peer")
     balance = db.query(func.sum(S.money_balance_toman),
@@ -151,11 +161,11 @@ def finance(db, ids, lo, hi, offset, limit, unit, direction, sort):
     return dict(rows=rows,total=q.count(),balance=[int(n or 0) for n in balance])
 
 
-def report(period: Literal["today","yesterday","week","month","custom"]="month",
+def report(period: Literal["today","yesterday","week","month","quarter","custom"]="month",
            start: str="", end: str="", selected: int=Query(None,gt=0),
            branch: Literal["direct","children","all"]="all",
            group: int=None, plan: int=None, mode: str="", kind: str="", category: str="",
-           view: Literal["all","admin","product","finance"]="all",
+           view: Literal["all","admin","product","group","finance"]="all",
            interval: Literal["day","week","month"]="day", unit: str="",
            sort: Literal["at","net","sales","volume","traffic","days"]="at",
            asc: bool=False, offset: int=Query(0,ge=0), limit: int=Query(25,ge=1,le=100),
@@ -165,7 +175,7 @@ def report(period: Literal["today","yesterday","week","month","custom"]="month",
     lo,hi = local_day(a),local_day(b)
     direction = (lambda col: col.asc()) if asc else (lambda col: col.desc())
     if view=="finance":
-        return finance(db,ids,lo,hi,offset,limit,unit,direction,sort)
+        return finance(db,ids,lo,hi,offset,limit,unit,direction,sort,excel)
     base = db.query(F).filter(F.admin_id.in_(ids))
     for key,value in [(F.group_id,group),(F.plan_id,plan),(F.mode,mode),(F.kind,kind),(F.category,category)]:
         if value:
@@ -176,6 +186,10 @@ def report(period: Literal["today","yesterday","week","month","custom"]="month",
         if by=="admin":
             key,name=F.admin_id,A.username
             grouped = q.join(A,A.id==F.admin_id)
+        elif by=="group":
+            key = func.coalesce(F.group_id,0)
+            name = func.coalesce(G.name,"بدون گروه")
+            grouped = q.outerjoin(G,G.id==F.group_id)
         else:
             key=func.coalesce(F.plan_id,case((F.kind=="form",-1),else_=-2))
             name=func.coalesce(F.product.collate("utf8mb4_unicode_ci"),P.name,case((F.kind=="form","فرم سفارشی"),else_="بدون پلن"))
@@ -193,12 +207,29 @@ def report(period: Literal["today","yesterday","week","month","custom"]="month",
         table=table.order_by(direction(next(c for c in cols if c.key==("at" if sort=="sales" else sort))),F.id.desc())
     else:
         product_key = func.coalesce(F.plan_id,case((F.kind=="form",-1),else_=-2))
-        count_key = F.admin_id if view=="admin" else product_key
+        count_key = F.admin_id if view=="admin" else (func.coalesce(F.group_id,0) if view=="group" else product_key)
         table=aggregate(view).order_by((sa.asc if asc else sa.desc)(sort),"key")
     if excel:
         from app.utils.report_excel import workbook
         return workbook(table,owner)
-    current = dict(q.with_entities(*metrics).one()._mapping)
+    def subtotal(cond, label, value=1):
+        return func.coalesce(func.sum(case((cond,value),else_=0)),0).label(label)
+    paid = F.category.in_(("paid","time"))
+    breakdown = [
+        subtotal(paid & (F.kind=="reserve"), "reserved"),
+        subtotal(F.category=="trial", "trials"),
+        subtotal(F.category.in_(("waived","free","uncharged")), "no_charge"),
+        subtotal(F.category=="metered", "metered_count"),
+        subtotal(paid & (F.volume==0) & (~F.incomplete), "unlimited"),
+        subtotal(F.kind=="usage","usage_cost", F.charged),
+        subtotal(F.kind=="form","form_cost", F.charged),
+        subtotal(F.kind.in_(("create","renew","reserve")),"plan_cost", F.charged),
+    ]
+    current = dict(q.with_entities(*metrics,*breakdown).one()._mapping)
+    if not any((group,plan,mode,kind,category)):
+        current["funded"] = db.query(func.coalesce(func.sum(M.delta_toman),0)).filter(
+            M.admin_id.in_(ids), M.created_at>=lo, M.created_at<hi,
+            M.operation_type=="grant", M.delta_toman>0).scalar()
     previous = dict(base.filter(F.created_at>=local_day(a-(b-a)),F.created_at<lo).with_entities(*metrics).one()._mapping)
     result = dict(current=current,previous=previous,trend=timeline(q,interval,a,b),
                   rows=[dict(r._mapping) for r in table.offset(offset).limit(limit)],

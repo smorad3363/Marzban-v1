@@ -45,6 +45,10 @@ def test_scoped_report():
         data=run()
         s=data["current"]
         assert (s["sales"],s["direct"],s["children"],s["net"],s["days"],s["traffic"])==(3,1,2,570084,60,2<<30)
+        assert (s["reserved"],s["trials"],s["plan_cost"],s["usage_cost"],s["funded"])==(1,1,620000,84,1000000)
+        assert "funded" not in run(plan=22)["current"]
+        assert run(view="group")["total"]==2
+        assert run(period="quarter")["current"]["net"]==570084
         assert all(r["tariff"] is None for r in data["rows"])
         assert run(selected=child.id,kind="reserve",group=101,plan=22,mode="ALLOCATED_TRAFFIC")["current"]["net"]==550000
         assert run(branch="children",interval="week")["current"]["net"]==500084
@@ -59,7 +63,7 @@ def test_scoped_report():
             run(selected=sibling.id,excel=True)
         async def read(response):
             return b"".join([part async for part in response.body_iterator])
-        for view in ("all","admin","product"):
+        for view in ("all","admin","product","group","finance"):
             with zipfile.ZipFile(io.BytesIO(asyncio.run(read(run(excel=True,view=view))))) as z:
                 for path in z.namelist():
                     ET.fromstring(z.read(path))

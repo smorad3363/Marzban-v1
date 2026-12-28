@@ -311,14 +311,13 @@ const AuditActivity: FC = () => {
 
 export const AuditLogs: FC = () => {
   const [params, setParams] = useSearchParams();
-  const tabs = ["sales","finance","activity","requests"];
-  const active = params.get("tab")==="alerts"?"requests":params.get("tab") || (params.has("search")?"activity":"sales");
+  const tabs = ["sales","activity","requests"];
+  const active = params.get("tab")==="finance"?"sales":params.get("tab")==="alerts"?"requests":params.get("tab") || (params.has("search")?"activity":"sales");
   return <AppShell><PageHeader title="گزارش‌ها" />
     <Tabs index={Math.max(0,tabs.indexOf(active))} onChange={i=>setParams({tab:tabs[i]})} colorScheme="primary" isLazy lazyBehavior="unmount">
-      <TabList aria-label="بخش گزارش‌ها" mb={3} display={{base:"grid",md:"flex"}} gridTemplateColumns="1fr 1fr" gap={1} borderBottom="none">{["گزارش فروش","گزارش مالی","فعالیت‌ها","درخواست‌ها و هشدارها"].map(t=><Tab minH="44px" borderRadius="6px" border="1px solid transparent" _selected={{bg:"var(--panel-nested)",color:"var(--panel-info)",borderColor:"var(--panel-border-strong)"}} fontSize="sm" px={2} key={t}>{t}</Tab>)}</TabList>
+      <TabList aria-label="بخش گزارش‌ها" mb={3} display={{base:"grid",md:"flex"}} gridTemplateColumns="1fr 1fr 1.3fr" gap={1} borderBottom="none">{["فروش و مالی","فعالیت‌ها","درخواست‌ها و هشدارها"].map(t=><Tab minH="44px" borderRadius="6px" border="1px solid transparent" _selected={{bg:"var(--panel-nested)",color:"var(--panel-info)",borderColor:"var(--panel-border-strong)"}} fontSize={{base:"xs",md:"sm"}} px={1} key={t}>{t}</Tab>)}</TabList>
       <TabPanels>
-        <TabPanel p={0}><Reports /></TabPanel>
-        <TabPanel p={0}><Reports finance /></TabPanel>
+        <TabPanel p={0}><Reports initialFinance={params.get("tab")==="finance"} /></TabPanel>
         <TabPanel p={0}><AuditActivity key={params.get("search") || ""} /></TabPanel>
         <TabPanel p={0}><RequestsAlerts showTitle={false} view="all" /></TabPanel>
       </TabPanels>
