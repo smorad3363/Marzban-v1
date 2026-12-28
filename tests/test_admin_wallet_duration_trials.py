@@ -271,7 +271,7 @@ def test_quota_reservations_cannot_be_used_twice(tree):
     financial_controls.require_spending(db, child.id)
     from app.utils.group_billing import plan_event, available_days
     from types import SimpleNamespace
-    plan = SimpleNamespace(id=1, duration_days=30, data_limit=0)
+    plan = SimpleNamespace(id=1, duration_days=30, data_limit=0, concurrent_user_limit=1)
     plan_event(db, child, plan, 1, "reserve", "reserve-1", None)
     assert available_days(settings) == 0
     assert admin_hierarchy.available_credit(db, settings) == 0
@@ -284,6 +284,27 @@ def test_quota_reservations_cannot_be_used_twice(tree):
     assert settings.user_count_used == 0
 
 
+@pytest.mark.parametrize("days,seats,charge",[(30,1,30),(30,2,60),(60,3,180),(45,3,135),(45,2,90)])
+def test_time_credit_scales_with_seats(tree,days,seats,charge):
+    from app.utils.group_billing import plan_event, available_days
+    from types import SimpleNamespace
+    db, _, child, user, settings = tree
+    settings.billing_mode = "USER_CREDIT"
+    settings.max_users = 6
+    settings.delegated_traffic = 0
+    db.commit()
+    version = SimpleNamespace(id=1,duration_days=days,data_limit=0,concurrent_user_limit=seats)
+    result = plan_event(db, child, version, 1, "create", "seat-cost", user.id)
+    assert result["days"] == charge and result["duration_days"] == days
+    assert result["concurrent_user_limit"] == seats
+    assert available_days(settings) == 180-charge
+    version.concurrent_user_limit = 7
+    with pytest.raises(admin_hierarchy.HierarchyError) as err:
+        plan_event(db, child, version, 1, "renew", "too-many", user.id)
+    assert err.value.code == "time_credit_exhausted"
+    assert available_days(settings) == 180-charge
+
+
 def test_time_days_exact_and_no_device_or_wallet_charge(tree):
     from app.utils.group_billing import plan_event, available_days
     from types import SimpleNamespace
@@ -292,7 +313,7 @@ def test_time_days_exact_and_no_device_or_wallet_charge(tree):
     settings.max_users = 3
     settings.delegated_traffic = 0
     before = settings.money_balance_toman
-    version = SimpleNamespace(id=1, duration_days=45, data_limit=0)
+    version = SimpleNamespace(id=1, duration_days=45, data_limit=0, concurrent_user_limit=1)
     db.commit()
     for op, remaining in [("create",45), ("renew",0)]:
         result = plan_event(db, child, version, 1, op, "test-"+op, user.id)

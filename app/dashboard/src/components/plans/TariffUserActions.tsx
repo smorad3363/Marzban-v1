@@ -7,15 +7,15 @@ import { User } from "types/User";
 import { formatBytes } from "utils/formatByte";
 import { apiErrorInfo, localizedApiError } from "utils/apiError";
 
-type Plan = {id:number; name:string; data_limit:number; duration_days:number; price_toman:number};
+type Plan = {concurrent_user_limit:number|null;id:number; name:string; data_limit:number; duration_days:number; price_toman:number};
 type TransferQuote = {source_group_id:number; destination_group_id:number; source_tariff_version_id:number; destination_tariff_version_id:number; remaining_bytes:number; total_bytes:number; price_toman:number};
-type ReservationQuote = {plan_id:number; access_group_id:number; tariff_version_id:number; price_toman:number; data_limit:number; duration_days:number};
-type Reservation = ReservationQuote & {id:number; state:string; charged_toman:number};
+type ReservationQuote = {concurrent_user_limit:number|null;plan_id:number; access_group_id:number; tariff_version_id:number; price_toman:number; data_limit:number; duration_days:number};
+type Reservation = ReservationQuote & {id:number; state:string; charged_user_days?:number|null; charged_toman:number};
 type Mode = "renew" | "reserve" | "transfer";
 const number = (n:number) => n.toLocaleString("fa-IR");
 
 export function TariffUserActions({user,isOpen,onClose,onChanged,isOwner,ownerAdmin}:{user:User|null;isOpen:boolean;onClose:()=>void;onChanged:()=>void;isOwner:boolean;ownerAdmin?:string}) {
-  const amountLabel=(price:number, days:number)=>user?.owner_billing_mode==="USER_CREDIT"?number(days/30)+" اعتبار زمانی":user?.owner_billing_mode==="USED_TRAFFIC"?"بر اساس مصرف واقعی":number(price)+" تومان";
+  const amountLabel=(price:number, days:number, seats?:number|null)=>user?.owner_billing_mode==="USER_CREDIT"?number(days*(seats??1)/30)+" اعتبار زمانی":user?.owner_billing_mode==="USED_TRAFFIC"?"بر اساس مصرف واقعی":number(price)+" تومان";
   const toast = useToast(), qc = useQueryClient();
   const [mode,setMode] = useState<Mode>("renew");
   const [group,setGroup] = useState("");
@@ -51,15 +51,15 @@ export function TariffUserActions({user,isOpen,onClose,onChanged,isOwner,ownerAd
         {pending.isLoading&&<Text fontSize="sm">در حال بررسی رزرو…</Text>}
         {pending.isError&&<Alert status="error"><AlertIcon/>وضعیت رزرو دریافت نشد<Button size="sm" onClick={()=>pending.refetch()}>تلاش مجدد</Button></Alert>}
         {pending.data ? <Box p={3} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="8px"><Stack spacing={2}>
-          <Text fontWeight="500">رزرو پرداخت‌شده</Text><Text>{String(formatBytes(pending.data.data_limit))} · {number(pending.data.duration_days)} روز</Text><Text sx={{fontVariantNumeric:"tabular-nums"}}>{number(pending.data.charged_toman)} تومان پرداخت شده</Text>
+          <Text fontWeight="500">رزرو پرداخت‌شده</Text><Text>{pending.data.data_limit?String(formatBytes(pending.data.data_limit)):"نامحدود"+(pending.data.concurrent_user_limit?" · "+number(pending.data.concurrent_user_limit)+" کاربر همزمان":"")} · {number(pending.data.duration_days)} روز</Text><Text sx={{fontVariantNumeric:"tabular-nums"}}>{pending.data.charged_user_days!=null?number(pending.data.charged_user_days/30)+" اعتبار زمانی":number(pending.data.charged_toman)+" تومان"} پرداخت شده</Text>
           {isOwner&&<>{cancelConfirm&&<Alert status="warning"><AlertIcon/>با لغو رزرو مبلغ به‌صورت خودکار برنمی‌گردد</Alert>}<HStack><Button size="sm" variant="outline" colorScheme="red" isLoading={cancel.isLoading} onClick={()=>cancelConfirm?cancel.mutate():setCancelConfirm(true)}>{cancelConfirm?"تأیید لغو بدون بازپرداخت":"لغو رزرو"}</Button>{cancelConfirm&&<Button size="sm" onClick={()=>setCancelConfirm(false)}>انصراف</Button>}</HStack></>}
         </Stack></Box>:pending.isSuccess&&<>
           <HStack spacing={1} flexWrap="wrap">{([["renew","تمدید فوری"],["reserve","رزرو"],["transfer","انتقال گروه"]] as const).map(([v,label])=><Button key={v} size="sm" minH="36px" variant={mode===v?"solid":"outline"} colorScheme={mode===v?"primary":undefined} isDisabled={busy||v==="transfer"&&!user?.data_limit} onClick={()=>{setMode(v);setGroup(v==="transfer"?"":String(user?.access_group_id||""));setPlan("");clear();}}>{label}</Button>)}</HStack>
           <FormControl><FormLabel>گروه دسترسی</FormLabel><Select value={group} isDisabled={busy||groups.isLoading||groups.isError} onChange={e=>{setGroup(e.target.value);setPlan("");clear();}}><option value="">انتخاب گروه</option>{groups.data?.filter(g=>mode!=="transfer"||g.id!==user?.access_group_id).map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</Select></FormControl>
           {groups.isError&&<Button size="sm" onClick={()=>groups.refetch()}>دریافت دوباره گروه‌ها</Button>}
-          {mode!=="transfer"&&<FormControl><FormLabel>پلن</FormLabel><Select value={plan} isDisabled={!group||busy||plans.isLoading||plans.isError} onChange={e=>{setPlan(e.target.value);clear();}}><option value="">انتخاب پلن</option>{plans.data?.map(p=><option key={p.id} value={p.id}>{p.name} · {number(p.duration_days)} روز</option>)}</Select>{plans.isError&&<Button size="sm" onClick={()=>plans.refetch()}>دریافت دوباره پلن‌ها</Button>}</FormControl>}
-          {mode==="renew"&&selected&&<Text sx={{fontVariantNumeric:"tabular-nums"}}>{amountLabel(selected.price_toman,selected.duration_days)}</Text>}
-          {quote&&<Box p={3} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="8px" role="status"><Text fontSize="sm" color="var(--panel-text-muted)">{mode==="transfer"?"مابه‌التفاوت بر اساس حجم باقی‌مانده":"قیمت رزرو در زمان ثبت"}</Text><Text fontWeight="500" fontSize="lg" sx={{fontVariantNumeric:"tabular-nums"}}>{amountLabel(quote.price_toman,"duration_days" in quote?quote.duration_days:0)}</Text>{"remaining_bytes" in quote&&<Text fontSize="sm">{String(formatBytes(quote.remaining_bytes))} از {String(formatBytes(quote.total_bytes))} باقی مانده؛ حجم و زمان تغییر نمی‌کند</Text>}</Box>}
+          {mode!=="transfer"&&<FormControl><FormLabel>پلن</FormLabel><Select value={plan} isDisabled={!group||busy||plans.isLoading||plans.isError} onChange={e=>{setPlan(e.target.value);clear();}}><option value="">انتخاب پلن</option>{plans.data?.map(p=><option key={p.id} value={p.id}>{p.name} · {number(p.duration_days)} روز{!p.data_limit?" · "+number(p.concurrent_user_limit??1)+" کاربر همزمان":""}</option>)}</Select>{plans.isError&&<Button size="sm" onClick={()=>plans.refetch()}>دریافت دوباره پلن‌ها</Button>}</FormControl>}
+          {mode==="renew"&&selected&&<Text sx={{fontVariantNumeric:"tabular-nums"}}>{amountLabel(selected.price_toman,selected.duration_days,selected.concurrent_user_limit)}</Text>}
+          {quote&&<Box p={3} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="8px" role="status"><Text fontSize="sm" color="var(--panel-text-muted)">{mode==="transfer"?"مابه‌التفاوت بر اساس حجم باقی‌مانده":"قیمت رزرو در زمان ثبت"}</Text><Text fontWeight="500" fontSize="lg" sx={{fontVariantNumeric:"tabular-nums"}}>{amountLabel(quote.price_toman,"duration_days" in quote?quote.duration_days:0,"concurrent_user_limit" in quote?quote.concurrent_user_limit:null)}</Text>{"remaining_bytes" in quote&&<Text fontSize="sm">{String(formatBytes(quote.remaining_bytes))} از {String(formatBytes(quote.total_bytes))} باقی مانده؛ حجم و زمان تغییر نمی‌کند</Text>}</Box>}
         </>}
       </Stack></ModalBody>
       <ModalFooter gap={2}><Button variant="ghost" isDisabled={busy} onClick={onClose}>بستن</Button>{pending.isSuccess&&!pending.data&&<Button colorScheme="primary" isDisabled={!valid||busy} isLoading={busy} onClick={()=>mode==="renew"||quote?save.mutate():getQuote.mutate()}>{mode==="renew"?"تأیید تمدید":quote?"تأیید نهایی":"محاسبه هزینه"}</Button>}</ModalFooter>

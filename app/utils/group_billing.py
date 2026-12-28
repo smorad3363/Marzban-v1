@@ -48,11 +48,16 @@ def plan_event(db, buyer, version, group_id, operation, key, user_id, *, trial=F
     days = int(version.duration_days)
     if version.data_limit or days < 1 or trial:
         raise admin_hierarchy.HierarchyError("unlimited_plan_required", "Choose a finite-duration unlimited plan")
+    seats = version.concurrent_user_limit
+    if not seats or seats < 1:
+        raise admin_hierarchy.HierarchyError("user_limit_required", "Unlimited plans require a positive concurrent user limit")
+    duration = days
+    days = duration * seats
     before = available_days(settings)
     if days > before:
         raise admin_hierarchy.HierarchyError("time_credit_exhausted", "Insufficient time credit")
     settings.spent_days = int(settings.spent_days or 0) + days
-    details = dict(days=days, before_days=before, after_days=before-days, group_id=group_id,
+    details = dict(days=days, duration_days=duration, concurrent_user_limit=seats, before_days=before, after_days=before-days, group_id=group_id,
                    plan_version_id=version.id, charged_toman=0, settlement="time")
     db.add(MarzhelpAccountingTransaction(
         admin_id=buyer.id, user_id=user_id, operation_type="time_"+operation,

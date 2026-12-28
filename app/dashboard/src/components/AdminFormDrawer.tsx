@@ -28,7 +28,7 @@ const creationModeLabels: Record<UserCreationMode, { title: string; help: string
 const billingLabels: Record<BillingMode, { title: string; help: string }> = {
   USED_TRAFFIC: { title: "بر اساس حجم مصرفی", help: "اعتبار با مصرف واقعی کاربران این شاخه کم می‌شود." },
   ALLOCATED_TRAFFIC: { title: "بر اساس حجم ساخته‌شده", help: "هزینه ساخت و تمدید از کیف پول تومانی کسر می‌شود." },
-  USER_CREDIT: { title: "اعتبار زمانی", help: "پلن نامحدود با کسر اعتبار بر اساس روز." },
+  USER_CREDIT: { title: "اعتبار زمانی", help: "هر کاربر همزمان برای ۳۰ روز، یک اعتبار مصرف می‌کند." },
 };
 
 const canonicalOwnerBillingModes: BillingMode[] = [

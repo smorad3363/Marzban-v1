@@ -124,11 +124,10 @@ class SeatCreditStrategy(BillingStrategy):
 
 
 class UserCreditStrategy(BillingStrategy):
-    """Unlimited traffic where each owned account costs one user credit."""
+    """Unlimited traffic charged in user-days by group_billing.plan_event."""
 
     def create_capacity_charge(self, concurrent_user_limit: int | None) -> int:
-        # max_users is the canonical counter for this mode. Device capacity is
-        # intentionally untouched so device count never changes account cost.
+        # Do not debit a separate capacity ledger.
         return 0
 
     def update_capacity_charge(

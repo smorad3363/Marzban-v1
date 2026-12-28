@@ -31,6 +31,8 @@ class TermsInput(BaseModel):
     is_trial: bool = False
 
     def terms(self, db, actor):
+        if self.data_limit == 0 and self.concurrent_user_limit is None:
+            self.concurrent_user_limit = 1
         values = self.model_dump(exclude={"is_trial"})
         admin_plans._validate_version(db, actor, PlanVersionInput(**values))
         return PlanTerms(owner_admin_id=actor.id, **self.model_dump())
@@ -389,6 +391,7 @@ def quote_reservation(username: str, values: ReservationQuoteInput,
                 "price_toman": money_billing.effective_plan_price(
                     db, buyer, offer.legacy_plan, offer.legacy_version),
                 "duration_days": offer.legacy_version.duration_days,
+                "concurrent_user_limit": offer.legacy_version.concurrent_user_limit,
                 "data_limit": offer.legacy_version.data_limit}
     except Exception as exc:
         fail(db, exc)

@@ -407,6 +407,12 @@ def update_template(db: Session, actor: Admin, *, template_id: int,
                                 tariff.id, lock=True)
         if current_price is None or plan is None:
             fail("tariff_version_missing")
+        # A time-credit quote must expire when the purchased user-days change.
+        if (not terms.data_limit or not current.data_limit) and (
+            current.data_limit != terms.data_limit or current.duration_days != terms.duration_days
+            or current.concurrent_user_limit != terms.concurrent_user_limit
+        ):
+            _append_tariff_version(db, actor, tariff, int(current_price.price_toman), SaleState(current_price.state))
         _append_projection(db, actor, plan, terms, int(current_price.price_toman))
     return revision
 

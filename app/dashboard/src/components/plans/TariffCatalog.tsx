@@ -117,6 +117,7 @@ export function TariffCatalog({ group: current }: { group: Group }) {
   const [historyId, setHistoryId] = useState<number | null>(null);
   const [form, setForm] = useState<Template | null | undefined>(undefined);
   const [name, setName] = useState("");
+  const [unlimited, setUnlimited] = useState(false);
   const [volume, setVolume] = useState("20");
   const [days, setDays] = useState("30");
   const [devices, setDevices] = useState("");
@@ -185,12 +186,13 @@ export function TariffCatalog({ group: current }: { group: Group }) {
   const openTemplate = (t: Template | null) => {
     setForm(t);
     setName(t?.name || "");
-    setVolume(t ? String(t.version.data_limit / GIB) : "20");
+    setUnlimited(t?.version.data_limit === 0);
+    setVolume(
+      t?.version.data_limit ? String(t.version.data_limit / GIB) : "20"
+    );
     setDays(String(t?.version.duration_days || 30));
     setDevices(
-      t?.version.concurrent_user_limit
-        ? String(t.version.concurrent_user_limit)
-        : ""
+      String((!t?.version.data_limit && t?.version.concurrent_user_limit) || 1)
     );
     setReset(t?.version.reset_strategy || "no_reset");
     setTrial(t?.version.is_trial || false);
@@ -199,11 +201,12 @@ export function TariffCatalog({ group: current }: { group: Group }) {
   };
   const validTerms =
     !!name.trim() &&
-    integer(volume) &&
+    (unlimited
+      ? integer(devices) && Number(devices) > 0
+      : integer(volume) && Number(volume) > 0) &&
     integer(days) &&
     Number(days) > 0 &&
     Number(days) <= 3650 &&
-    (!devices || (integer(devices) && Number(devices) > 0)) &&
     Object.values(newOffers).every(integer);
   const batch = () => {
     if (!adjust.trim() || !Number.isFinite(Number(adjust))) return;
@@ -266,7 +269,9 @@ export function TariffCatalog({ group: current }: { group: Group }) {
                 terms:
                   (t.version.data_limit
                     ? n(t.version.data_limit / GIB) + " گیگ"
-                    : "نامحدود") +
+                    : "نامحدود · " +
+                      n(t.version.concurrent_user_limit ?? 1) +
+                      " کاربر همزمان") +
                   " · " +
                   n(t.version.duration_days) +
                   " روز",
@@ -359,7 +364,9 @@ export function TariffCatalog({ group: current }: { group: Group }) {
                     <Text fontSize="sm" color="var(--panel-text-muted)">
                       {t.version.data_limit
                         ? n(t.version.data_limit / GIB) + " گیگ"
-                        : "نامحدود"}{" "}
+                        : "نامحدود · " +
+                          n(t.version.concurrent_user_limit ?? 1) +
+                          " کاربر همزمان"}{" "}
                       · {n(t.version.duration_days)} روز
                       {t.version.is_trial ? " · تست" : ""}
                     </Text>
@@ -546,7 +553,9 @@ export function TariffCatalog({ group: current }: { group: Group }) {
                         {n(t.version.duration_days)} روز ·{" "}
                         {t.version.data_limit
                           ? n(t.version.data_limit / GIB) + " گیگ"
-                          : "نامحدود"}
+                          : "نامحدود · " +
+                            n(t.version.concurrent_user_limit ?? 1) +
+                            " کاربر همزمان"}
                       </Text>
                     </Box>
                     <Button
@@ -692,16 +701,38 @@ export function TariffCatalog({ group: current }: { group: Group }) {
                   onChange={(e) => setName(e.target.value)}
                 />
               </FormControl>
-              <HStack>
-                <FormControl>
-                  <FormLabel>حجم (گیگ)</FormLabel>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={volume}
-                    onChange={(e) => setVolume(e.target.value)}
-                  />
-                </FormControl>
+              <FormControl>
+                <FormLabel>نوع سرویس</FormLabel>
+                <Select
+                  value={unlimited ? "unlimited" : "volume"}
+                  onChange={(e) => setUnlimited(e.target.value === "unlimited")}
+                >
+                  <option value="volume">حجمی</option>
+                  <option value="unlimited">نامحدود</option>
+                </Select>
+              </FormControl>
+              <HStack align="end">
+                {unlimited ? (
+                  <FormControl key="users">
+                    <FormLabel>کاربر همزمان</FormLabel>
+                    <Input
+                      type="number"
+                      min={1}
+                      value={devices}
+                      onChange={(e) => setDevices(e.target.value)}
+                    />
+                  </FormControl>
+                ) : (
+                  <FormControl key="volume">
+                    <FormLabel>حجم (گیگ)</FormLabel>
+                    <Input
+                      type="number"
+                      min={1}
+                      value={volume}
+                      onChange={(e) => setVolume(e.target.value)}
+                    />
+                  </FormControl>
+                )}
                 <FormControl>
                   <FormLabel>مدت (روز)</FormLabel>
                   <Input
@@ -712,36 +743,35 @@ export function TariffCatalog({ group: current }: { group: Group }) {
                   />
                 </FormControl>
               </HStack>
-              <FormControl>
-                <FormLabel>سقف دستگاه (خالی = نامحدود)</FormLabel>
-                <Input
-                  type="number"
-                  min={1}
-                  value={devices}
-                  onChange={(e) => setDevices(e.target.value)}
-                />
-              </FormControl>
-              <FormControl>
-                <FormLabel>بازنشانی حجم</FormLabel>
-                <Select
-                  value={reset}
-                  onChange={(e) =>
-                    setReset(e.target.value as Terms["reset_strategy"])
-                  }
-                >
-                  {Object.entries({
-                    no_reset: "بدون ریست",
-                    day: "روزانه",
-                    week: "هفتگی",
-                    month: "ماهانه",
-                    year: "سالانه",
-                  }).map(([v, l]) => (
-                    <option key={v} value={v}>
-                      {l}
-                    </option>
-                  ))}
-                </Select>
-              </FormControl>
+              {unlimited && validTerms && !trial && (
+                <Text fontSize="sm">
+                  هزینه برای ادمین زمانی ·{" "}
+                  {n((Number(days) * Number(devices)) / 30)} اعتبار
+                </Text>
+              )}
+              {!unlimited && (
+                <FormControl>
+                  <FormLabel>بازنشانی حجم</FormLabel>
+                  <Select
+                    value={reset}
+                    onChange={(e) =>
+                      setReset(e.target.value as Terms["reset_strategy"])
+                    }
+                  >
+                    {Object.entries({
+                      no_reset: "بدون ریست",
+                      day: "روزانه",
+                      week: "هفتگی",
+                      month: "ماهانه",
+                      year: "سالانه",
+                    }).map(([v, l]) => (
+                      <option key={v} value={v}>
+                        {l}
+                      </option>
+                    ))}
+                  </Select>
+                </FormControl>
+              )}
               <Checkbox
                 isChecked={trial}
                 isDisabled={!!form}
@@ -804,10 +834,14 @@ export function TariffCatalog({ group: current }: { group: Group }) {
               isLoading={save.isLoading}
               onClick={() => {
                 const terms = {
-                  data_limit: Math.round(Number(volume) * GIB),
+                  data_limit: unlimited ? 0 : Math.round(Number(volume) * GIB),
                   duration_days: Number(days),
-                  concurrent_user_limit: devices ? Number(devices) : null,
-                  reset_strategy: reset,
+                  concurrent_user_limit: unlimited
+                    ? Number(devices)
+                    : form?.version.data_limit
+                    ? form.version.concurrent_user_limit
+                    : null,
+                  reset_strategy: unlimited ? "no_reset" : reset,
                   renewal_volume_strategy: "replace",
                   renewal_time_strategy: "extend_max",
                   is_trial: trial,

@@ -143,6 +143,19 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual((old1.duration_days, old2.duration_days), (30, 30))
         self.assertEqual(self.db.query(PlanTariffVersion).count(), 2)
 
+    def test_unlimited_seat_change_expires_quote_without_changing_price(self):
+        plan, _, _, _ = self.import_pair()
+        template = self.db.query(PlanTemplate).one()
+        terms = replace(self.terms, data_limit=0, concurrent_user_limit=1)
+        catalog.update_template(self.db, self.owner, template_id=template.id, expected_version=1, terms=terms)
+        old = catalog.resolve_offer(self.db,plan=plan,group_id=self.a.id,operation=Operation.RESERVE_RENEWAL)
+        catalog.update_template(self.db, self.owner, template_id=template.id, expected_version=2,
+                                terms=replace(terms, concurrent_user_limit=3))
+        new = catalog.resolve_offer(self.db,plan=plan,group_id=self.a.id,operation=Operation.RESERVE_RENEWAL)
+        self.assertNotEqual(old.tariff_version.id, new.tariff_version.id)
+        self.assertEqual((old.price_toman, new.price_toman), (40000,40000))
+        self.assertEqual((old.legacy_version.concurrent_user_limit,new.legacy_version.concurrent_user_limit),(1,3))
+
     def test_new_template_new_group_free_and_renew_only(self):
         template, _ = catalog.create_template(self.db, self.owner, name="20 GB", terms=self.terms)
         self.assertEqual(self.db.query(PlanTariff).count(), 0)
@@ -504,13 +517,13 @@ class PurchaseIntegrationTests(unittest.TestCase):
                         user_creation_mode_id=2, money_billing_enabled=mode=="USED_TRAFFIC",
                         money_balance_toman=10000 if mode=="USED_TRAFFIC" else 0,
                         last_positive_charge_toman=10000 if mode=="USED_TRAFFIC" else 0,
-                        max_users=5 if mode=="USER_CREDIT" else None,
+                        max_users=10 if mode=="USER_CREDIT" else None,
                         total_traffic=None, renewal_enabled=True, all_inbounds=True, all_user_limits=True)
                     db.add(wallet)
                     db.commit()
                     admin_hierarchy.reparent_subtree(db, owner, acct, owner)
                     if mode=="USER_CREDIT":
-                        terms45 = PlanTerms(owner.id,0,45,None,"no_reset","replace","extend_max",False)
+                        terms45 = PlanTerms(owner.id,0,45,2,"no_reset","replace","extend_max",False)
                         tpl,_=catalog.create_template(db,owner,name="45 days",terms=terms45)
                         timed=catalog.create_offer(db,owner,template_id=tpl.id, group_id=a_id,
                             price_toman=550000,state=SaleState.ENABLED)
@@ -525,11 +538,11 @@ class PurchaseIntegrationTests(unittest.TestCase):
                     u,_,made=admin_plans.create_user_from_plan(db,**opts)
                     self.assertTrue(made)
                     self.assertFalse(admin_plans.create_user_from_plan(db,**opts)[2])
-                    self.assertEqual(wallet.spent_days,45 if mode=="USER_CREDIT" else 0)
+                    self.assertEqual(wallet.spent_days,90 if mode=="USER_CREDIT" else 0)
                     admin_plans.renew_user_from_plan(db,actor=acct,user=u,plan_id=pid,
                         idempotency_key="renew-"+mode,access_group_id=a_id)
                     if mode=="USER_CREDIT":
-                        self.assertEqual(available_days(wallet),60)
+                        self.assertEqual(available_days(wallet),120)
                         resolved=catalog.resolve_offer(db,plan=db.get(AdminUserPlan,pid),
                             group_id=a_id,operation=Operation.RESERVE_RENEWAL)
                         args45=dict(actor=acct,user_id=u.id,plan_id=pid,access_group_id=a_id,
@@ -537,11 +550,12 @@ class PurchaseIntegrationTests(unittest.TestCase):
                             expected_price_toman=550000,idempotency_key="reserve-45-days")
                         queued,_=tariff_reservation.reserve(db,**args45)
                         db.commit()
-                        self.assertEqual(available_days(wallet),15)
+                        self.assertEqual(available_days(wallet),30)
                         self.assertFalse(tariff_reservation.reserve(db,**args45)[1])
                         tariff_reservation.activate(db,u,queued)
                         db.commit()
-                        self.assertEqual(available_days(wallet),15)
+                        self.assertEqual(available_days(wallet),30)
+                        self.assertEqual(u.concurrent_user_limit,2)
                         self.assertEqual(wallet.money_balance_toman,0)
                     else:
                         self.assertEqual(wallet.money_balance_toman,10000)

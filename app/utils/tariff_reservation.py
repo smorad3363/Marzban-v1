@@ -48,6 +48,8 @@ def _response(db, row):
         "plan_id": version.plan_id, "access_group_id": purchase.access_group_id,
         "tariff_version_id": purchase.tariff_version_id,
         "duration_days": version.duration_days, "data_limit": version.data_limit,
+        "concurrent_user_limit": version.concurrent_user_limit,
+        "charged_user_days": purchase.billing_snapshot.get("days"),
         "price_toman": purchase.price_toman,
         "charged_toman": purchase.billing_snapshot.get("charged_toman", 0),
     }
