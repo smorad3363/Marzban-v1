@@ -230,3 +230,26 @@ Reviewed the current code, schema and the Unslop references at 86c7e48
 - Fresh isolated MySQL 26.7.0 migration, empty downgrade, upgrade again,
   concurrent replay and tariff catalog suite: 12 passed. Not tested here
   on MySQL 8.0. Build carries existing Vite chunk-size warnings.
+
+### NewMaster deployment evidence
+
+- Runtime 167cf84, image marzban-v1-local:reports-cached-167cf84 based
+  on the verified c4ec81f image with unchanged Dockerfile and dependencies.
+  The normal Docker build also succeeded. Recreated only the panel service.
+- Final pre-deploy dump restored to a separate database and migrated with
+  the candidate image before rollout. Protected host backup directory
+  /root/nm-reports-c4ec81f contains pre-deploy.sql.gz and compose.original.
+  Rollback: preserve a new dump first, revert the panel image with the saved
+  compose file and recreate only marzban. The schema is additive. Do not
+  downgrade nonempty facts or overwrite newer transactions with a stale dump.
+- Live revision 817bd423c0af; 5 users, 2 tariff purchases, 5 report facts,
+  zero charged/refunded, no money or accounting journal entries. Internal
+  health passed, panel and MySQL healthy, panel restart count zero. Live
+  reports, options and audit returned HTTP 401 without auth. SHA256 matched
+  for reports.py and built index.html. No live purchase or refund generated.
+- Final browser test: 30 viewport/section checks across two theme/role
+  combinations. Controls 36px desktop, 44px mobile/tablet. Desktop first
+  controls 121/112px wide, mobile 166px. No page-level overflow.
+- GitHub read access verified. Push attempted and blocked by unavailable
+  GitHub HTTPS authentication on the host. Remote dev/newmaster remained
+  c4ec81f at verification. Local branch and bundle retained for fast-forward.
