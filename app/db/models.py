@@ -1814,3 +1814,31 @@ class SystemBrandingSettings(Base):
 
 # Register additive tariff tables with the existing metadata.
 from app.db import tariff_models as _tariff_models  # noqa: E402,F401
+
+class SaleFact(Base):
+    """One buyer event, independent of user lifecycle and reseller journal legs."""
+    __tablename__ = "sale_facts"
+    __table_args__ = (
+        Index("ix_sale_date", "created_at", "id"),
+        Index("ix_sale_admin_date", "admin_id", "created_at"),
+        Index("ix_sale_group_date", "group_id", "created_at"),
+        Index("ix_sale_plan_date", "plan_id", "created_at"),
+    )
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True)
+    source = Column(String(180), nullable=False, unique=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    admin_id = Column(Integer, nullable=False)
+    group_id = Column(BigInteger)
+    plan_id = Column(BigInteger)
+    product = Column(String(128))
+    mode = Column(String(32))
+    kind = Column(String(32), nullable=False)
+    category = Column(String(24), nullable=False)
+    tariff = Column(BigInteger)
+    retail = Column(BigInteger)
+    charged = Column(BigInteger, nullable=False, server_default="0")
+    refunded = Column(BigInteger, nullable=False, server_default="0")
+    days = Column(BigInteger, nullable=False, server_default="0")
+    volume = Column(BigInteger, nullable=False, server_default="0")
+    traffic = Column(BigInteger, nullable=False, server_default="0")
+    incomplete = Column(Boolean, nullable=False, server_default="0")

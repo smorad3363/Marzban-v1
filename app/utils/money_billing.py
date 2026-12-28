@@ -523,7 +523,7 @@ def charge_form_purchase(
     financial_controls.reconcile(db, {buyer.id})
 
 
-def settle_used_traffic(db: Session, usage_by_admin: dict[int, int], *, weighted_usage: dict[int, int] | None = None, grouped_usage=None) -> set[int]:
+def settle_used_traffic(db: Session, usage_by_admin: dict[int, int], *, weighted_usage: dict[int, int] | None = None, grouped_usage=None, raw_group=None) -> set[int]:
     usage_by_admin = {int(k): int(v) for k, v in usage_by_admin.items() if int(v) > 0}
     if not usage_by_admin:
         return set()
@@ -549,6 +549,9 @@ def settle_used_traffic(db: Session, usage_by_admin: dict[int, int], *, weighted
     grouped = defaultdict(list)
     for (account_id, group_id), units in (grouped_usage or {}).items():
         grouped[account_id].append((group_id, units))
+    from app.utils.sale_facts import usage
+    direct = defaultdict(int)
+    initial = {}
     costs = defaultdict(int)
     rate_cache = {}
     for owner_id, byte_count in usage_by_admin.items():
@@ -569,9 +572,12 @@ def settle_used_traffic(db: Session, usage_by_admin: dict[int, int], *, weighted
                     if grouped_usage is None:
                         continue
                     raise admin_hierarchy.HierarchyError("group_rate_missing", "Unpriced traffic cannot be settled")
+                if current.id == owner_id:
+                    direct[owner_id, group_id] = price
                 costs[current.id] += int(units) * price
             current = admins.get(current.parent_admin_id)
     if not billable:
+        usage(db, raw_group or {}, all_settings, direct, initial)
         return set()
 
     involved = set(billable)
@@ -587,6 +593,7 @@ def settle_used_traffic(db: Session, usage_by_admin: dict[int, int], *, weighted
         numerator = (int(row.usage_billing_remainder or 0) * 10000
                      + int(row.usage_billing_fraction or 0)
                      + costs[admin_id])
+        initial[admin_id] = numerator - costs[admin_id]
         charge, remainder = divmod(numerator, GIB * 10000)
         row.usage_billing_remainder, row.usage_billing_fraction = divmod(remainder, 10000)
         charges[admin_id] = charge
@@ -594,6 +601,7 @@ def settle_used_traffic(db: Session, usage_by_admin: dict[int, int], *, weighted
         parent = admins.get(admins[admin_id].parent_admin_id)
         if parent is not None and not admin_hierarchy.is_owner(db, parent):
             deltas[parent.id] += charge
+    usage(db, raw_group or {}, all_settings, direct, initial)
     # Coalesce only contiguous usage settlements. A grant, refund, or purchase
     # between samples closes the old bucket so historical balances remain exact.
     db.flush()

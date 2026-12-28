@@ -173,3 +173,60 @@ a new revision without changing unrelated grants or financial overrides.
 Legacy tariff edits that omit category_id preserve it. HTTP tests verify
 the category assignment and preservation during a subsequent price change.
 Current targeted backend suite: 21/21 passed.
+
+## Sales and finance reports — 2026-12-28
+
+Base c4ec81f, dev/newmaster only. NewMaster test host. The separately named
+NewMaster-Tariffs.md v15 was absent from the accessible Library (title,
+content and full Markdown inventory). This is the existing repository record.
+Reviewed the current code, schema and the Unslop references at 86c7e48
+(SKILL, Signs, Tokens and RTL, Damir Sokolovsky, CC BY 4.0).
+
+- Four dashboard tabs at /audit-logs/. Preserve activity search and old
+  requests/alerts links. Tehran Persian dates, side drawers, combined inbox,
+  compact controls, trend and previous equal-length calendar window. Saturday
+  week start, Persian month start, custom ranges up to 366 days. New GET
+  /api/reports and /api/reports/options. Existing audit date parameters remain.
+- Migration 817bd423c0af adds indexed sale_facts and ledger date indexes.
+  Facts have no cascading user FK. Capture one buyer row in the same commit
+  as create/renew/reserve/form and original-buyer refund. No activation,
+  group transfer, credit grant, ancestor margin or adjustment counted as
+  a purchase. Paid/time events count as sales. A reserve is a renewal.
+  Trials, waived, free, metered and zero-debit events remain distinct.
+  Net = purchase debits + direct usage settlements minus actual refunds.
+  Time in user-days; dashboard divides by 30. Retail remains null without
+  a source. No reconstruction with today's prices or today's billing mode.
+- Usage follows the existing non-reset cursor transaction. Half-hour UTC
+  buckets respect Tehran midnight. Label by active assignment, never pending
+  reservations. Unknown plan remains unassigned. Split integer rounding by
+  direct group then plan ID before descendant legs using the original wallet
+  carry. This is report attribution only, not a change to the settlement.
+  No historical per-user usage inferred from coalesced ancestor journals.
+- Current hierarchy controls rows, options, ranking, totals and XLSX. Fail
+  closed on missing actor. Only owner sees tariff. No pricing edges or
+  internal formulas in report responses. XLSX uses inline strings and
+  batched reads. Financial journal shows each account movement separately.
+  Live balances are independent of historical dates.
+- Restored a single-transaction logical backup from 6fe031aa82cb into an
+  isolated MySQL 26.7.0 network. Corrected collation conflict during rehearsal.
+  Restored five creation records (two known tariff snapshots at 70000 and
+  550000, one legacy assignment and two forms), no actual debit. Incomplete
+  historical rows are marked. No snapshot revaluation.
+- Targeted suite: 36 passed plus six subtests (reports, tariffs, audit,
+  collection and usage cursors). Includes missing actor, cross-scope XLSX,
+  paired reseller legs, refunds, time, repeated usage, combined filters,
+  reservation replay/activation and frozen price. Updated audit fixture to
+  provision its real sudo principal. HTTP with injected identity on restored
+  data: options, all three views, finance, XLSX, Persian dates and activity
+  returned 200; invalid date 422. XLSX archive and XML validated.
+- 100000 synthetic paid rows in an isolated rollback transaction returned
+  100000 sales and 100000000 toman in each view. One local run after reducing
+  ranking work: all 0.766s, admin 1.362s, product 1.278s. Not a concurrency SLA.
+- TypeScript and Vite production build. Browser tests on built assets with
+  mocked HTTP at 390 / 768 / 1440, light Admin and dark Owner, tab switching,
+  sales and audit drawers, finance, grouping and inbox. Browser screenshots
+  and logs kept privately on NewMaster. No external publication, release,
+  main merge, new tag or manual Actions dispatch.
+- Fresh isolated MySQL 26.7.0 migration, empty downgrade, upgrade again,
+  concurrent replay and tariff catalog suite: 12 passed. Not tested here
+  on MySQL 8.0. Build carries existing Vite chunk-size warnings.

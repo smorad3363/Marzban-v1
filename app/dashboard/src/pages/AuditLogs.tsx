@@ -1,3 +1,4 @@
+import { Reports } from "./Reports";
 import { Tabs, TabList, Tab, TabPanels, TabPanel } from "@chakra-ui/react";
 import { RequestsAlerts } from "./admins/RequestsAlerts";
 import { useSearchParams } from "react-router-dom";
@@ -18,12 +19,12 @@ import {
   Input,
   InputGroup,
   InputLeftElement,
-  Modal,
-  ModalBody,
-  ModalCloseButton,
-  ModalContent,
-  ModalHeader,
-  ModalOverlay,
+  Drawer,
+  DrawerBody,
+  DrawerCloseButton,
+  DrawerContent,
+  DrawerHeader,
+  DrawerOverlay,
   Select,
   SimpleGrid,
   Skeleton,
@@ -63,6 +64,22 @@ const FilterIcon = chakra(FunnelIcon, { baseStyle: { w: 4, h: 4 } });
 const PAGE_SIZE = 25;
 
 const actionLabels: Record<string, string> = {
+  "admin.activate":"فعال‌سازی ادمین","admin.api_token_create":"ساخت کلید رابط","admin.api_token_revoke":"ابطال کلید رابط",
+  "admin.billing_mode_assign":"تغییر مدل حسابداری","admin.child_create":"ساخت زیرمجموعه","admin.external_api":"دسترسی رابط خارجی",
+  "admin.orphan_repair":"اصلاح سرپرست","admin.referral_attribution_remove":"حذف معرف","admin.referral_attribution_update":"تغییر معرف",
+  "admin.renewal_policy_update":"تغییر سیاست تمدید","admin.reparent":"تغییر سرپرست","admin.resume":"رفع تعلیق","admin.suspend":"تعلیق ادمین",
+  "admin.usage_reset":"بازنشانی مصرف","admin.users_disable_bulk":"غیرفعال‌سازی کاربران",
+  "bulk.activate":"فعال‌سازی گروهی","bulk.deactivate":"غیرفعال‌سازی گروهی","bulk.delete":"حذف گروهی","bulk.delete_expired":"حذف منقضی‌ها","bulk.delete_limited":"حذف حجم‌تمام‌ها",
+  "bulk.job.create":"ثبت کار گروهی","bulk.job.execute":"اجرای کار گروهی","bulk.selection.execute":"اجرای عملیات انتخابی","bulk.traffic_reset":"بازنشانی گروهی مصرف",
+  "core.restart":"راه‌اندازی مجدد هسته","device_limit.settings_update":"تنظیم محدودیت دستگاه","device_limit.slot_update":"تغییر ظرفیت دستگاه","device_limit.strikes_reset":"پاک‌کردن تخلفات","device_limit.unblock":"رفع مسدودی دستگاه","device_limit.warning_delete":"حذف اخطار",
+  "money.grant":"شارژ تومانی","money.reclaim":"برداشت تومانی","node.reconnect":"اتصال دوباره نود","owner.pricing_update":"ویرایش قیمت‌گذاری","plan.version_create":"ثبت نسخه پلن",
+  "refund.request_create":"درخواست بازگشت اعتبار","settings.core_inbound_rename":"تغییر نام ورودی","settings.core_update":"تنظیمات هسته","settings.hosts_update":"تنظیم هاست‌ها","settings.watchdog_test":"آزمون پایش","settings.watchdog_update":"تنظیم پایش",
+  "trial.cleanup":"پاک‌سازی تست‌ها","user.deletion_decision":"تصمیم حذف کاربر","user.deletion_request":"درخواست حذف کاربر","user.next_plan_activate":"فعال‌سازی رزرو","user.owner_change":"تغییر مالک کاربر","user.renew_from_plan":"تمدید از پلن","user.subscription_revoke":"ابطال اشتراک","user.traffic_reset":"بازنشانی مصرف کاربر",
+  "tariff.template_update":"ویرایش الگوی تعرفه","tariff.offer_update":"ویرایش تعرفه","tariff.offer_create":"ساخت تعرفه","tariff.template_create":"ساخت الگوی تعرفه",
+  ...Object.fromEntries(Object.entries({access_group:"گروه دسترسی",node:"نود",host:"هاست",template:"الگو",plan:"پلن",plan_category:"دسته پلن"}).flatMap(([k,n])=>Object.entries({create:"ساخت",update:"ویرایش",archive:"بایگانی",delete:"حذف"}).map(([v,t])=>[k+"."+v,t+" "+n]))),
+
+  "user.activate":"فعال‌سازی کاربر","user.deactivate":"غیرفعال‌سازی کاربر","user.renew":"تمدید کاربر","user.traffic_add":"افزایش حجم","user.traffic_subtract":"کاهش حجم","user.expiration_add":"افزایش زمان","user.expiration_subtract":"کاهش زمان",
+  "tariff.batch_update":"ویرایش گروهی تعرفه","tariff.group_copy":"کپی تعرفه‌های گروه","tariff.group_rates":"تغییر نرخ گروه","tariff.group_transfer":"انتقال گروه","tariff.reservation_cancel":"لغو رزرو","tariff.reservation_purchase":"خرید رزروی","tariff.transfer_rule_update":"ویرایش قانون انتقال",
   "auth.login": "ورود ادمین",
   "auth.logout": "خروج ادمین",
   "admin.create": "ساخت ادمین",
@@ -81,8 +98,8 @@ const actionLabels: Record<string, string> = {
   "device_limit.penalties_update": "ویرایش مراحل محدودیت دستگاه",
 };
 
-const localizeAction = (action: string) => actionLabels[action] || action.replaceAll(".", " / ");
-const localizeTarget = (type: string) => ({ admin: "ادمین", user: "کاربر", admin_credit: "اعتبار ادمین", admin_trial_quota: "سهمیه تست" }[type] || type);
+const localizeAction = (action: string) => actionLabels[action] || "سایر فعالیت‌ها";
+const localizeTarget = (type: string) => ({ plan: "پلن", access_group:"گروه دسترسی", node:"نود", host:"هاست", admin: "ادمین", user: "کاربر", admin_credit: "اعتبار ادمین", admin_trial_quota: "سهمیه تست" }[type] || "مدیریت سامانه");
 const localizeDescription = (log: AuditLog) => {
   const actor = log.admin_username;
   const target = log.target_name || log.target_id || "—";
@@ -142,7 +159,7 @@ const ActionBadge: FC<{ log: AuditLog }> = ({ log }) => {
 
 const ValuePanel: FC<{ title: string; value: AuditValue; accent: string }> = ({ title, value, accent }) => (
   <Box minW={0} bg="var(--panel-nested)" borderWidth="1px" borderColor="var(--panel-border)" borderRadius="12px" overflow="hidden">
-    <Text px={4} py={2.5} color={accent} bg="var(--panel-muted-soft)" fontSize="xs" fontWeight="700" letterSpacing=".04em">{title}</Text>
+    <Text px={4} py={2.5} color={accent} bg="var(--panel-muted-soft)" fontSize="xs" fontWeight="700" >{title}</Text>
     <Code display="block" maxH="280px" overflow="auto" p={4} bg="transparent" color="var(--panel-text-body)" whiteSpace="pre-wrap" wordBreak="break-word" fontSize="xs" lineHeight="1.8" dir="ltr">
       {prettyJson(value)}
     </Code>
@@ -153,14 +170,14 @@ const AuditDetails: FC<{ log: AuditLog | null; isOpen: boolean; onClose: () => v
   const { t, i18n } = useTranslation();
   if (!log) return null;
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="4xl" scrollBehavior="inside">
-      <ModalOverlay bg="var(--panel-overlay)" backdropFilter="blur(5px)" />
-      <ModalContent dir={i18n.dir()} mx={3} my={3} maxH="calc(100dvh - 24px)" bg="var(--panel-surface)" color="var(--panel-text)" borderWidth="1px" borderColor="var(--panel-border)" borderRadius="16px" boxShadow="var(--shadow-elevated)">
-        <ModalHeader pe={14}>
+    <Drawer isOpen={isOpen} onClose={onClose} placement="left" size="md">
+      <DrawerOverlay bg="var(--panel-overlay)" backdropFilter="blur(5px)" />
+      <DrawerContent dir={i18n.dir()}  bg="var(--panel-surface)" color="var(--panel-text)" borderWidth="1px" borderColor="var(--panel-border)" borderRadius="16px" boxShadow="var(--shadow-elevated)">
+        <DrawerHeader pe={14}>
           <HStack flexWrap="wrap"><ActionBadge log={log} /><Text fontSize="lg">{t("audit.detailsTitle")}</Text></HStack>
-        </ModalHeader>
-        <ModalCloseButton />
-        <ModalBody pb={6}>
+        </DrawerHeader>
+        <DrawerCloseButton />
+        <DrawerBody pb={6}>
           <Stack spacing={4}>
             <Box className="console-form-section" p={4}>
               <Text fontWeight="700" lineHeight="1.7">{localizeDescription(log)}</Text>
@@ -171,15 +188,15 @@ const AuditDetails: FC<{ log: AuditLog | null; isOpen: boolean; onClose: () => v
                 <Box><Text color="var(--panel-text-muted)" fontSize="xs">{t("audit.date")}</Text><Text mt={1} dir="ltr">{formatAuditDate(log.created_at)}</Text></Box>
               </SimpleGrid>
             </Box>
-            <SimpleGrid columns={{ base: 1, md: 2 }} gap={4}>
+            <SimpleGrid columns={1} gap={4}>
               <ValuePanel title={t("audit.previousValue")} value={log.previous_value} accent="var(--panel-warning)" />
               <ValuePanel title={t("audit.newValue")} value={log.new_value} accent="var(--panel-success)" />
             </SimpleGrid>
             <ValuePanel title={t("audit.metadata")} value={log.details} accent="var(--panel-info)" />
           </Stack>
-        </ModalBody>
-      </ModalContent>
-    </Modal>
+        </DrawerBody>
+      </DrawerContent>
+    </Drawer>
   );
 };
 
@@ -208,13 +225,13 @@ const AuditActivity: FC = () => {
     if (filters.admin) params.set("admin_username", filters.admin);
     if (filters.action) params.set("action", filters.action);
     if (filters.target) params.set("target", filters.target);
-    if (filters.from) params.set("date_from", filters.from);
-    if (filters.to) params.set("date_to", filters.to);
+    if (filters.from) params.set("shamsi_from", filters.from);
+    if (filters.to) params.set("shamsi_to", filters.to);
     return params.toString();
   }, [filters, page]);
 
-  const optionsQuery = useQuery<AuditLogOptions>("audit-log-options", () => fetch("/audit-logs/options"), { enabled: !getUserIsPending });
-  const logsQuery = useQuery<AuditLogList, Error>(["audit-logs", queryString], () => fetch(`/audit-logs?${queryString}`), { keepPreviousData: true, enabled: !getUserIsPending });
+  const optionsQuery = useQuery<AuditLogOptions>(["audit-log-options",userData.username], () => fetch("/audit-logs/options"), { enabled: !getUserIsPending });
+  const logsQuery = useQuery<AuditLogList, Error>(["audit-logs", userData.username, queryString], () => fetch(`/audit-logs?${queryString}`), { retry:false, enabled: !getUserIsPending && [filters.from,filters.to].every(v=>!v||/^[0-9۰-۹]{4}[/-][0-9۰-۹]{1,2}[/-][0-9۰-۹]{1,2}$/.test(v)) });
   const logs = logsQuery.data?.logs || [];
   const total = logsQuery.data?.total || 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -242,8 +259,8 @@ const AuditActivity: FC = () => {
             <FormControl><FormLabel fontSize="xs">{t("audit.admin")}</FormLabel><Select value={filters.admin} onChange={(e) => setFilter("admin", e.target.value)}><option value="">{t("audit.allAdmins")}</option>{optionsQuery.data?.admins.map((item) => <option key={item} value={item}>{item}</option>)}</Select></FormControl>
             <FormControl><FormLabel fontSize="xs">{t("audit.action")}</FormLabel><Select value={filters.action} onChange={(e) => setFilter("action", e.target.value)}><option value="">{t("audit.allActions")}</option>{optionsQuery.data?.actions.map((item) => <option key={item} value={item}>{localizeAction(item)}</option>)}</Select></FormControl>
             <FormControl><FormLabel fontSize="xs">{t("audit.target")}</FormLabel><Input value={filters.target} onChange={(e) => setFilter("target", e.target.value)} placeholder={t("audit.targetPlaceholder")} /></FormControl>
-            <FormControl><FormLabel fontSize="xs">{t("audit.fromDate")}</FormLabel><Input type="date" dir="ltr" value={filters.from} onChange={(e) => setFilter("from", e.target.value)} /></FormControl>
-            <FormControl><FormLabel fontSize="xs">{t("audit.toDate")}</FormLabel><Input type="date" dir="ltr" value={filters.to} onChange={(e) => setFilter("to", e.target.value)} /></FormControl>
+            <FormControl><FormLabel fontSize="xs">{t("audit.fromDate")}</FormLabel><Input placeholder="۱۴۰۵/۰۱/۰۱" dir="ltr" value={filters.from} onChange={(e) => setFilter("from", e.target.value)} /></FormControl>
+            <FormControl><FormLabel fontSize="xs">{t("audit.toDate")}</FormLabel><Input placeholder="۱۴۰۵/۰۱/۰۱" dir="ltr" value={filters.to} onChange={(e) => setFilter("to", e.target.value)} /></FormControl>
             <FormControl><FormLabel fontSize="xs">{t("audit.sort")}</FormLabel><Select value={filters.sort} onChange={(e) => setFilter("sort", e.target.value)}><option value="newest">{t("audit.newest")}</option><option value="oldest">{t("audit.oldest")}</option></Select></FormControl>
           </SimpleGrid>
           <HStack mt={4} justify="end" flexWrap="wrap">
@@ -262,7 +279,7 @@ const AuditActivity: FC = () => {
             <TableContainer display={{ base: "none", lg: "block" }}>
               <Table size="sm"><Thead><Tr><Th>{t("audit.admin")}</Th><Th>{t("audit.action")}</Th><Th>{t("audit.target")}</Th><Th>{t("audit.description")}</Th><Th>{t("audit.date")}</Th><Th textAlign="end">{t("audit.details")}</Th></Tr></Thead>
                 <Tbody>{logs.map((log) => <Tr key={log.id} _hover={{ bg: "rgba(6,182,212,.035)" }}>
-                  <Td><Text color="var(--panel-text)" fontWeight="700">{log.admin_username}</Text><Text color="var(--panel-text-muted)" fontSize="xs" dir="ltr">{log.ip_address || "—"}</Text></Td>
+                  <Td><Text color="var(--panel-text)" fontWeight="700">{log.admin_username}</Text></Td>
                   <Td><ActionBadge log={log} /></Td>
                   <Td py={2}><Text maxW="170px" noOfLines={1}>{log.target_name || log.target_id || "—"}</Text><Text color="var(--panel-text-muted)" fontSize="xs">{localizeTarget(log.target_type)}</Text></Td>
                   <Td py={2} maxW="430px"><Text noOfLines={1} lineHeight="1.6">{localizeDescription(log)}</Text></Td>
@@ -274,7 +291,7 @@ const AuditActivity: FC = () => {
 
             <Stack display={{ base: "flex", lg: "none" }} divider={<Divider borderColor="var(--panel-border)" />} spacing={0}>
               {logs.map((log) => <Box key={log.id} p={3} role="group">
-                <HStack justify="space-between" align="start" gap={3}><Box minW={0}><Text color="var(--panel-text)" fontWeight="700" noOfLines={1}>{log.admin_username}</Text><Text color="var(--panel-text-muted)" fontSize="xs" mt={1} noOfLines={1}>{log.target_name || log.target_id || log.target_type}</Text></Box><ActionBadge log={log} /></HStack>
+                <HStack justify="space-between" align="start" gap={3}><Box minW={0}><Text color="var(--panel-text)" fontWeight="700" noOfLines={1}>{log.admin_username}</Text><Text color="var(--panel-text-muted)" fontSize="xs" mt={1} noOfLines={1}>{log.target_name || log.target_id || localizeTarget(log.target_type)}</Text></Box><ActionBadge log={log} /></HStack>
                 <Text my={2} lineHeight="1.6" fontSize="sm">{localizeDescription(log)}</Text>
                 <HStack justify="space-between" align="center" gap={3}><Text dir="ltr" color="var(--panel-text-muted)" fontSize="xs">{formatAuditDate(log.created_at)}</Text><Button size="sm" minH="40px" variant="outline" borderColor="var(--panel-border-strong)" onClick={() => showDetails(log)}>{t("audit.details")}</Button></HStack>
               </Box>)}
@@ -294,11 +311,17 @@ const AuditActivity: FC = () => {
 
 export const AuditLogs: FC = () => {
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "requests" ? "requests" : params.get("tab") === "alerts" ? "alerts" : "activity";
+  const tabs = ["sales","finance","activity","requests"];
+  const active = params.get("tab")==="alerts"?"requests":params.get("tab") || (params.has("search")?"activity":"sales");
   return <AppShell><PageHeader title="گزارش‌ها" />
-    <Tabs index={tab === "activity" ? 0 : tab === "requests" ? 1 : 2} onChange={index => setParams(index === 0 ? {} : { tab: index === 1 ? "requests" : "alerts" })} colorScheme="primary" variant="soft-rounded" isLazy lazyBehavior="unmount">
-      <TabList aria-label="بخش گزارش‌ها" mb={3} gap={2} flexWrap="wrap"><Tab>فعالیت‌ها</Tab><Tab>درخواست‌ها</Tab><Tab>هشدارها</Tab></TabList>
-      <TabPanels><TabPanel p={0}><AuditActivity key={params.get("search") || ""} /></TabPanel><TabPanel p={0}><RequestsAlerts showTitle={false} view="requests" /></TabPanel><TabPanel p={0}><RequestsAlerts showTitle={false} view="alerts" /></TabPanel></TabPanels>
+    <Tabs index={Math.max(0,tabs.indexOf(active))} onChange={i=>setParams({tab:tabs[i]})} colorScheme="primary" isLazy lazyBehavior="unmount">
+      <TabList aria-label="بخش گزارش‌ها" mb={3} display={{base:"grid",md:"flex"}} gridTemplateColumns="1fr 1fr" gap={1} borderBottom="none">{["گزارش فروش","گزارش مالی","فعالیت‌ها","درخواست‌ها و هشدارها"].map(t=><Tab minH="44px" borderRadius="6px" border="1px solid transparent" _selected={{bg:"var(--panel-nested)",color:"var(--panel-info)",borderColor:"var(--panel-border-strong)"}} fontSize="sm" px={2} key={t}>{t}</Tab>)}</TabList>
+      <TabPanels>
+        <TabPanel p={0}><Reports /></TabPanel>
+        <TabPanel p={0}><Reports finance /></TabPanel>
+        <TabPanel p={0}><AuditActivity key={params.get("search") || ""} /></TabPanel>
+        <TabPanel p={0}><RequestsAlerts showTitle={false} view="all" /></TabPanel>
+      </TabPanels>
     </Tabs>
   </AppShell>;
 };

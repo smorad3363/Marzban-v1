@@ -478,6 +478,10 @@ class PurchaseIntegrationTests(unittest.TestCase):
                 self.assertEqual(user.data_limit, 20 * 2**30)
                 self.assertIsNone(user.next_plan)
                 self.assertEqual(db.get(PlanTariffReservation, reservation_id).state, "activated")
+                from app.db.models import SaleFact
+                paid_fact = db.query(SaleFact).filter_by(kind="reserve").one()
+                self.assertEqual((paid_fact.tariff, paid_fact.charged), (70000, 70000))
+                self.assertEqual(db.query(SaleFact).filter_by(kind="reserve_activate").count(), 0)
                 self.assertEqual(user_deletion_finance.purchase(db, user)[0], 70000)
                 self.assertEqual(db.query(AdminMoneyTransaction).count(), 4)
                 self.assertIsNone(crud.reset_user_by_next(db, user))

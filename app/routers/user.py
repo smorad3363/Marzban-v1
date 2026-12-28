@@ -195,7 +195,7 @@ def add_user(
         if new_user.access_group_id is not None:
             access_groups.apply_to_user(db, dbuser, new_user.access_group_id)
         if billing_mode == admin_billing.BillingMode.USER_CREDIT:
-            group_billing.debit_time(db, settings, form_preset.duration_days, dbuser.concurrent_user_limit,
+            time_result = group_billing.debit_time(db, settings, form_preset.duration_days, dbuser.concurrent_user_limit,
                                      new_user.access_group_id, "form", f"form:{dbadmin.id}:{dbuser.id}", dbuser.id)
         elif dbadmin is not None:
             money_billing.charge_form_purchase(
@@ -205,6 +205,18 @@ def add_user(
                 user_id=dbuser.id,
                 amount_toman=0 if waive_purchase else form_cost_toman,
             )
+        from app.utils.sale_facts import purchase
+        from app.db.models import AdminMoneyTransaction
+        form_key = f"form-money:create:{dbuser.id}"
+        db.flush()
+        payment = db.query(AdminMoneyTransaction).filter_by(operation_key=form_key).first()
+        data = time_result if billing_mode == admin_billing.BillingMode.USER_CREDIT else {
+            "charged_toman": -payment.delta_toman if payment else 0,
+            "settlement": "usage" if billing_mode == admin_billing.BillingMode.USED_TRAFFIC else None}
+        if dbadmin is not None:
+            purchase(db, dbadmin, form_key, "form", dbuser.access_group_id,
+                     dbuser.data_limit, form_cost_toman if billing_mode == admin_billing.BillingMode.ALLOCATED_TRAFFIC else None,
+                     data, waived=waive_purchase)
         if delegated:
             AuditLogService.log(db, actor, "user.create", "user",
                 f"Owner {actor.username} created user {dbuser.username} for {dbadmin.username}",

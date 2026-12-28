@@ -2,7 +2,7 @@ from datetime import date, datetime, time, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy import exists, or_
 
 from app.db import Session, crud, get_db
@@ -39,12 +39,14 @@ def _tehran_date_boundary(value: Optional[date], end: bool = False) -> Optional[
 def _scoped_audit_query(db: Session, admin: Admin):
     query = db.query(AdminAuditLog)
     actor = crud.get_admin(db, admin.username)
-    if actor is not None and not admin_hierarchy.is_owner(db, actor):
+    if actor is None or actor.deleted_at:
+        raise HTTPException(403)
+    if not admin_hierarchy.is_owner(db, actor):
         query = query.filter(
-            exists().where(
+            or_(AdminAuditLog.admin_id == actor.id, exists().where(
                 (AdminHierarchy.ancestor_id == actor.id)
                 & (AdminHierarchy.descendant_id == AdminAuditLog.admin_id)
-            )
+            ))
         )
     return query
 
@@ -82,11 +84,17 @@ def get_audit_logs(
     search: Optional[str] = None,
     date_from: Optional[date] = None,
     date_to: Optional[date] = None,
+    shamsi_from: str = "",
+    shamsi_to: str = "",
     sort: str = Query("newest", pattern="^(newest|oldest)$"),
     db: Session = Depends(get_db),
     admin: Admin = Depends(Admin.get_current),
 ):
     query = _scoped_audit_query(db, admin)
+    if shamsi_from:
+        date_from = reports.parse_day(shamsi_from)
+    if shamsi_to:
+        date_to = reports.parse_day(shamsi_to)
     if admin_username:
         query = query.filter(
             AdminAuditLog.admin_username == admin_username
@@ -131,9 +139,29 @@ def get_audit_logs(
         .limit(limit)
         .all()
     )
+    actor = crud.get_admin(db, admin.username)
+    if not admin_hierarchy.is_owner(db, actor):
+        from app.models.audit import AuditLogResponse
+        def public(value):
+            if isinstance(value, dict):
+                return {k: public(v) for k,v in value.items()
+                        if not any(w in k.lower() for w in (
+                            "edge", "parent", "upstream", "multiplier", "formula", "price",
+                            "rate", "basis_point", "cost", "coefficient", "billing_snapshot"))}
+            if isinstance(value, list):
+                return [public(item) for item in value]
+            return value
+        logs = [AuditLogResponse.model_validate(row).model_copy(update={
+            "previous_value": public(row.previous_value), "new_value": public(row.new_value),
+            "details": public(row.details), "description": row.action}) for row in logs]
     return AuditLogList(
         logs=logs,
         total=total,
         offset=offset,
         limit=limit,
     )
+
+from app.routers import reports
+
+router.add_api_route("/reports/options", reports.options, methods=["GET"])
+router.add_api_route("/reports", reports.report, methods=["GET"])

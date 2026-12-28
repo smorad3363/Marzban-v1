@@ -108,6 +108,9 @@ def apply_refund(db,row,actor,amount):
     for entry in row.purchase_snapshot:
         delta=(-entry['delta']*amount//row.purchase_toman) if entry['delta']<=0 else -(entry['delta']*amount//row.purchase_toman)
         if not delta: continue
+        if entry['admin_id'] == row.account_admin_id and delta > 0:
+            from app.utils.sale_facts import refund
+            refund(db, row.account_admin_id, row.id, entry['source_id'], delta)
         policy=settings[entry['admin_id']]
         before=int(policy.money_balance_toman or 0)
         policy.money_balance_toman=before+delta

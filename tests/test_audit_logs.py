@@ -91,6 +91,7 @@ def test_recursive_sanitizer_and_bulk_summary_are_bounded():
 
 def test_audit_query_filters_combined_and_uses_server_pagination(tmp_path):
     db = make_db(tmp_path)
+    db.add(DBAdmin(username="sudo", hashed_password="disabled", is_sudo=True))
     db.add_all(
         [
             AdminAuditLog(
@@ -178,3 +179,12 @@ def test_successful_admin_login_issues_token_and_writes_audit_log(
     assert entry.admin_id == dbadmin.id
     assert entry.target_id == str(dbadmin.id)
     assert entry.target_name == "saji"
+
+
+def test_missing_audit_actor_has_no_scope(tmp_path):
+    import pytest
+    from fastapi import HTTPException
+    from app.routers.audit import get_audit_log_options
+    with pytest.raises(HTTPException) as exc:
+        get_audit_log_options(db=make_db(tmp_path), admin=Admin(username="absent", is_sudo=True))
+    assert exc.value.status_code == 403

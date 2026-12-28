@@ -474,7 +474,9 @@ def require_replay_group(db: Session, assignment, group_id):
 
 def record_purchase(db: Session, *, offer: ResolvedOffer | None, assignment,
                     buyer: Admin, billing: dict | None = None, waived: bool = False):
+    from app.utils.sale_facts import plan_purchase
     if offer is None:
+        plan_purchase(db, buyer, assignment, None, None, billing, waived)
         return
     from app.utils import money_billing
     db.flush()
@@ -484,6 +486,7 @@ def record_purchase(db: Session, *, offer: ResolvedOffer | None, assignment,
     if quoted is None:
         quoted = money_billing.effective_plan_price(
             db, buyer, offer.legacy_plan, offer.legacy_version)
+    plan_purchase(db, buyer, assignment, offer, quoted, billing, waived)
     db.add(PlanTariffPurchase(
         assignment_id=assignment.id, idempotency_key=assignment.idempotency_key,
         buyer_admin_id=buyer.id, actor_admin_id=assignment.actor_admin_id,
