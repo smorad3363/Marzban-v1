@@ -809,6 +809,8 @@ class MarzhelpMetadata(Base):
 
 
 class MarzhelpAdminSettings(Base):
+    time_extra_days = Column(Integer, nullable=False, default=0, server_default="0")
+    delegated_extra_days = Column(Integer, nullable=False, default=0, server_default="0")
     spent_days = Column(BigInteger, nullable=False, default=0, server_default="0")
     """Canonical Marzhelp policy and admin-accounting settings."""
 
@@ -828,7 +830,7 @@ class MarzhelpAdminSettings(Base):
     last_positive_charge_toman = Column(BigInteger, nullable=False, default=0)
     financial_limits_enabled = Column(Boolean, nullable=False, default=True)
     financial_freeze_percent = Column(Integer, nullable=False, default=10)
-    financial_disable_percent = Column(Integer, nullable=False, default=40)
+    financial_disable_percent = Column(Integer, nullable=False, default=20, server_default="20")
     financial_state = Column(String(16), nullable=False, default="normal")
     financial_runtime_revision = Column(BigInteger, nullable=False, default=0)
     financial_runtime_applied_revision = Column(BigInteger, nullable=False, default=0)
@@ -857,8 +859,8 @@ class MarzhelpAdminSettings(Base):
     renewal_remaining = Column(BigInteger, nullable=True)
     # Remaining independently granted Trial creations. Existing accounts start
     # fail-closed at zero; Owner adjustments are recorded in the resource ledger.
-    trial_quota = Column(BigInteger, nullable=False, default=0)
-    trial_quota_limit = Column(BigInteger, nullable=False, default=0)
+    trial_quota = Column(BigInteger, nullable=False, default=5)
+    trial_quota_limit = Column(BigInteger, nullable=False, default=5)
     trials_used = Column(BigInteger, nullable=False, default=0)
     # Delegated child-admin creation is separate from the fixed role preset.
     # A finite limit is a budget: own creations and finite child allocations
@@ -866,14 +868,14 @@ class MarzhelpAdminSettings(Base):
     can_create_admins = Column(Boolean, nullable=False, default=False)
     can_delegate_admin_creation = Column(Boolean, nullable=False, default=False)
     can_create_allocated_children = Column(Boolean, nullable=False, default=True)
-    admin_creation_limit = Column(BigInteger, nullable=True)
+    admin_creation_limit = Column(BigInteger().evaluates_none(), nullable=True, server_default="0")
     admin_creations_used = Column(BigInteger, nullable=False, default=0)
     delegated_admin_creation_limit = Column(BigInteger, nullable=False, default=0)
     user_creation_mode_id = Column(
         SmallInteger,
         ForeignKey("admin_user_creation_modes.id"),
         nullable=False,
-        default=1,
+        default=2, server_default="2",
     )
     can_manage_plans = Column(Boolean, nullable=False, default=False)
     account_status_id = Column(
@@ -911,6 +913,7 @@ class MarzhelpAdminSettings(Base):
     last_traffic_notify = Column(Integer, nullable=True)
     calculate_volume = Column(String(50), nullable=False, default="used_traffic")
     prevent_user_creation = Column(Boolean, nullable=False, default=False)
+    manual_refund_enabled = Column(Boolean, nullable=False, default=False, server_default="0")
     prevent_user_deletion = Column(Boolean, nullable=False, default=False)
     prevent_user_reset = Column(Boolean, nullable=False, default=False)
     prevent_revoke_subscription = Column(Boolean, nullable=False, default=False)
@@ -1414,6 +1417,7 @@ class User(Base):
     form_duration_days = Column(Integer, nullable=True)
     duration_multiplier_basis_points = Column(Integer, nullable=False, default=10000)
     admin_id = Column(Integer, ForeignKey("admins.id"), index=True)
+    network_host_ids = Column(JSON,nullable=True)
     access_group_id = Column(
         BigInteger().with_variant(Integer, "sqlite"),
         ForeignKey("access_groups.id", ondelete="SET NULL"),

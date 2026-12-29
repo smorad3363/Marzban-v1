@@ -253,3 +253,23 @@ Reviewed the current code, schema and the Unslop references at 86c7e48
 - GitHub read access verified. Push attempted and blocked by unavailable
   GitHub HTTPS authentication on the host. Remote dev/newmaster remained
   c4ec81f at verification. Local branch and bundle retained for fast-forward.
+
+## NewMaster service permissions and client origin — 2026-12-29
+
+Active local branch feature/newmaster-plan-billing, server code abf9a86, image marzban-v1-local:edit-abf9a86, additive migration ba063f712ccd. The older dev/audit-compact checkpoint 026b94d is an ancestor. No push, merge, CI or release. No global connection control change. Restricted backup on NewMaster under /root/nm-plan-qa/edit includes the original compose file, source archive and MySQL dump. Never distribute the backup.
+
+- Direct edits by ordinary admins are scoped to their own users. USED_TRAFFIC can change finite volume and expiry or waiting duration. ALLOCATED_TRAFFIC, trials and unlimited service terms are locked. Status changes use a minimal patch, preserve waiting time and existing reservations, and retain penalty and exhaustion checks. Use paid routes for renewals and reservations. Existing reservation guards remain in effect.
+- Owner can select a subset of authorized hosts on a plan user's network form. Clearing the override restores the current group. The shared access group controls network changes for existing bindings. Individual exclusions retain protocol credentials. A group change clears the override. Removing the last selected host requires restoring or revising the override first. Existing purchased plan terms are not rewritten when editing the catalog.
+- Client provenance is descriptive only. Send X-Panel-Client: bot on password login or on the creation request. Existing bot: automation labels remain supported. Dashboard sends dashboard. Generic sessions remain API, absent evidence stays unknown. The native Telegram edit handler requires a mapped administrator. Bot integration is not configured for live testing here.
+- Final targeted run passed 233 tests, including scoped bulk changes, first-use activation, origin classification, tariff purchase, host subset and credential restoration. TypeScript and dashboard production build passed. Both production containers healthy. Read-only authenticated HTTP probes returned four owner-visible users, two web and two unknown. Both plan users exposed authorized network options to Owner. Ordinary administrator received 403 for network settings. All four existing users retain default network settings. No live customer mutation, interactive browser test or external bot transaction was performed.
+
+
+## 2026-12-29 Tehran • NewMaster verification
+
+Local runtime 029c4fd on feature/newmaster-plan-billing, migration dec298a1b452. No push, merge, CI or release. Backups and QA logs in /root/nm-check-1798492292/reboot. Run resource-capped build, MySQL and browser jobs sequentially.
+
+* Seller onboarding has four fields, two wallet models, PLAN_ONLY default, all permitted offers and inherited constraints. Defaults are 5 shared trials, 0 child slots, 80% alert and 10/20% freeze/cutoff. Manual refunds require a grant. Existing custom percentages were retained.
+* MySQL hierarchy tests confirmed one successful concurrent last-slot creation, continued management at zero, recharging and rejection of excess delegation. Explicit null denotes unlimited. Lock hierarchy before inserts.
+* Connected unexpired users with remaining volume cannot be deleted even after disabling or resetting. An eligible unused purchase and one pending reservation reverse their original entries, excluding usage settlement. A reservation blocks another reservation and manual reset. Current plan metadata excludes pending reservations.
+* Seven refund entries, seven audit records and seven alerts on a disposable MySQL copy. Three concurrent MySQL tests and a restored report test passed. Focused runs of 87, 55 and 22 cases overlap. The original 25 failures were revisited with explicit historical fixtures and separate new-policy regressions. No full repository or MySQL 8 run.
+* Chromium tested creation and editing at 390/800/1440 px, origin SVG and reset visibility at 390/1440 px in both themes. Live read-only API verified owner and seller scope. HTTP assets matched. Six data fingerprints matched immediately across each deployment. A new web user and ledger activity appeared between deployments. External Telegram and real device connections remain untested.

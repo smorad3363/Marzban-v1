@@ -266,6 +266,8 @@ def _scale_refund_fixture(db, child, user):
 def test_allocated_refund_approval_is_separate_idempotent_ledger_credit(db):
     owner, child, user = _seed(db)
     _scale_refund_fixture(db, child, user)
+    user.status = UserStatus.expired
+    db.commit()
     row, created = billing_service.create_refund_request(
         db,
         actor=child,
@@ -498,6 +500,8 @@ def test_mysql_concurrent_refund_approval_credits_once(monkeypatch):
     seed.add(user)
     seed.commit()
     _scale_refund_fixture(seed, child, user)
+    user.status = UserStatus.expired
+    seed.commit()
     row, _ = billing_service.create_refund_request(
         seed,
         actor=child,
@@ -548,6 +552,7 @@ def test_mysql_concurrent_refund_approval_credits_once(monkeypatch):
 def test_volume_refund_threshold_and_deletion(db, used, expected):
     owner, child, user = _seed(db)
     _scale_refund_fixture(db, child, user)
+    user.status = UserStatus.expired
     user.used_traffic = 0
     db.add(UserUsageResetLogs(user_id=user.id, used_traffic_at_reset=used))
     db.commit()

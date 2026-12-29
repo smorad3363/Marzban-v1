@@ -31,15 +31,23 @@ def rate(db, settings, group_id, kind, *, cache=None, required=True):
 
 def available_days(settings):
     return max(0, 30 * (int(settings.max_users or 0) - int(settings.delegated_traffic or 0))
+               + int(getattr(settings, "time_extra_days", 0) or 0)
+               - int(getattr(settings, "delegated_extra_days", 0) or 0)
                - int(settings.spent_days or 0))
 
 
 def plan_event(db, buyer, version, group_id, operation, key, user_id, *, trial=False):
+    if trial:
+        return {"charged_toman": 0, "settlement": "trial"}
     if admin_hierarchy.is_owner(db, buyer):
         return None
     db.flush()
     settings = db.query(MarzhelpAdminSettings).filter_by(admin_id=buyer.id).with_for_update().populate_existing().one()
     mode = billing_mode(settings)
+    if mode in (BillingMode.USED_TRAFFIC, BillingMode.ALLOCATED_TRAFFIC) and not version.data_limit:
+        if not settings.money_billing_enabled or not version.duration_days or not version.concurrent_user_limit:
+            raise admin_hierarchy.HierarchyError("unlimited_plan_required", "Unlimited sales require a wallet and a timed plan")
+        return None
     if mode == BillingMode.USED_TRAFFIC:
         rate(db, settings, group_id, "usage")
         return {"charged_toman": 0, "settlement": "usage"}

@@ -46,10 +46,21 @@ def purchase(db,user):
             operation_key=f"plan-money:{paid.idempotency_key}", admin_id=paid.buyer_admin_id,
             operation_type="plan_reserve").filter(AdminMoneyTransaction.delta_toman < 0).one_or_none()
         activation_baseline = int(reservation.activation_usage_baseline or 0)
+    elif active is not None:
+        # Never fall back to an older paid plan when this assignment was free.
+        paid = db.query(PlanTariffPurchase).filter_by(assignment_id=active.id).one_or_none()
+        query = db.query(AdminMoneyTransaction).filter_by(
+            user_id=user.id, operation_key=f"plan-money:{active.idempotency_key}",
+            operation_type=f"plan_{active.operation_type}")
+        if paid is not None:
+            query = query.filter_by(admin_id=paid.buyer_admin_id)
+        row = query.filter(AdminMoneyTransaction.delta_toman < 0).one_or_none()
     else:
         row=db.query(AdminMoneyTransaction).filter(AdminMoneyTransaction.user_id==user.id,AdminMoneyTransaction.operation_type.in_(PURCHASE_TYPES),AdminMoneyTransaction.delta_toman<0).order_by(AdminMoneyTransaction.id.desc()).first()
     if row is None: return 0,[],usage_total(db,user),int(user.data_limit or 0)
-    rows=db.query(AdminMoneyTransaction).filter(AdminMoneyTransaction.operation_key==row.operation_key).order_by(AdminMoneyTransaction.admin_id).all()
+    rows = db.query(AdminMoneyTransaction).filter_by(operation_key=row.operation_key).order_by(
+        AdminMoneyTransaction.admin_id).all()
+    rows.sort(key=lambda t: t.id != row.id)
     details=row.details or {}
     baseline = int(details.get('usage_baseline',0)) if row.operation_type != 'form_create' else 0
     if activation_baseline is not None: baseline = activation_baseline
@@ -63,12 +74,78 @@ def low_usage(used,quota):
     return used == 0
 
 
+def deletion_state(db, user):
+    """Use lifetime evidence, including traffic moved into reset history."""
+    from time import time
+    from app.utils.trials import active_trial
+
+    connected = user.online_at is not None or usage_total(db, user) > 0
+    expired = bool(user.expire and user.expire <= time()) or user.status == "expired"
+    exhausted = bool(user.data_limit and int(user.used_traffic or 0) >= user.data_limit) or user.status == "limited"
+    trial = active_trial(db, user.id) is not None
+    if connected and not (expired or exhausted or trial):
+        raise admin_hierarchy.HierarchyError("connected_delete_forbidden", "Service is still in use")
+    return connected, trial
+
+
+def refund_reservation(db, user, actor):
+    """Caller locks the user. Reverse only the actual reserve ledger, including margins."""
+    from app.db.tariff_models import PlanTariffPurchase
+    from app.utils import tariff_reservation, sale_facts
+    from app.utils.audit import AuditLogService
+
+    reservation = tariff_reservation.pending(db, user.id, lock=True)
+    if reservation is None:
+        return 0
+    paid = db.get(PlanTariffPurchase, reservation.purchase_id)
+    if (paid is None or reservation.state != "pending" or reservation.user_id != user.id
+            or user.next_plan is None or user.next_plan.id != reservation.next_plan_id):
+        raise admin_hierarchy.HierarchyError("tariff_reservation_conflict", "Reservation changed")
+    entries = db.query(AdminMoneyTransaction).filter_by(
+        operation_key=f"plan-money:{paid.idempotency_key}", operation_type="plan_reserve",
+        user_id=user.id).order_by(AdminMoneyTransaction.admin_id).with_for_update().all()
+    buyer = next((t for t in entries if t.admin_id == paid.buyer_admin_id), None)
+    amount = -buyer.delta_toman if buyer else 0
+    if amount < 0 or (entries and buyer is None) or amount > paid.price_toman or (
+            not buyer and (paid.billing_snapshot or {}).get("charged_toman")):
+        raise admin_hierarchy.HierarchyError("tariff_reservation_conflict", "Invalid reservation ledger")
+    key = f"reserve-refund:{reservation.id}"
+    ids = {t.admin_id for t in entries}
+    wallets = {s.admin_id: s for s in db.query(MarzhelpAdminSettings).filter(
+        MarzhelpAdminSettings.admin_id.in_(ids)).order_by(MarzhelpAdminSettings.admin_id)
+        .with_for_update().populate_existing().all()}
+    for entry in entries:
+        wallet = wallets[entry.admin_id]
+        before = int(wallet.money_balance_toman or 0)
+        wallet.money_balance_toman = before - entry.delta_toman
+        db.add(AdminMoneyTransaction(operation_key=key, operation_type="purchase_refund",
+            admin_id=entry.admin_id, actor_admin_id=actor.id, counterparty_admin_id=entry.counterparty_admin_id,
+            delta_toman=-entry.delta_toman, balance_before=before, balance_after=wallet.money_balance_toman,
+            details={"reservation_id": reservation.id, "source_transaction_id": entry.id, "username": user.username}))
+    if amount:
+        sale_facts.refund(db, buyer.admin_id, key, buyer.id, amount)
+        financial_controls.alert(db, buyer.admin_id, key, "purchase_refund",
+                                 {"amount": amount, "username": user.username})
+    queue = user.next_plan
+    user.next_plan = None
+    reservation.pending_user_id = reservation.next_plan_id = None
+    reservation.state = "cancelled"
+    reservation.resolved_at = datetime.utcnow()
+    reservation.resolved_by_admin_id = actor.id
+    db.delete(queue)
+    db.flush()
+    if ids:
+        financial_controls.reconcile(db, ids)
+    AuditLogService.log(db, actor, "reservation.refund", "reservation", "بازگشت رزرو هنگام حذف",
+                        target_id=reservation.id, details={"refund_toman": amount}, commit=False)
+    return amount
+
+
 def request_deletion(db,actor,user,*,refund_requested=True,suppress_refund=False):
     user=db.query(User).filter(User.id==user.id).with_for_update().populate_existing().one()
-    from app.utils import tariff_reservation
-    tariff_reservation.require_no_pending(db, user.id)
     if not admin_hierarchy.can_access_user(db,actor,user):
         raise admin_hierarchy.HierarchyError('user_scope_forbidden','User is outside actor scope')
+    connected, trial = deletion_state(db, user)
     settings=db.get(MarzhelpAdminSettings,user.admin_id)
     if settings is not None and settings.prevent_user_deletion:
         raise admin_hierarchy.HierarchyError('deletion_forbidden','User deletion is disabled')
@@ -90,11 +167,12 @@ def request_deletion(db,actor,user,*,refund_requested=True,suppress_refund=False
     if account is None: raise admin_hierarchy.HierarchyError('user_owner_missing','User owner is missing')
     reviewer=account.parent_admin_id or admin_hierarchy.owner_id(db)
     automatic = suppress_refund or not refund_requested or amount == 0 or low_usage(used,quota)
-    automatic_amount = amount if not suppress_refund and used == 0 else 0
+    automatic_amount = amount if not (suppress_refund or connected or trial) and used == 0 else 0
     row=UserDeletionRequest(user_id=user.id,username=user.username,account_admin_id=account.id,requester_admin_id=actor.id,reviewer_admin_id=reviewer,status='PENDING',purchase_toman=amount,used_bytes=used,quota_bytes=quota,purchase_snapshot=rows)
     db.add(row);db.flush()
     if automatic:
         apply_refund(db,row,actor,automatic_amount)
+        row.reservation_refund_toman = refund_reservation(db, user, actor)
     return row
 
 
@@ -118,6 +196,12 @@ def apply_refund(db,row,actor,amount):
     row.status='APPROVED';row.refund_toman=amount;row.decided_by_admin_id=actor.id;row.decided_at=datetime.utcnow()
     db.flush()
     financial_controls.reconcile(db, ids)
+    if amount:
+        from app.utils.audit import AuditLogService
+        financial_controls.alert(db, row.account_admin_id, f"refund:{row.id}", "purchase_refund",
+                                 {"amount": amount, "username": row.username})
+        AuditLogService.log(db, actor, "user.refund", "user_deletion_request", "بازگشت وجه خرید",
+                            target_id=row.id, details={"refund_toman": amount}, commit=False)
 
 
 def decide(db,actor,request_id,approve,amount,note):
@@ -138,6 +222,7 @@ def decide(db,actor,request_id,approve,amount,note):
         if user is None: raise admin_hierarchy.HierarchyError('user_not_found','User no longer exists')
         if not admin_hierarchy.can_access_user(db,actor,user):
             raise admin_hierarchy.HierarchyError('user_scope_forbidden','User moved outside reviewer scope')
+        deletion_state(db, user)
         current_amount,current_rows,_,_=purchase(db,user)
         if current_amount!=row.purchase_toman or current_rows!=row.purchase_snapshot:
             raise admin_hierarchy.HierarchyError('refund_purchase_changed','Purchase changed; reject this request before deleting again')
@@ -156,8 +241,8 @@ def decide(db,actor,request_id,approve,amount,note):
 
 def capture_financial_delete(db,user,*,suppress_refund=False):
     """Central guard also covers bulk, cleanup and retirement deletion paths."""
-    from app.utils import tariff_reservation
-    tariff_reservation.require_no_pending(db, user.id)
+    deletion_state(db, user)
+    actor = db.get(Admin, admin_hierarchy.owner_id(db)) or db.get(Admin, user.admin_id)
     policy=db.query(MarzhelpAdminSettings).filter(MarzhelpAdminSettings.admin_id==user.admin_id).with_for_update().one_or_none()
     if policy is not None:
         policy.financial_runtime_revision=int(policy.financial_runtime_revision or 0)+1
@@ -167,13 +252,14 @@ def capture_financial_delete(db,user,*,suppress_refund=False):
     ).with_for_update().first():
         raise admin_hierarchy.HierarchyError("refund_review_required","Resolve the pending volume refund first")
     amount,_,used,quota=purchase(db,user)
-    if amount==0: return
     row=db.query(UserDeletionRequest).filter(UserDeletionRequest.user_id==user.id).order_by(UserDeletionRequest.id.desc()).with_for_update().first()
     if row is not None and row.status=='APPROVED':
         if suppress_refund and int(row.refund_toman or 0)>0:
             raise admin_hierarchy.HierarchyError("refund_already_finalized","Monetary refund already credited")
+        refund_reservation(db, user, db.get(Admin, row.requester_admin_id) or actor)
         return
     if row is not None and row.status=='PENDING':
         raise admin_hierarchy.HierarchyError('refund_review_required','Resolve the existing deletion request first')
-    actor=db.get(Admin,admin_hierarchy.owner_id(db)) or db.get(Admin,user.admin_id)
-    request_deletion(db,actor,user,refund_requested=False,suppress_refund=suppress_refund)
+    if amount:
+        request_deletion(db,actor,user,refund_requested=False,suppress_refund=suppress_refund)
+    refund_reservation(db, user, actor)

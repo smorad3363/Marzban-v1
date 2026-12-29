@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 
 LABELS = dict(unit="واحد",amount="تغییر",before="مانده قبل",after="مانده بعد",counterparty="طرف مقابل",id="شناسه",at="تاریخ تهران",admin="ادمین",group_name="گروه دسترسی",name="نام",
               kind="عملیات",category="وضعیت",mode="مدل",charged="کسر (تومان)",refunded="برگشت",
-              net="خالص (تومان)",days="کاربرروز",traffic="مصرف (بایت)",volume="حجم (بایت)",
+              retail_total="فروش ثبت‌شده",confirmed="تعداد قیمت ثبت‌شده",estimated="تعرفه بدون قیمت مشتری",unclassified="تعیین‌نشده",gifts="هدیه",free_count="رایگان",issued="ساخت غیرتستی",net="خالص هزینه ادمین (تومان)",days="کاربرروز",traffic="مصرف (بایت)",volume="حجم (بایت)",
               incomplete="ناقص",retail="قیمت مشتری",tariff="تعرفه",key="شناسه",sales="فروش",
               created="ساخت",renewed="تمدید",refund="برگشت",direct="مستقیم",children="زیرمجموعه",events="رویداد")
 VALUES = dict(grant="شارژ یا انتقال",reclaim="برداشت",usage_settlement="تسویه مصرف",form_create="ساخت سفارشی",

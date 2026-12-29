@@ -112,14 +112,10 @@ export function WorkspaceSummary() {
         ]
       : []),
     [
-      timed ? "فروش امروز" : "خالص فروش امروز",
-      totals
-        ? timed
-          ? fa(totals.days / 30) + " نفرماه"
-          : fa(totals.net) + " تومان"
-        : "—",
+      "فروش امروز",
+      totals?fa(totals.sales)+" مورد":"—"
     ],
-    ["ساخت امروز", fa(totals?.created)],
+    ["ساخت امروز",fa(totals?.issued)],
     ["تمدید امروز", fa(totals?.renewed)],
   ];
   return (

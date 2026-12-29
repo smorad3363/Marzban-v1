@@ -188,3 +188,24 @@ def test_missing_audit_actor_has_no_scope(tmp_path):
     with pytest.raises(HTTPException) as exc:
         get_audit_log_options(db=make_db(tmp_path), admin=Admin(username="absent", is_sudo=True))
     assert exc.value.status_code == 403
+
+
+def test_compact_logins_keep_new_ips_failures_and_tehran_day(tmp_path):
+    db = make_db(tmp_path)
+    db.add(DBAdmin(username="sudo", hashed_password="disabled", is_sudo=True))
+    for minute in range(7):
+        db.add(AdminAuditLog(
+            admin_username="seller", action="auth.login", target_type="admin",
+            description="token", status="failed" if minute == 5 else "success",
+            ip_address="192.0.2.2" if minute == 6 else "192.0.2.1",
+            created_at=datetime(2026, 8, 15, 20, 27 + minute),
+        ))
+    db.commit()
+    args = dict(offset=0, limit=25, sort="newest", db=db,
+                admin=Admin(username="sudo", is_sudo=True))
+    assert get_audit_logs(**args).total == 7
+    result = get_audit_logs(**args, compact=True)
+    assert result.total == 5
+    assert sum(row.first_ip for row in result.logs) == 2
+    assert sorted(row.occurrences for row in result.logs) == [1, 1, 1, 2, 2]
+    assert [row.occurrences for row in result.logs if row.status == "failed"] == [1]

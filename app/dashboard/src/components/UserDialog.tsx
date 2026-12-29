@@ -406,8 +406,8 @@ export const UserDialog: FC<UserDialogProps> = () => {
   const activeGroup = visibleAccessGroups.find(g=>g.id===Number(selectedGroup));
   const kinds = activeGroup?.form_kinds || [];
   const ownerCustom = !isEditing && !planMode && isOwner && (!ownerAdmin || ownerAdmin===userData.username);
-  const showType = ownerCustom || (commercialForm && formBilling==="USED_TRAFFIC" && kinds.includes("volume") && kinds.includes("unlimited"));
-  const unlimitedForm = ownerCustom ? unlimitedChoice : commercialForm && (formBilling==="USER_CREDIT" || formBilling==="USED_TRAFFIC" && (showType?unlimitedChoice:kinds.includes("unlimited")));
+  const showType = (ownerCustom && activeGroup?.unlimited_product == null) || (commercialForm && formBilling==="USED_TRAFFIC" && kinds.includes("volume") && kinds.includes("unlimited"));
+  const unlimitedForm = ownerCustom ? (activeGroup?.unlimited_product ?? unlimitedChoice) : commercialForm && (formBilling==="USER_CREDIT" || formBilling==="USED_TRAFFIC" && (showType?unlimitedChoice:kinds.includes("unlimited")));
   useEffect(()=>{
     if(!commercialForm || !accessGroupsQuery.isSuccess)return;
     if(!activeGroup)form.setValue("access_group_id",visibleAccessGroups.length===1?visibleAccessGroups[0].id:null);
@@ -1358,7 +1358,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
                           <UserUsageIcon />
                         </IconButton>
                       </Tooltip>}
-                      {editingUser?.used_traffic !== null && <Button onClick={handleResetUsage} size="sm" whiteSpace="normal" minH="44px" variant="outline" borderColor="var(--panel-border-strong)">
+                      {editingUser?.can_reset_usage && editingUser.used_traffic !== null && <Button onClick={handleResetUsage} size="sm" whiteSpace="normal" minH="44px" variant="outline" borderColor="var(--panel-border-strong)">
                         {t("userDialog.resetUsage")}
                       </Button>}
                       <Button onClick={handleRevokeSubscription} size="sm" whiteSpace="normal" minH="44px" variant="outline" borderColor="var(--panel-border-strong)">

@@ -76,7 +76,7 @@ def test_quota_ceilings_zero_disabled_and_recovery(tree):
     rows={i['resource']:i for i in admin_alerts.center(db,child)['items']}
     assert rows['accounts']['state']=='near_limit' and rows['accounts']['details']['remaining']==2
     assert rows['create_operations']['severity']=='critical'
-    assert rows['renewals']['severity']=='critical' and rows['trials']['severity']=='critical'
+    assert 'renewals' not in rows and rows['trials']['severity']=='critical'
     assert rows['expiry']['details']['remaining_days']==3
     s.user_count_used=2;s.user_limit=None;s.renewal_remaining=None;s.trials_used=0
     s.expiry_date=None

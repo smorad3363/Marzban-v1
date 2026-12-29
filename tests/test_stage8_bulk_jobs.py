@@ -177,7 +177,7 @@ def test_checked_selection_rejects_incompatible_actions():
         )
 
 
-def test_allocated_selection_charges_preview_price_once_and_rolls_back_insufficient_wallet(db):
+def test_allocated_selection_blocks_preview_and_execution_without_charging(db):
     from datetime import datetime, timezone
     from app.db.models import OwnerDurationPreset, AdminMoneyTransaction
     direct = db.info["tree"]["direct"]
@@ -191,21 +191,14 @@ def test_allocated_selection_charges_preview_price_once_and_rolls_back_insuffici
     selected = _user(db, direct, "paid-selected", data_limit=1024**3, expire=expires)
     values = BulkSelectionRequest(operation_id="paid-selection-01", user_ids=[selected.id],
                                   actions=[{"operation": "add_data", "amount": 1024**3}])
-    preview = bulk_operations.preview_selection(db, direct, values)
-    assert preview.cost_toman == 1000
-    result = bulk_operations.execute_selection(db, direct, values)
-    assert result.success == 1, result.results
-    assert settings.money_balance_toman == 1000
-    replay = bulk_operations.execute_selection(db, direct, values)
-    assert replay == result
-    assert db.query(AdminMoneyTransaction).filter_by(user_id=selected.id).count() == 1
-    settings.money_balance_toman = 0
-    db.commit()
-    failed = bulk_operations.execute_selection(db, direct, values.model_copy(update={"operation_id": "paid-selection-02"}))
-    db.refresh(selected)
-    assert failed.failed == 1
-    assert selected.data_limit == 2 * 1024**3
-    assert settings.money_balance_toman == 0
+    with pytest.raises(bulk_operations.BulkOperationError) as err:
+        bulk_operations.preview_selection(db,direct,values)
+    assert err.value.code=="service_edit_locked"
+    result=bulk_operations.execute_selection(db,direct,values)
+    assert result.failed==1 and not result.success
+    assert bulk_operations.execute_selection(db,direct,values)==result
+    assert settings.money_balance_toman==2000 and selected.data_limit==1024**3
+    assert db.query(AdminMoneyTransaction).filter_by(user_id=selected.id).count()==0
 
 
 def test_stage8_api_routes_are_registered():

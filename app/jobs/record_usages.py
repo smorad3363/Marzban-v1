@@ -263,10 +263,20 @@ def _record_user_usages(restart_suspended=True):
                         .where(Assignment.user_id == User.id, Assignment.operation_type != "reserve")
                         .order_by(Assignment.created_at.desc(), Assignment.id.desc())
                         .limit(1).correlate(User).scalar_subquery())
-                    billing_rows = db.query(User.id, User.admin_id, User.access_group_id, User.duration_multiplier_basis_points, active_plan.label("active_plan")).filter(User.id.in_(ids)).order_by(User.id).with_for_update().all()
+                    trial_flag = (select(Assignment.is_trial)
+                        .where(Assignment.user_id == User.id, Assignment.operation_type != "reserve")
+                        .order_by(Assignment.created_at.desc(), Assignment.id.desc())
+                        .limit(1).correlate(User).scalar_subquery())
+                    billing_rows = db.query(trial_flag.label("is_trial"), User.id, User.admin_id, User.access_group_id, User.data_limit, User.duration_multiplier_basis_points, active_plan.label("active_plan")).filter(User.id.in_(ids)).order_by(User.id).with_for_update().all()
                     admin_by_user = {row.id: row.admin_id for row in billing_rows}
                     coefficients = {row.id: row.duration_multiplier_basis_points for row in billing_rows}
                     admin_usage = defaultdict(int)
+                    # Use the locked live entitlement, never a pending reservation or the latest tariff.
+                    unlimited = {row.id for row in billing_rows if not row.data_limit}
+                    fixed_usage = defaultdict(int)
+                    trial_usage = defaultdict(int)
+                    trial_ids = {row.id for row in billing_rows if row.is_trial}
+                    volume_usage = defaultdict(int)
                     weighted_usage = defaultdict(int)
                     groups = {r.id:r.access_group_id for r in billing_rows}
                     plans = {r.id:r.active_plan for r in billing_rows}
@@ -280,10 +290,23 @@ def _record_user_usages(restart_suspended=True):
                             archived = marzhelp_policy.capture_late_deleted_usage(db, uid, int(item["value"]))
                             if archived is not None:
                                 admin_id = archived.admin_id
+                                from app.db.models import MarzhelpAccountingTransaction
+                                event = db.query(MarzhelpAccountingTransaction).filter_by(operation_key=f"delete:{uid}").first()
+                                if event and (event.details or {}).get("is_trial"):
+                                    trial_ids.add(uid)
+                                if not archived.allocated_traffic:
+                                    unlimited.add(uid)
                                 groups[uid] = archived.billing_group_id
                                 multiplier = archived.duration_multiplier_basis_points or 10000
                         if admin_id is not None:
                             admin_usage[admin_id] += item["value"]
+                            if uid in trial_ids:
+                                trial_usage[(admin_id, groups.get(uid), plans.get(uid), 0)] += int(item["value"])
+                                continue
+                            if uid in unlimited:
+                                fixed_usage[(admin_id, groups.get(uid), plans.get(uid), 0)] += int(item["value"])
+                                continue
+                            volume_usage[admin_id] += int(item["value"])
                             raw_group[(admin_id, groups.get(uid), plans.get(uid), int(multiplier))] += int(item["value"])
                             by_group[(admin_id, groups.get(uid))] += int(item["value"]) * int(multiplier)
                             weighted_usage[admin_id] += int(item["value"]) * int(multiplier)
@@ -309,8 +332,16 @@ def _record_user_usages(restart_suspended=True):
                             for admin_id, amount in admin_usage.items()
                         ])
                     suspended_admin_ids = money_billing.settle_used_traffic(
-                        db, dict(admin_usage), weighted_usage=dict(weighted_usage), grouped_usage=by_group, raw_group=raw_group
+                        db, dict(volume_usage), weighted_usage=dict(weighted_usage), grouped_usage=by_group, raw_group=raw_group
                     )
+                    if fixed_usage or trial_usage:
+                        from app.utils import sale_facts
+                        from app.db.models import MarzhelpAdminSettings
+                        accounts = {k[0] for k in fixed_usage} | {k[0] for k in trial_usage}
+                        policies = db.query(MarzhelpAdminSettings).filter(MarzhelpAdminSettings.admin_id.in_(accounts))
+                        mapped = {s.admin_id: s for s in policies}
+                        sale_facts.usage(db, fixed_usage, mapped, {}, {}, unlimited=True)
+                        sale_facts.usage(db, trial_usage, mapped, {}, {}, trial=True)
                 if not DISABLE_RECORDING_NODE_USAGE:
                     for node_id, items in per_node.items():
                         existing_items = [item for item in items if int(item["uid"]) in admin_by_user]

@@ -79,6 +79,38 @@ def _is_effective_owner(db: Session, actor: Admin | object | None) -> bool:
     return admin_hierarchy.is_owner(db, actor)
 
 
+def check_service_edit(db, user, modify, actor):
+    from app.utils import trials
+    fields = set(modify.model_fields_set)
+    owner = _is_effective_owner(db, actor)
+    if "network_host_ids" in fields and not owner:
+        raise MarzhelpPolicyError("owner_only","Owner only")
+    if owner:
+        return
+    settings = _settings(db, user.admin_id, lock=True)
+    if not settings or settings.billing_mode not in ("USED_TRAFFIC","ALLOCATED_TRAFFIC"):
+        return
+    if actor is not None and getattr(actor,"id",None) != user.admin_id:
+        raise MarzhelpPolicyError("own_service_only","Own services only")
+    if "status" in fields:
+        if modify.status not in ("active","disabled"):
+            raise MarzhelpPolicyError("service_edit_locked","Invalid status")
+        if modify.status == "active":
+            validate_no_active_penalty(user)
+            if ((user.expire and user.expire <= datetime.now(timezone.utc).timestamp())
+                or (user.data_limit and user.used_traffic >= user.data_limit)):
+                raise MarzhelpPolicyError("service_exhausted","Renew before activation")
+        fields.remove("status")
+    if not fields:
+        return
+    waiting = not user.expire and bool(user.on_hold_expire_duration)
+    duration = "on_hold_expire_duration" if waiting else "expire"
+    if (settings.billing_mode != "USED_TRAFFIC" or not user.data_limit
+        or fields - {"data_limit", duration} or trials.active_trial(db,user.id)
+        or any(not getattr(modify,f,None) or getattr(modify,f)<=0 for f in fields)):
+        raise MarzhelpPolicyError("service_edit_locked","Service edit restricted")
+
+
 def validate_plan_only_direct_edit(
     db: Session,
     dbuser: User,
@@ -115,8 +147,10 @@ def validate_plan_only_direct_edit(
         return
     target_settings = _settings(db, dbuser.admin_id)
     actor_settings = _settings(db, getattr(actor, "id", None)) if actor is not None else target_settings
-    if target_settings and target_settings.money_billing_enabled and target_settings.billing_mode == "ALLOCATED_TRAFFIC" and "data_limit" in changed and not modify.data_limit:
+    if target_settings and target_settings.money_billing_enabled and target_settings.billing_mode in ("USED_TRAFFIC", "ALLOCATED_TRAFFIC") and "data_limit" in changed and not modify.data_limit:
         raise MarzhelpPolicyError("volume_required", "Choose a volume service")
+    if target_settings and target_settings.billing_mode == "USED_TRAFFIC" and dbuser.data_limit and changed <= {"data_limit","expire","on_hold_expire_duration"}:
+        return
     if not any(
         settings is not None and (
             settings.user_creation_mode_id == PLAN_ONLY_MODE_ID
@@ -457,16 +491,17 @@ def _quota_summary_values(
             and legacy_mode == "used_traffic"
         )
     ) and percent is not None
+    from app.utils.group_billing import available_days
     maximum_users = settings.max_users if settings is not None else None
     delegated_users = int(settings.delegated_traffic or 0) if settings is not None and billing_mode == admin_billing.BillingMode.USER_CREDIT.value else 0
     return {
-        "time_remaining_days": max(0, 30 * (int(maximum_users or 0)-delegated_users) - int(settings.spent_days or 0)) if billing_mode == "USER_CREDIT" else None,
+        "time_remaining_days": available_days(settings) if billing_mode == "USER_CREDIT" else None,
         "current_users": current_users,
         "lifetime_consumed_traffic": lifetime_consumed,
         "lifetime_created_traffic": lifetime_created,
         "max_users": maximum_users,
         "remaining_user_slots": (
-            max(int(maximum_users) - (used if billing_mode == "USER_CREDIT" else current_users) - delegated_users, 0)
+            (available_days(settings)//30 if billing_mode == "USER_CREDIT" else max(int(maximum_users) - current_users - delegated_users, 0))
             if maximum_users is not None
             else None
         ),
@@ -807,32 +842,8 @@ def _validate_account(settings: MarzhelpAdminSettings) -> None:
 
 
 def _consume_renewal(db: Session, settings: MarzhelpAdminSettings) -> None:
-    if not bool(getattr(settings, "renewal_enabled", True)):
-        raise MarzhelpPolicyError(
-            "renewal_disabled",
-            "MarzHelp: renewal is disabled for this admin",
-        )
-    remaining = getattr(settings, "renewal_remaining", None)
-    if remaining is None:
-        return
-    result = db.execute(
-        update(MarzhelpAdminSettings)
-        .where(
-            MarzhelpAdminSettings.admin_id == settings.admin_id,
-            MarzhelpAdminSettings.renewal_remaining > 0,
-        )
-        .values(
-            renewal_remaining=MarzhelpAdminSettings.renewal_remaining - 1,
-            renewals_used=MarzhelpAdminSettings.renewals_used + 1,
-            updated_at=func.now(),
-        )
-    )
-    if result.rowcount != 1:
-        raise MarzhelpPolicyError(
-            "renewal_quota_exhausted",
-            "MarzHelp: renewal quota is exhausted",
-        )
-    db.expire(settings, ["renewal_remaining", "renewals_used"])
+    # Historical count only. Admission is governed by wallet and service policy.
+    settings.renewals_used = int(settings.renewals_used or 0) + 1
 
 
 def _validate_data_limit(settings: MarzhelpAdminSettings, data_limit: int | None) -> None:
@@ -1189,7 +1200,7 @@ def _requires_explicit_plan_renewal(settings: MarzhelpAdminSettings) -> bool:
         or mode == admin_billing.BillingMode.USER_CREDIT
         or (
             bool(settings.money_billing_enabled)
-            and mode == admin_billing.BillingMode.ALLOCATED_TRAFFIC
+            and mode in (admin_billing.BillingMode.ALLOCATED_TRAFFIC, admin_billing.BillingMode.USED_TRAFFIC)
         )
     )
 
@@ -1244,9 +1255,16 @@ def validate_update(
     )
     if not plan_change:
         return False, False
+    from app.utils.trials import active_trial
+    if active_trial(db, dbuser.id) and (renewal or expiration_changed or concurrent_limit_changed
+            or modify.next_plan is not None or (modify.data_limit is not None and modify.data_limit != dbuser.data_limit)):
+        raise MarzhelpPolicyError("trial_renewal_forbidden", "Choose a commercial plan")
 
     _validate_account(settings)
     quota_changed = modify.data_limit is not None and _effective_data_limit(modify.data_limit) != _effective_data_limit(dbuser.data_limit)
+    if (settings.money_billing_enabled and not dbuser.data_limit
+            and (renewal or expiration_changed or quota_changed or concurrent_limit_changed)):
+        raise MarzhelpPolicyError("unlimited_plan_required", "Use a priced plan for unlimited service changes")
     if renewal or expiration_changed or quota_changed or concurrent_limit_changed or modify.next_plan is not None:
         from app.utils.financial_controls import require_spending
         from app.utils import admin_hierarchy
@@ -1321,7 +1339,7 @@ def validate_update(
     _validate_data_limit(settings, data_limit)
     _validate_subscription_mode(settings, data_limit, concurrent_user_limit)
     _validate_expiration(settings, expire, on_hold_duration)
-    if strategy.mode != admin_billing.BillingMode.LEGACY_COMPAT and not _is_effective_owner(db, actor) and (expiration_changed or modify.on_hold_expire_duration is not None):
+    if strategy.mode not in (admin_billing.BillingMode.LEGACY_COMPAT,admin_billing.BillingMode.USED_TRAFFIC) and not _is_effective_owner(db, actor) and (expiration_changed or modify.on_hold_expire_duration is not None):
         from app.utils import owner_pricing
         if expire is None:
             if on_hold_duration:
@@ -1496,19 +1514,19 @@ def validate_next_plan_activation(db: Session, dbuser: User) -> bool:
 
 
 def validate_reset(db: Session, dbuser: User, *, actor: Admin | None = None) -> None:
+    from app.utils.trials import active_trial
+    if active_trial(db, dbuser.id):
+        raise MarzhelpPolicyError("reset_forbidden", "Trial quota cannot be reset")
     from app.utils import admin_hierarchy
-    if actor is not None:
-        if not admin_hierarchy.can_access_user(db, actor, dbuser):
-            raise MarzhelpPolicyError("user_scope_forbidden", "User is outside actor scope")
-        if admin_hierarchy.is_owner(db, actor):
-            return
+    if actor is not None and not admin_hierarchy.can_access_user(db, actor, dbuser):
+        raise MarzhelpPolicyError("user_scope_forbidden", "User is outside actor scope")
     settings = _settings(db, dbuser.admin_id, lock=True)
-    if settings is not None and settings.prevent_user_reset:
-        raise MarzhelpPolicyError("reset_forbidden", "MarzHelp: resetting user traffic is disabled")
-    if settings is not None and dbuser.data_limit and int(dbuser.used_traffic or 0) > 0 and admin_billing.billing_mode(settings) in {
-        admin_billing.BillingMode.ALLOCATED_TRAFFIC, admin_billing.BillingMode.USER_CREDIT
-    }:
-        raise MarzhelpPolicyError("reset_forbidden", "Paid allocation reset requires a renewal")
+    if not dbuser.data_limit or settings is None or admin_billing.billing_mode(settings) != admin_billing.BillingMode.USED_TRAFFIC:
+        raise MarzhelpPolicyError("reset_forbidden", "Only metered finite services support manual reset")
+    if actor is not None and admin_hierarchy.is_owner(db, actor):
+        return
+    if settings.prevent_user_reset:
+        raise MarzhelpPolicyError("reset_forbidden", "Manual reset is disabled")
     if actor is None or not admin_hierarchy.hierarchy_enabled(db):
         return
     # A parent cannot use its own grant to bypass a descendant's restriction;
@@ -1681,6 +1699,7 @@ def capture_delete(db: Session, dbuser: User, *, allocated_refund: int = 0) -> i
 
     used = max(usage_total(db, dbuser), 0)
     refund = max(int(allocated_refund), 0)
+    from app.utils.trials import active_trial
     ledger = MarzhelpDeletedUser(
         user_id=dbuser.id,
         admin_id=dbuser.admin_id,
@@ -1702,6 +1721,7 @@ def capture_delete(db: Session, dbuser: User, *, allocated_refund: int = 0) -> i
         traffic_delta=0,
         volume_delta=0,
         details={
+            "is_trial": active_trial(db, dbuser.id) is not None,
             "allocated_traffic": dbuser.data_limit,
             "actual_used_traffic": used,
             "refunded_traffic": refund,

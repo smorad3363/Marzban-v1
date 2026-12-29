@@ -201,12 +201,12 @@ def conditions(s, *, today=None):
         basis = int(s.last_positive_charge_toman or 0)
         balance = int(s.money_balance_toman or 0)
         freeze = basis * int(s.financial_freeze_percent or 10) // 100
-        cutoff = basis * int(s.financial_disable_percent or 40) // 100
+        cutoff = basis * int(s.financial_disable_percent or 20) // 100
         result['financial'] = ('debt' if financial == 'empty' and balance < 0 else financial, 'critical' if financial in ('frozen','disabled') else 'warning', {
             'balance_toman': balance, 'basis_toman': basis,
             'debt_percent': round(max(-balance, 0) * 100 / basis, 2) if basis else None,
             'freeze_percent': int(s.financial_freeze_percent or 10),
-            'cutoff_percent': int(s.financial_disable_percent or 40),
+            'cutoff_percent': int(s.financial_disable_percent or 20),
             'remaining_to_freeze_toman': max(balance + freeze, 0),
             'remaining_to_cutoff_toman': max(balance + cutoff, 0),
         })
@@ -225,12 +225,10 @@ def conditions(s, *, today=None):
             result[key] = ('exhausted' if used >= limit else 'near_limit', 'critical' if used >= limit else 'warning',
                            {'used': used, 'limit': limit, 'remaining': max(limit-used,0), 'percent': round(percent,2), 'unit': unit})
     if s.billing_mode == "USER_CREDIT":
-        quota("time_days", int(s.spent_days or 0)+30*int(s.delegated_traffic or 0), 30*int(s.max_users or 0))
+        quota("time_days", int(s.spent_days or 0)+30*int(s.delegated_traffic or 0)+int(s.delegated_extra_days or 0), 30*int(s.max_users or 0)+int(s.time_extra_days or 0))
     else:
         quota("accounts", int(s.user_count_used or 0), s.max_users)
     quota('create_operations', 0, s.user_limit)
-    quota('renewals', 0, s.renewal_remaining)
-    quota('renewal_budget', s.renewals_used, s.renewal_limit)
     quota('provisioning_volume', s.provisioning_volume_used, s.provisioning_volume_limit, 'bytes')
     if s.billing_mode == 'SEAT_CREDIT':
         quota('devices', int(s.capacity_used or 0) + int(s.delegated_traffic or 0), s.device_capacity_limit)

@@ -80,6 +80,8 @@ const FilterChip: FC<{
 );
 
 const sortOptions = [
+  {value:"plan",label:"نام پلن · صعودی"},
+  {value:"-plan",label:"نام پلن · نزولی"},
   { value: "-created_at", label: "جدیدترین‌ها" },
   { value: "created_at", label: "قدیمی‌ترین‌ها" },
   { value: "username", label: "نام کاربری A-Z" },
@@ -94,44 +96,13 @@ export const UserManagementControls: FC = () => {
   const { filters, onFilterChange } = useDashboard();
   const { userData } = useGetUser();
   const { i18n } = useTranslation();
-  const capabilities = useQuery<AdminCapabilities, Error>(
-    ["admin-capabilities", userData.username],
-    () => fetch("/admin/capabilities")
-  );
-  const canManageAdmins = Boolean(capabilities.data?.can_manage_admins);
-  const adminOptions = useQuery<AdminOption[], Error>(
-    "user-filter-admins",
-    () => fetch("/admins", { query: { limit: 1000 } }),
-    { enabled: canManageAdmins, staleTime: 30000 }
-  );
-  const plans = useQuery<UserPlan[], Error>(
-    "user-plans",
-    () => fetch("/user-plans"),
-    { staleTime: 30000 }
-  );
   const summary = useQuery<UsersSummary, Error>(
     ["users-summary"],
     () => fetch("/users/summary"),
     { staleTime: 15000 }
   );
 
-  const changeAdmin = (event: ChangeEvent<HTMLSelectElement>) =>
-    onFilterChange({ admin: event.target.value || undefined, offset: 0 });
-
-  const changePlan = (event: ChangeEvent<HTMLSelectElement>) => {
-    const value = event.target.value;
-    if (value === "without") {
-      onFilterChange({ plan_id: undefined, without_plan: true, trial: undefined, offset: 0 });
-      return;
-    }
-    onFilterChange({
-      plan_id: value ? Number(value) : undefined,
-      without_plan: undefined,
-      offset: 0,
-    });
-  };
-
-  const advancedActive = Boolean(
+  const advancedActive = Boolean(filters.origin ||
     filters.attention ||
     filters.expires_within_days ||
     filters.usage_percent_min ||
@@ -141,7 +112,7 @@ export const UserManagementControls: FC = () => {
     filters.inactive_hours
   );
 
-  const clearAdvanced = () => onFilterChange({
+  const clearAdvanced = () => onFilterChange({origin:undefined,
     attention: undefined,
     expires_within_days: undefined,
     usage_percent_min: undefined,
@@ -164,47 +135,9 @@ export const UserManagementControls: FC = () => {
         pb={{ base: 1, lg: 0 }}
         sx={{ scrollbarWidth: "thin" }}
       >
-        {canManageAdmins && (
-          <Select
-            aria-label="فیلتر ادمین"
-            value={filters.admin || ""}
-            onChange={changeAdmin}
-            size="sm"
-            h="36px"
-            w={{ base: "calc(50% - 4px)", md: "170px" }}
-            flexShrink={0}
-            borderRadius="12px"
-            fontSize="xs"
-            fontWeight="700"
-            {...control}
-            sx={{ option: { background: "var(--panel-surface)", color: "var(--panel-text)" } }}
-          >
-            <option value="">همه ادمین‌ها</option>
-            {adminOptions.data?.map((admin) => <option key={admin.username} value={admin.username}>{admin.username}</option>)}
-          </Select>
-        )}
-
-        <Select
-          aria-label="فیلتر پلن"
-          value={filters.without_plan ? "without" : filters.plan_id ? String(filters.plan_id) : ""}
-          onChange={changePlan}
-          size="sm"
-          h="36px"
-          w={{ base: "calc(50% - 4px)", md: "190px" }}
-          flexShrink={0}
-          borderRadius="12px"
-          fontSize="xs"
-          fontWeight="700"
-          {...control}
-          sx={{ option: { background: "var(--panel-surface)", color: "var(--panel-text)" } }}
-        >
-          <option value="">همه پلن‌ها</option>
-          <option value="without">بدون پلن</option>
-          {(plans.data || []).map((plan) => (
-            <option key={plan.id} value={plan.id}>{plan.name}</option>
-          ))}
+        <Select aria-label="منبع ساخت" w="155px" size="sm" h="36px" fontSize="xs" value={filters.origin||""} onChange={e=>onFilterChange({origin:e.target.value||undefined,offset:0})}>
+          <option value="">همه منابع ساخت</option><option value="web">پنل وب</option><option value="bot">ربات</option><option value="key">کلید API</option><option value="api">API با نشست</option><option value="unknown">نامشخص</option>
         </Select>
-
         <Select
           aria-label="مرتب‌سازی کاربران"
           value={filters.sort}
@@ -313,7 +246,38 @@ export const FiltersCompact: FC = () => {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const { userData } = useGetUser();
   const isOwner = userData.is_sudo || userData.role === "OWNER";
-  const advancedCount = [filters.admin, filters.plan_id, filters.without_plan, filters.attention, filters.expires_within_days, filters.usage_percent_min, filters.has_device_limit, filters.unlimited_traffic, filters.trial, filters.inactive_hours, filters.sort !== "-created_at"].filter(Boolean).length;
+  const capabilities = useQuery<AdminCapabilities, Error>(
+    ["admin-capabilities", userData.username],
+    () => fetch("/admin/capabilities")
+  );
+  const canManageAdmins = Boolean(capabilities.data?.can_manage_admins);
+  const adminOptions = useQuery<AdminOption[], Error>(
+    ["user-filter-admins", userData.username],
+    () => fetch("/admins", { query: { limit: 1000 } }),
+    { enabled: isOwner && canManageAdmins, staleTime: 30000 }
+  );
+  const changeAdmin = (event: ChangeEvent<HTMLSelectElement>) =>
+    onFilterChange({ admin: event.target.value || undefined, offset: 0 });
+
+  const changePlan = (event: ChangeEvent<HTMLSelectElement>) => {
+    const value = event.target.value;
+    if (value === "without") {
+      onFilterChange({ plan_id: undefined, without_plan: true, trial: undefined, offset: 0 });
+      return;
+    }
+    onFilterChange({
+      plan_id: value ? Number(value) : undefined,
+      without_plan: undefined,
+      offset: 0,
+    });
+  };
+
+  type Option = {group_id:number|null;group_name:string;plan_id:number|null;plan_name:string};
+  const catalog=useQuery<Option[]>(["management-options",userData.username],()=>fetch("/users/management/options"),{enabled:!!userData.username,staleTime:15000,refetchInterval:60000});
+  const rows=catalog.data||[];
+  const groups=Array.from(new Map(rows.filter(r=>r.group_id).map(r=>[r.group_id!,r.group_name])).entries());
+  const plans=Array.from(new Map(rows.filter(r=>r.plan_id&&(!filters.access_group_id||r.group_id===filters.access_group_id)).map(r=>[r.plan_id!,{id:r.plan_id!,name:r.plan_name}])).values());
+  const advancedCount = [ filters.origin, filters.attention, filters.expires_within_days, filters.usage_percent_min, filters.has_device_limit, filters.unlimited_traffic, filters.trial, filters.inactive_hours, filters.sort !== "-created_at"].filter(Boolean).length;
   useEffect(() => setSearch(filters.search || ""), [filters.search]);
 
   const account = useQuery<AccountSummary, Error>("account-summary", () => fetch("/account/summary"));
@@ -330,8 +294,8 @@ export const FiltersCompact: FC = () => {
     <Stack dir={i18n.dir()} spacing={2} px={2} pt={2} pb={2} minW={0}>
       <Flex align="center" gap={2} wrap="wrap" w="full" minW={0}>
         <InputGroup
-          flex="1 1 300px"
-          minW={{ base: "full", md: "260px" }}
+          flex="1 1 210px"
+          minW={{ base: "full", md: "190px" }}
 
           ms={{ base: 0, xl: "auto" }}
         >
@@ -350,6 +314,53 @@ export const FiltersCompact: FC = () => {
             {...control}
           />
         </InputGroup>
+        <div className="user-quick">
+        <Select aria-label="گروه دسترسی" value={filters.access_group_id||""} onChange={e=>onFilterChange({access_group_id:Number(e.target.value)||undefined,plan_id:undefined,without_plan:undefined,offset:0})} h="36px" fontSize="xs" {...control}>
+          <option value="">همه گروه‌ها</option>
+          {groups.map(([id,name])=><option key={id} value={id}>{name}</option>)}
+        </Select>
+        <Select
+          aria-label="فیلتر پلن"
+          value={filters.without_plan ? "without" : filters.plan_id ? String(filters.plan_id) : ""}
+          onChange={changePlan}
+          size="sm"
+          h="36px"
+          w={{ base: "calc(50% - 4px)", md: "144px" }}
+          flexShrink={0}
+          borderRadius="12px"
+          fontSize="xs"
+          fontWeight="700"
+          {...control}
+          sx={{ option: { background: "var(--panel-surface)", color: "var(--panel-text)" } }}
+        >
+          <option value="">همه پلن‌ها</option>
+          <option value="without">سفارشی</option>
+          {plans.map((plan) => (
+            <option key={plan.id} value={plan.id}>{plan.name}</option>
+          ))}
+        </Select>
+
+        {isOwner && canManageAdmins && (
+          <Select
+            aria-label="فیلتر ادمین"
+            value={filters.admin || ""}
+            onChange={changeAdmin}
+            size="sm"
+            h="36px"
+            w={{ base: "calc(50% - 4px)", md: "132px" }}
+            flexShrink={0}
+            borderRadius="12px"
+            fontSize="xs"
+            fontWeight="700"
+            {...control}
+            sx={{ option: { background: "var(--panel-surface)", color: "var(--panel-text)" } }}
+          >
+            <option value="">همه ادمین‌ها</option>
+            {adminOptions.data?.map((admin) => <option key={admin.username} value={admin.username}>{admin.username}</option>)}
+          </Select>
+        )}
+
+        </div>
         <HStack
           spacing={1.5}
           w={{ base: "full", md: "auto" }}

@@ -71,7 +71,6 @@ from app.models.admin_hierarchy import (
     ReferralAttributionRemove,
     ReferralAttributionResponse,
     ReferralAttributionUpdate,
-    RenewalPolicyUpdate,
     ReparentRequest,
     SuspendRequest,
     TrialCleanupRequest,
@@ -139,7 +138,6 @@ def _raise_domain(exc: Exception):
             "reclaim_exceeds_delegated",
             "reclaim_unlimited_credit",
             "credit_concurrent_conflict",
-            "renewal_quota_exhausted",
             "renewal_disabled",
             "plan_archived",
             "seat_plan_requires_finite_devices",
@@ -212,6 +210,8 @@ def request_allocated_traffic_refund(
         user = crud.get_user(db, username)
         if user is None:
             raise HTTPException(status_code=404, detail="User not found")
+        if not getattr(db.get(MarzhelpAdminSettings, user.admin_id), "manual_refund_enabled", False):
+            raise admin_hierarchy.HierarchyError("manual_refund_disabled", "Manual refund is disabled")
         row, created = billing_service.create_refund_request(
             db,
             actor=actor,
@@ -414,15 +414,13 @@ def _node_response(
         money_balance_toman=settings.money_balance_toman if settings and settings.money_billing_enabled else None,
         available_traffic=available,
         time_remaining_days=group_billing.available_days(settings) if settings and settings.billing_mode=="USER_CREDIT" else None,
-        renewal_enabled=bool(settings.renewal_enabled) if settings else True,
-        renewal_remaining=settings.renewal_remaining if settings else None,
         trial_quota=int(settings.trial_quota or 0) if settings else 0,
         trials_used=int(settings.trials_used or 0) if settings else 0,
         referral_referrer_admin_id=referral.referrer_admin_id if referral else None,
         referral_rate_bps=referral.rate_bps if referral else None,
         active_owner_freeze_event_id=active_owner_freeze_event_id,
         billing_mode=None if owner_row else admin_billing.billing_mode(settings),
-        can_create_admins=bool(settings.can_create_admins) if settings else False,
+        can_create_admins=bool(settings.can_create_admins) and creation_remaining != 0 if settings else False,
         can_delegate_admin_creation=(
             bool(settings.can_delegate_admin_creation) if settings else False
         ),
@@ -527,7 +525,39 @@ def create_child(
 ):
     actor = _db_actor(db, admin)
     parent = _target(db, username)
+    if parent.id == actor.id:
+        # Keep the older child URL and its response, but use the panel transaction.
+        from app.routers.admin import create_managed_admin
+        from app.models.admin import ManagedAdminCreate
+        if values.can_manage_plans:
+            raise HTTPException(403, detail="Only the owner can manage plans")
+        if values.initial_credit and values.billing_mode != admin_billing.BillingMode.USER_CREDIT:
+            raise HTTPException(400, detail="Use initial_money_credit_toman")
+        if values.initial_credit and values.initial_time_days:
+            raise HTTPException(400, detail="Choose a single time credit unit")
+        inherited = {}
+        if not admin_hierarchy.is_owner(db, parent):
+            policy = db.get(MarzhelpAdminSettings, parent.id)
+            if policy is None:
+                raise HTTPException(403, detail="Parent policy is missing")
+            inherited = {key: getattr(policy, key) for key in (
+                "all_inbounds","allowed_inbounds","all_user_limits","allowed_user_limits",
+                "max_user_duration_days","expiry_date","prevent_user_deletion",
+                "prevent_unlimited_traffic","allowed_subscription_modes")}
+        policy = MarzhelpAdminPolicy(
+            **inherited, billing_mode=values.billing_mode, prevent_user_reset=values.billing_mode != admin_billing.BillingMode.USED_TRAFFIC,
+            access_group_ids=values.access_group_ids, max_users=values.initial_credit)
+        body = values.model_dump(exclude={"initial_credit","billing_mode","access_group_ids"})
+        if "user_creation_mode" not in values.model_fields_set:
+            body.pop("user_creation_mode", None)
+        if "can_create_allocated_children" not in values.model_fields_set and not admin_hierarchy.is_owner(db, parent):
+            body["can_create_allocated_children"] = False
+        saved = create_managed_admin(request, ManagedAdminCreate(policy=policy, **body), db, admin)
+        return _node_response(db, _target(db, saved.username), 1)
+    if values.initial_money_credit_toman or values.access_group_ids is not None or values.sale_plan_ids is not None:
+        raise HTTPException(400, detail="Initial funding and sale access require the direct parent")
     try:
+        admin_hierarchy.hierarchy_settings(db, lock=True)
         child = crud.create_admin(
             db,
             AdminCreate(
@@ -538,18 +568,22 @@ def create_child(
             ),
             commit=False,
         )
-        if values.billing_mode not in {admin_billing.BillingMode.USED_TRAFFIC, admin_billing.BillingMode.ALLOCATED_TRAFFIC, admin_billing.BillingMode.USER_CREDIT}:
+        if values.billing_mode not in {admin_billing.BillingMode.USED_TRAFFIC, admin_billing.BillingMode.ALLOCATED_TRAFFIC}:
             raise admin_hierarchy.HierarchyError(
                 "billing_mode_required", "Select a commercial billing mode"
             )
-        if values.billing_mode == admin_billing.BillingMode.USER_CREDIT and not values.initial_credit:
+        if values.initial_time_days and values.initial_credit:
+            raise admin_hierarchy.HierarchyError("invalid_time_grant", "Choose a single credit unit")
+        grant = values.initial_time_days or values.initial_credit
+        if values.billing_mode == admin_billing.BillingMode.USER_CREDIT and not grant:
             raise admin_hierarchy.HierarchyError(
                 "user_credit_limit_required",
                 "Unlimited traffic Admin requires a positive account limit",
             )
         policy = MarzhelpAdminPolicy(
             billing_mode=values.billing_mode,
-            prevent_user_reset=True,
+            access_group_ids=[g.id for g in access_groups.list_groups(db, parent)],
+            prevent_user_reset=values.billing_mode != admin_billing.BillingMode.USED_TRAFFIC,
             total_traffic=None,
             money_billing_enabled=values.billing_mode != admin_billing.BillingMode.USER_CREDIT,
             max_users=None,
@@ -564,7 +598,7 @@ def create_child(
             child_settings=settings,
             child_role=values.role,
             child_billing_mode=values.billing_mode,
-            can_create_admins=values.can_create_admins,
+            can_create_admins=values.admin_creation_limit != 0,
             can_delegate_admin_creation=values.can_delegate_admin_creation,
             can_create_allocated_children=values.can_create_allocated_children,
             admin_creation_limit=values.admin_creation_limit,
@@ -582,18 +616,21 @@ def create_child(
             actor=actor,
             parent=parent,
             child_settings=settings,
-            mode=sales_policy.initial_mode(db, actor, values, values.billing_mode),
+            mode=sales_policy.initial_mode(db, parent, values, values.billing_mode),
             can_manage_plans=values.can_manage_plans,
         )
-        if values.initial_credit and values.billing_mode != admin_billing.BillingMode.USER_CREDIT:
+        access_groups.grant_selected_groups(db, parent, child, policy.access_group_ids)
+        if admin_hierarchy.allows_plan_creation(settings):
+            admin_plans.grant_default_offers(db, parent, child, settings)
+        if grant and values.billing_mode != admin_billing.BillingMode.USER_CREDIT:
             raise admin_hierarchy.HierarchyError("use_money_wallet", "Use the Toman wallet for initial funds")
-        if values.initial_credit:
+        if grant:
             admin_hierarchy.transfer_credit(
                 db,
                 actor=actor,
                 source=parent,
                 target=child,
-                amount=int(values.initial_credit),
+                amount=int(grant), in_days=values.initial_time_days is not None,
                 operation_type="grant",
                 idempotency_key=f"child-create-{child.id}-credit",
                 note="system:initial_child_credit",
@@ -1089,62 +1126,6 @@ def _parent_or_owner(db: Session, actor: DBAdmin, target: DBAdmin) -> bool:
     return admin_hierarchy.is_owner(db, actor) or target.parent_admin_id == actor.id
 
 
-@router.put("/admin-management/{username}/renewal-policy")
-def update_renewal_policy(
-    username: str,
-    values: RenewalPolicyUpdate,
-    request: Request,
-    db: Session = Depends(get_db),
-    admin: Admin = Depends(Admin.get_current),
-):
-    actor = _db_actor(db, admin)
-    target = _target(db, username)
-    if not _parent_or_owner(db, actor, target):
-        raise HTTPException(status_code=403, detail="Only parent or Owner can set renewal policy")
-    settings = (
-        db.query(MarzhelpAdminSettings)
-        .filter(MarzhelpAdminSettings.admin_id == target.id)
-        .with_for_update()
-        .one_or_none()
-    )
-    if settings is None:
-        raise HTTPException(status_code=409, detail="Target credit settings are missing")
-    previous = {
-        "enabled": settings.renewal_enabled,
-        "remaining": settings.renewal_remaining,
-        "limit": settings.renewal_limit,
-        "used": settings.renewals_used,
-    }
-    settings.renewal_enabled = values.enabled
-    settings.renewal_remaining = values.remaining
-    settings.renewal_limit = values.remaining
-    settings.renewals_used = 0
-    try:
-        AuditLogService.log(
-            db,
-            actor,
-            "admin.renewal_policy_update",
-            "admin",
-            f"Admin {actor.username} updated renewal policy for {target.username}",
-            target_id=target.id,
-            target_name=target.username,
-            previous_value=previous,
-            new_value={
-                "enabled": values.enabled,
-                "remaining": values.remaining,
-                "limit": values.remaining,
-                "used": 0,
-            },
-            request=request,
-            commit=False,
-        )
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
-    return {"enabled": values.enabled, "remaining": values.remaining}
-
-
 @router.put("/admin-management/{username}/user-creation-mode")
 def update_user_creation_mode(
     username: str,
@@ -1594,7 +1575,15 @@ def account_summary(
     owner = admin_hierarchy.is_owner(db, actor)
     writable = account_status == admin_hierarchy.ACTIVE and (admin.auth_method != "automation" or "users:write" in admin.api_scopes)
     enabled = writable and bool(settings and not settings.prevent_user_creation)
+    from app.utils.sale_facts import split_usage
+    from app.utils.tariff_catalog import group_unlimited
+    missing_rates = []
+    if not owner and settings and settings.billing_mode == "USED_TRAFFIC":
+        missing_rates = [g.name for g in access_groups.list_groups(db, actor)
+                         if group_billing.rate(db, settings, g.id, "usage", required=False) is None and not group_unlimited(db, g.id)]
     return AccountSummary(
+        **(split_usage(db, actor.id) if not owner else {}),
+        missing_usage_rates=missing_rates,
         can_create_plan=writable and (owner or (enabled and admin_hierarchy.allows_plan_creation(settings))),
         can_create_form=writable and (owner or (enabled and admin_hierarchy.allows_form_creation(settings)
                        and settings.billing_mode != "SEAT_CREDIT")),
@@ -1611,8 +1600,6 @@ def account_summary(
         own_spend=admin_hierarchy.own_credit_spend(db, settings) if settings else 0,
         time_remaining_days=group_billing.available_days(settings) if settings and settings.billing_mode=="USER_CREDIT" else None,
         available_traffic=admin_hierarchy.available_credit(db, settings) if settings else None,
-        renewal_enabled=bool(settings.renewal_enabled) if settings else True,
-        renewal_remaining=settings.renewal_remaining if settings else None,
         billing_mode=None if admin_hierarchy.is_owner(db, actor) else admin_billing.billing_mode(settings),
         money_billing_enabled=bool(settings.money_billing_enabled and settings.billing_mode != admin_billing.BillingMode.USER_CREDIT.value) if settings else False,
         money_balance_toman=int(settings.money_balance_toman or 0) if settings else 0,
@@ -1623,7 +1610,7 @@ def account_summary(
         can_manage_plans=bool(settings.can_manage_plans) if settings else False,
         trial_quota=int(settings.trial_quota or 0) if settings else 0,
         trials_used=int(settings.trials_used or 0) if settings else 0,
-        can_create_admins=bool(settings.can_create_admins) if settings else False,
+        can_create_admins=bool(settings.can_create_admins) and admin_hierarchy.admin_creation_remaining(db, actor, settings) != 0 if settings else False,
         can_delegate_admin_creation=(
             bool(settings.can_delegate_admin_creation) if settings else False
         ),
@@ -1715,13 +1702,14 @@ def get_available_user_plan_summaries(
     policy = db.get(MarzhelpAdminSettings, actor.id)
     return [
         PlanSummary(
+            is_trial=plan.is_trial,
             time_cost_days=(plan.version.duration_days * (plan.version.concurrent_user_limit or 1)
                             if policy and policy.billing_mode == "USER_CREDIT" else None),
             id=plan.id,
             name=plan.name,
             data_limit=plan.version.data_limit,
             duration_days=plan.version.duration_days,
-            price_toman=sales_policy.sale_price(db, actor, plan.effective_price_toman),
+            price_toman=sales_policy.sale_price(db, actor, plan.effective_price_toman, data_limit=plan.version.data_limit),
             concurrent_user_limit=plan.version.concurrent_user_limit,
         )
         for plan in admin_plans.plan_responses(db, plans, actor=actor)
@@ -1859,7 +1847,8 @@ def get_access_groups(
     groups = access_groups.list_groups(db, actor)
     owner = admin_hierarchy.is_owner(db, actor)
     if owner and purpose in ("all", "form") and admin.auth_method != "automation":
-        return [access_groups.response(db, group) for group in groups]
+        return [access_groups.response(db, group).model_copy(update={
+            "unlimited_product": tariff_catalog.group_unlimited(db, group.id)}) for group in groups]
     policy = db.get(MarzhelpAdminSettings, actor.id)
     allowed = set()
     if purpose != "form":
@@ -1898,7 +1887,14 @@ def sale_options_for_manager(target: str | None = None, db: Session = Depends(ge
         assigned = {p.id for p in admin_plans.effective_plans_query(db, child)}
         permitted = {g.id for g in access_groups.list_groups(db, actor)}
         groups = [g.id for g in access_groups.list_groups(db, child) if g.id in permitted]
+    policy = db.get(MarzhelpAdminSettings, child.id) if target else None
+    rates = {}
+    def missing_rate(plan, tariff, version):
+        return bool(policy and policy.billing_mode == "USED_TRAFFIC" and version.data_limit
+                    and not plan.is_trial and tariff.access_group_id in groups
+                    and group_billing.rate(db, policy, tariff.access_group_id, "usage", cache=rates, required=False) is None)
     return {"groups": groups, "offers": [dict(id=p.id, name=p.name, group_id=t.access_group_id, unlimited=not v.data_limit,
+                 missing_rate=missing_rate(p,t,v),
                  assigned=p.id in assigned, days=v.duration_days, seats=v.concurrent_user_limit)
             for p,t,v in admin_plans.assignable_offers(db, actor)]}
 

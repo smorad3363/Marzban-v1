@@ -95,6 +95,11 @@ def add_user(
         if db.get(MarzhelpAdminSettings, dbadmin.id) is None:
             raise HTTPException(status_code=403, detail={"code": "policy_missing", "message": "Administrator policy is missing"})
     from app.utils import group_billing, sales_policy
+    if new_user.access_group_id and dbadmin and admin_hierarchy.is_owner(db, dbadmin):
+        from app.utils.tariff_catalog import group_unlimited
+        family = group_unlimited(db, new_user.access_group_id)
+        if family is not None and family != (not new_user.data_limit):
+            raise HTTPException(422, detail={"code": "mixed_product_group"})
     settings = None
     billing_mode = None
     form_cost_toman = 0
@@ -267,6 +272,22 @@ def get_user(
     )
 
 
+@router.get("/user/{username}/network-settings")
+def network_settings(db: Session=Depends(get_db),dbuser: UsersResponse=Depends(get_validated_user),
+                     admin: Admin=Depends(Admin.get_current)):
+    from app.utils import access_groups
+    from app.db.models import ProxyHost
+    actor=crud.get_admin(db,admin.username)
+    if not actor or not admin_hierarchy.is_owner(db,actor) or not dbuser.access_group_id:
+        raise HTTPException(403,detail={"code":"owner_only"})
+    _,hosts,_=access_groups._validated_network_scope(db,dbuser.access_group_id)
+    ids=set().union(*hosts.values())
+    options=[dict(id=h.id,tag=h.inbound_tag,name=h.remark or "") for h in
+             db.query(ProxyHost).filter(ProxyHost.id.in_(ids)).order_by(ProxyHost.inbound_tag,ProxyHost.id)]
+    return dict(options=options,selected=sorted(ids.intersection(dbuser.network_host_ids or ids)),
+                custom=dbuser.network_host_ids is not None)
+
+
 @router.put("/user/{username}", response_model=UserResponse, responses={400: responses._400, 403: responses._403, 404: responses._404})
 def modify_user(
     request: Request,
@@ -287,7 +308,7 @@ def modify_user(
     - **proxies**: Dictionary of new protocol settings (e.g., `vmess`, `vless`). Empty dictionary means no change.
     - **inbounds**: Dictionary of new protocol tags to specify inbound connections. Empty dictionary means no change.
     - **note**: New optional text for additional user information or notes. `null` means no change.
-    - **on_hold_timeout**: New UTC timestamp for when `on_hold` status should start or end. Only applicable if status is changed to 'on_hold'.
+    - **on_hold_timeout**: Legacy input, ignored. Waiting services start on first use.
     - **on_hold_expire_duration**: New duration (in seconds) for how long the user should stay in `on_hold` status. Only applicable if status is changed to 'on_hold'.
     - **next_plan**: Next user plan (resets after use).
 
@@ -373,6 +394,8 @@ def remove_user(
     from app.utils import user_deletion_finance
     actor = crud.get_admin(db, admin.username)
     try:
+        if request_refund and not getattr(db.get(MarzhelpAdminSettings, dbuser.admin_id), "manual_refund_enabled", False):
+            raise admin_hierarchy.HierarchyError("manual_refund_disabled", "Manual refund is disabled")
         deletion = user_deletion_finance.request_deletion(db, actor, dbuser, refund_requested=request_refund)
         if deletion.status == "PENDING":
             AuditLogService.log(db, actor, "user.deletion_request", "user_deletion_request", f"Deletion requested for {dbuser.username}", target_id=deletion.id, details={"purchase_toman": deletion.purchase_toman}, request=request, commit=False)
@@ -405,7 +428,7 @@ def remove_user(
     )
 
     logger.info(f'User "{dbuser.username}" deleted')
-    return {"detail": "User successfully deleted", "refund_toman": int(deletion.refund_toman or 0)}
+    return {"detail": "User successfully deleted", "refund_toman": int(deletion.refund_toman or 0) + getattr(deletion, "reservation_refund_toman", 0)}
 
 
 @router.post("/user/{username}/reset", response_model=UserResponse, responses={403: responses._403, 404: responses._404})
@@ -418,7 +441,11 @@ def reset_user_data_usage(
 ):
     """Reset user data usage"""
     previous_value = user_audit_state(dbuser)
-    dbuser = crud.reset_user_data_usage(db=db, dbuser=dbuser, actor=crud.get_admin(db, admin.username))
+    try:
+        dbuser = crud.reset_user_data_usage(db=db, dbuser=dbuser, actor=crud.get_admin(db, admin.username))
+    except admin_hierarchy.HierarchyError as exc:
+        db.rollback()
+        raise HTTPException(409, detail={"code": exc.code}) from exc
     if dbuser.status in [UserStatus.active, UserStatus.on_hold]:
         bg.add_task(xray.operations.add_user, dbuser=dbuser)
 
@@ -685,7 +712,7 @@ def bulk_user_action(
                 }
 
             old_status = dbuser.status
-            modified_user = UserModify(next_plan=next_plan, **changes)
+            modified_user = UserModify(**changes)
             dbuser = crud.update_user(db, dbuser, modified_user, commit=False, actor=effective_admin)
             updated.append(dbuser.username)
             updated_users.append((dbuser, old_status))

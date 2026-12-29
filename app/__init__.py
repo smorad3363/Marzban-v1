@@ -136,12 +136,13 @@ def on_shutdown():
 
 @app.exception_handler(RequestValidationError)
 def validation_exception_handler(request: Request, exc: RequestValidationError):
-    return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        content=jsonable_encoder(
-            {"detail": validation_error_detail(exc.errors(), request_id(request))}
-        ),
-    )
+    errors = exc.errors()
+    detail = validation_error_detail(errors, request_id(request))
+    if request.url.path.startswith("/api/admin-management"):
+        logger.warning("Admin validation request_id=%s method=%s fields=%s types=%s",
+                       detail["request_id"], request.method, list(detail["fields"]),
+                       [e.get("type") for e in errors])
+    return JSONResponse(status_code=422, content=jsonable_encoder({"detail": detail}))
 
 
 @app.exception_handler(Exception)

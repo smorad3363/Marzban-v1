@@ -13,8 +13,10 @@ export type FilterType = {
   offset?: number;
   sort: string;
   admin?: string;
+  origin?: string;
   online?: boolean;
   status?: "active" | "disabled" | "limited" | "expired" | "on_hold";
+  access_group_id?: number;
   plan_id?: number;
   without_plan?: boolean;
   trial?: boolean;
@@ -52,6 +54,8 @@ type DashboardStateType = {
     page: number;
     page_size: number;
     pages: number;
+    origins?: Record<string,{kind:string;name:string}>;
+    creators?: Record<string,string>;
     plan_meta: Record<string, UserPlanMeta | null>;
   };
   inbounds: Inbounds;

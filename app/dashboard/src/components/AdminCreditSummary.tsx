@@ -69,9 +69,9 @@ export const AdminCreditSummary: FC = () => {
             <Text color="var(--panel-text-muted)" fontSize="xs" mt={2}>{account.own_users} مستقیم · {account.subtree_users} با زیرمجموعه‌ها</Text>
           </Box>
           <Box p={{ base: 4, md: 5 }} borderTopWidth={{ base: "1px", md: 0 }} borderColor="var(--panel-border)">
-            <Text color="var(--panel-text-muted)" fontSize="xs" fontWeight="600">اعتبار تمدید باقی‌مانده</Text>
-            <Text color="var(--panel-text)" fontSize="2xl" fontWeight="700" mt={2}>{account.renewal_remaining === null ? "نامحدود" : String(account.renewal_remaining)}</Text>
-            <Text color="var(--panel-text-muted)" fontSize="xs" mt={2}>{account.renewal_enabled ? "تمدید فعال است" : "تمدید بسته است"}</Text>
+            <Text color="var(--panel-text-muted)" fontSize="xs" fontWeight="600">سهمیه تست باقی‌مانده</Text>
+            <Text color="var(--panel-text)" fontSize="2xl" fontWeight="700" mt={2}>{account.trial_quota.toLocaleString("fa-IR")}</Text>
+            <Text color="var(--panel-text-muted)" fontSize="xs" mt={2}>مشترک بین همه محصولات</Text>
           </Box>
         </SimpleGrid>
       </Card>

@@ -84,8 +84,16 @@ def options(db=Depends(get_db), admin=Depends(Admin.get_current)):
                 groups=pairs(G,G.name,F.group_id), plans=pairs(P,P.name,F.plan_id), owner=owner)
 
 
-def summary(root):
-    paid = F.category.in_(("paid", "time"))
+def commercial():
+    return (F.kind.in_(("create","form","renew","reserve"))
+            & ~F.category.in_(("trial","refund","unknown"))
+            & or_(F.retail > 0, F.retail.is_(None) & or_(
+                F.category.in_(("paid","time","metered")),
+                (F.category == "uncharged") & (F.tariff > 0))))
+
+
+def summary(root, owner=False):
+    paid = commercial()
     def total(expr, key):
         return func.coalesce(func.sum(expr), 0).label(key)
     def count(test, key):
@@ -96,7 +104,14 @@ def summary(root):
             total(F.refunded,"refund"), total(case((paid,F.volume),else_=0),"volume"),
             total(F.days,"days"),total(F.traffic,"traffic"),
             count(paid & (F.admin_id==root),"direct"),count(paid & (F.admin_id!=root),"children"),
-            count(F.incomplete,"incomplete"),func.count().label("events")]
+            count(F.incomplete,"incomplete"),func.count().label("events"),
+            total(case((paid, F.retail), else_=0), "retail_total"),
+            count(paid & (F.retail > 0), "confirmed"),
+            count((F.category=="uncharged") & F.retail.is_(None) & or_(F.tariff.is_(None), F.tariff==0), "unclassified"),
+            count(F.retail==0, "gifts"),
+            count(F.category.in_(("waived","free")) & F.retail.is_(None), "free_count"),
+            count(F.kind.in_(("create","form")) & ~F.category.in_(("refund","trial")), "issued")
+            ] + ([total(case((paid & F.retail.is_(None), F.tariff),else_=0),"estimated")] if owner else [])
 
 
 def timeline(q, interval, a, b):
@@ -134,7 +149,7 @@ def finance(db, ids, lo, hi, offset, limit, unit, direction, sort, excel=False):
              T.details["after_days"].as_integer(),literal(None),T.operation_type.like("time!_%",escape="!")),
         part(C,C.adjusted_admin_id,C.resource,C.delta,C.balance_before,C.balance_after,
              case((C.from_admin_id==C.adjusted_admin_id,C.to_admin_id),else_=C.from_admin_id),
-             C.resource.in_(("user_credit","traffic_credit","seat_credit")))
+             C.resource.in_(("days","user_credit","traffic_credit","seat_credit")))
     ).subquery()
     c = ledger.c
     from sqlalchemy.orm import aliased
@@ -156,7 +171,7 @@ def finance(db, ids, lo, hi, offset, limit, unit, direction, sort, excel=False):
         row.pop("peer")
     balance = db.query(func.sum(S.money_balance_toman),
         func.sum(case((S.money_balance_toman<0,-S.money_balance_toman),else_=0)),
-        func.sum(case((S.billing_mode=="USER_CREDIT",30*(func.coalesce(S.max_users,0)-func.coalesce(S.delegated_traffic,0))-S.spent_days),else_=0))
+        func.sum(case((S.billing_mode=="USER_CREDIT",30*(func.coalesce(S.max_users,0)-func.coalesce(S.delegated_traffic,0))+S.time_extra_days-S.delegated_extra_days-S.spent_days),else_=0))
         ).filter(S.admin_id.in_(ids)).one()
     return dict(rows=rows,total=q.count(),balance=[int(n or 0) for n in balance])
 
@@ -181,7 +196,7 @@ def report(period: Literal["today","yesterday","week","month","quarter","custom"
         if value:
             base=base.filter(key==value)
     q = base.filter(F.created_at>=lo,F.created_at<hi)
-    metrics = summary(root)
+    metrics = summary(root, owner)
     if overview and not excel:
         return {"current": dict(q.with_entities(*metrics).one()._mapping)}
     def aggregate(by, ranking=False):
@@ -216,7 +231,7 @@ def report(period: Literal["today","yesterday","week","month","quarter","custom"
         return workbook(table,owner)
     def subtotal(cond, label, value=1):
         return func.coalesce(func.sum(case((cond,value),else_=0)),0).label(label)
-    paid = F.category.in_(("paid","time"))
+    paid = commercial()
     breakdown = [
         subtotal(paid & (F.kind=="reserve"), "reserved"),
         subtotal(F.category=="trial", "trials"),
@@ -237,5 +252,5 @@ def report(period: Literal["today","yesterday","week","month","quarter","custom"
                   rows=[dict(r._mapping) for r in table.offset(offset).limit(limit)],
                   total=current["events"] if view=="all" else q.with_entities(func.count(sa.distinct(count_key))).scalar())
     for by in ("admin","product"):
-        result[by]=[dict(r._mapping) for r in aggregate(by, ranking=True).having((func.sum(F.charged)>0) | (func.sum(F.days)>0)).order_by(sa.desc("net"),sa.desc("days"),"key").limit(5)]
+        result[by]=[dict(r._mapping) for r in aggregate(by, ranking=True).having((func.sum(F.charged)>0) | (func.sum(F.days)>0) | (func.sum(case((commercial(),1),else_=0))>0)).order_by(sa.desc("net"),sa.desc("days"),"key").limit(5)]
     return result

@@ -385,7 +385,7 @@ def effective_plans_query(db: Session, actor: Admin):
         and not db.query(AdminPlanCategoryAccess).filter_by(admin_id=actor.id).first()
     ):
         # Legacy open sale applies only to offers without category or grants.
-        public = and_(AdminUserPlan.category_id.is_(None), ~exists().where(
+        public = and_(settings.access_group_ids is None, AdminUserPlan.category_id.is_(None), ~exists().where(
             AdminUserPlanAccess.plan_id == AdminUserPlan.id))
     else:
         public = False
@@ -431,6 +431,14 @@ def assignable_offers(db, actor):
             .join(PlanTariff, PlanTariff.id == AdminUserPlan.id)
             .join(AdminUserPlanVersion, AdminUserPlanVersion.id == AdminUserPlan.current_version_id)
             .filter(AdminUserPlan.id.in_(visible)).order_by(AdminUserPlan.id).all())
+
+
+def grant_default_offers(db, actor, target, settings):
+    from app.utils import access_groups
+    groups = {g.id for g in access_groups.list_groups(db, target)}
+    ids = [p.id for p, tariff, version in assignable_offers(db, actor)
+           if tariff.access_group_id in groups and (version.data_limit or version.concurrent_user_limit)]
+    replace_sale_selection(db, actor, target, settings, ids)
 
 
 def replace_sale_selection(db, actor, target, settings, ids):
@@ -701,6 +709,36 @@ def _redact_usage(response: UserResponse, visible: bool) -> UserResponse:
     return response
 
 
+def _reset_candidates(db, users, actor, policies):
+    """Batch UI permissions for an already scoped page. Writes recheck under lock."""
+    if actor is None or not users:
+        return set()
+    owner = admin_hierarchy.is_owner(db, actor)
+    allowed = {aid for aid, policy in policies.items() if policy and policy.billing_mode == "USED_TRAFFIC"
+               and (owner or not policy.prevent_user_reset)}
+    if not allowed:
+        return set()
+    if not owner and admin_hierarchy.hierarchy_enabled(db):
+        manager = db.get(MarzhelpAdminSettings, actor.id)
+        if not manager or manager.prevent_user_reset:
+            return set()
+        blocked = (db.query(AdminHierarchy.descendant_id)
+                   .join(MarzhelpAdminSettings, MarzhelpAdminSettings.admin_id == AdminHierarchy.ancestor_id)
+                   .filter(AdminHierarchy.descendant_id.in_(allowed),
+                           AdminHierarchy.ancestor_id != admin_hierarchy.owner_id(db),
+                           MarzhelpAdminSettings.prevent_user_reset.is_(True)))
+        allowed.difference_update(aid for aid, in blocked)
+    ids = {u.id for u in users if u.admin_id in allowed and u.data_limit and u.next_plan is None}
+    if not ids:
+        return set()
+    latest = (db.query(func.max(UserPlanAssignment.id))
+              .filter(UserPlanAssignment.user_id.in_(ids), UserPlanAssignment.operation_type != "reserve")
+              .group_by(UserPlanAssignment.user_id))
+    trials = db.query(UserPlanAssignment.user_id).filter(
+        UserPlanAssignment.id.in_(latest), UserPlanAssignment.is_trial.is_(True))
+    return ids.difference(uid for uid, in trials)
+
+
 def scoped_user_response(
     db: Session, user: User, *, actor: Admin | None = None
 ) -> UserResponse:
@@ -711,6 +749,8 @@ def scoped_user_response(
     if actor is not None and user.admin_id is not None:
         settings = db.get(MarzhelpAdminSettings, user.admin_id)
         response.owner_billing_mode = settings.billing_mode if settings else None
+        response.manual_refund_enabled = bool(settings and settings.manual_refund_enabled)
+        response.can_reset_usage = user.id in _reset_candidates(db, [user], actor, {user.admin_id: settings})
     return _redact_usage(response, usage_is_visible(db, actor))
 
 
@@ -719,13 +759,17 @@ def scoped_user_responses(
 ) -> list[UserResponse]:
     scopes = subscription_host_scopes(db, users)
     visible = usage_is_visible(db, actor)
-    modes = dict(db.query(MarzhelpAdminSettings.admin_id, MarzhelpAdminSettings.billing_mode).filter(
+    modes = {s.admin_id: s for s in db.query(MarzhelpAdminSettings).filter(
         MarzhelpAdminSettings.admin_id.in_({u.admin_id for u in users if u.admin_id is not None})
-    ).all()) if actor is not None and users else {}
+    ).all()} if actor is not None and users else {}
+    resettable = _reset_candidates(db, users, actor, modes)
     responses = []
     for user in users:
         response = UserResponse.model_validate(user, context={"host_scope": scopes[user.id]})
-        response.owner_billing_mode = modes.get(user.admin_id)
+        settings = modes.get(user.admin_id)
+        response.owner_billing_mode = settings.billing_mode if settings else None
+        response.manual_refund_enabled = bool(settings and settings.manual_refund_enabled)
+        response.can_reset_usage = user.id in resettable
         responses.append(_redact_usage(response, visible))
     return responses
 
@@ -862,7 +906,7 @@ def create_user_from_plan(
         db.add(assignment)
         db.flush()
         from app.utils import group_billing, owner_pricing
-        if settings.billing_mode == "USED_TRAFFIC":
+        if version.data_limit and settings.billing_mode == "USED_TRAFFIC":
             user.duration_multiplier_basis_points = owner_pricing.duration_multiplier_basis_points(version.duration_days)
         billing = group_billing.plan_event(db, beneficiary, version, access_group_id, "create", idempotency_key, user.id, trial=plan.is_trial)
         if not waive_purchase and billing is None:
@@ -1010,9 +1054,9 @@ def _renew_user_from_plan_once(
                 db, actor=actor, buyer=owner_account, user=user, destination=offer)
 
     if plan.is_trial:
-        latest = db.query(UserPlanAssignment).filter_by(user_id=user.id).order_by(UserPlanAssignment.id.desc()).first()
-        if latest is None or not latest.is_trial:
-            raise admin_hierarchy.HierarchyError("trial_renewal_forbidden", "A paid User cannot be renewed with a free Trial")
+        raise admin_hierarchy.HierarchyError("trial_renewal_forbidden", "Choose a commercial plan")
+    from app.utils import trials
+    previous_trial = trials.active_trial(db, user.id)
     version = db.get(AdminUserPlanVersion, plan.current_version_id)
     settings = (
         db.query(MarzhelpAdminSettings)
@@ -1028,10 +1072,6 @@ def _renew_user_from_plan_once(
         admin_billing.strategy_for(settings).validate_plan(version.concurrent_user_limit)
     except admin_billing.BillingModeError as exc:
         raise admin_hierarchy.HierarchyError(exc.code, str(exc)) from exc
-    if not settings.renewal_enabled:
-        raise admin_hierarchy.HierarchyError("renewal_disabled", "Renewal is disabled")
-    if settings.renewal_remaining is not None and settings.renewal_remaining <= 0:
-        raise admin_hierarchy.HierarchyError("renewal_quota_exhausted", "Renewal quota is exhausted")
     if settings.max_user_duration_days and version.duration_days > settings.max_user_duration_days:
         raise admin_hierarchy.HierarchyError("duration_exceeded", "Plan duration exceeds user owner limit")
     if (
@@ -1057,11 +1097,7 @@ def _renew_user_from_plan_once(
     else:
         marzhelp_policy._validate_traffic_credit(db, settings)
 
-    if plan.is_trial:
-        from app.utils import trials
-        trials.consume_quota(db, owner_account, settings)
-    # Renewing before first use must not start the subscription clock.
-    was_waiting = user.status == UserStatus.on_hold and not user.expire
+    was_waiting = not user.expire and (user.status == UserStatus.on_hold or (user.status == UserStatus.disabled and user.on_hold_expire_duration is not None))
     first_use = user.online_at if was_waiting and user.online_at and user.online_at >= (user.last_status_change or user.created_at) else None
     if was_waiting and (first_use is not None or int(user.used_traffic or 0) > 0):
         first_use = first_use or datetime.now(timezone.utc).replace(tzinfo=None)
@@ -1075,7 +1111,7 @@ def _renew_user_from_plan_once(
         marzhelp_policy._validate_expiration(settings, None, pending_duration)
     user.form_duration_days = None
     from app.utils import group_billing, owner_pricing
-    user.duration_multiplier_basis_points = owner_pricing.duration_multiplier_basis_points(version.duration_days) if settings.billing_mode == "USED_TRAFFIC" else 10000
+    user.duration_multiplier_basis_points = owner_pricing.duration_multiplier_basis_points(version.duration_days) if version.data_limit and settings.billing_mode == "USED_TRAFFIC" else 10000
     if user.used_traffic:
         db.add(UserUsageResetLogs(user_id=user.id, used_traffic_at_reset=user.used_traffic))
     user.used_traffic = 0
@@ -1108,8 +1144,6 @@ def _renew_user_from_plan_once(
     ):
         settings.used_traffic = int(settings.used_traffic or 0) + int(version.data_limit or 0)
     marzhelp_policy.record_lifetime_created(settings, version.data_limit)
-    if settings.renewal_remaining is not None:
-        settings.renewal_remaining -= 1
     settings.renewals_used = int(settings.renewals_used or 0) + 1
     if mode == admin_billing.BillingMode.SEAT_CREDIT:
         marzhelp_policy.consume_seat_renewal(
@@ -1147,6 +1181,7 @@ def _renew_user_from_plan_once(
         )
         tariff_catalog.record_purchase(db, offer=offer, assignment=assignment,
                                        buyer=buyer, billing=billing)
+        trials.converted(db, previous_trial, settings, billing)
         db.commit()
         db.refresh(user)
         db.refresh(assignment)

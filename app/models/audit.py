@@ -5,6 +5,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class AuditLogResponse(BaseModel):
+    occurrences: int = 1
+    first_ip: bool = False
     id: int
     admin_id: Optional[int] = None
     admin_username: str

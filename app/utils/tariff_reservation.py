@@ -99,7 +99,7 @@ def reserve(db, *, actor, user_id, plan_id, access_group_id,
         admin_id=buyer.id, plan_id=plan_id).with_for_update().populate_existing().one_or_none()
     from app.utils import sales_policy
     sales_policy.require_plan(db, buyer, version, access_group_id, renewal=True)
-    price = sales_policy.sale_price(db, buyer, int(override.price_toman) if override else offer.price_toman)
+    price = sales_policy.sale_price(db, buyer, int(override.price_toman) if override else offer.price_toman, data_limit=version.data_limit)
     if offer.tariff_version.id != expected_tariff_version_id or price != expected_price_toman:
         catalog.fail("tariff_quote_conflict", "Reservation price changed; confirm again")
     settings = db.query(MarzhelpAdminSettings).filter_by(
@@ -111,10 +111,6 @@ def reserve(db, *, actor, user_id, plan_id, access_group_id,
     # Retired seat-credit mode has no prepaid reservation contract.
     if mode == admin_billing.BillingMode.SEAT_CREDIT:
         catalog.fail("tariff_reservation_billing_unavailable")
-    if not settings.renewal_enabled:
-        catalog.fail("renewal_disabled")
-    if settings.renewal_remaining is not None and settings.renewal_remaining <= 0:
-        catalog.fail("renewal_quota_exhausted")
     marzhelp_policy._validate_data_limit(settings, version.data_limit or None)
     marzhelp_policy._validate_subscription_mode(settings, version.data_limit or None,
                                                 version.concurrent_user_limit)
@@ -135,8 +131,6 @@ def reserve(db, *, actor, user_id, plan_id, access_group_id,
             db, settings, allocated_charge=int(version.data_limit or 0),
             unlimited_requested=version.data_limit == 0)
     marzhelp_policy.record_lifetime_created(settings, version.data_limit)
-    if settings.renewal_remaining is not None:
-        settings.renewal_remaining -= 1
     settings.renewals_used = int(settings.renewals_used or 0) + 1
     assignment = UserPlanAssignment(
         user_id=user.id, plan_id=plan_id, version_id=version.id,
@@ -151,7 +145,7 @@ def reserve(db, *, actor, user_id, plan_id, access_group_id,
     if billing and billing.get("buyer_price_toman",price) != price:
         catalog.fail("tariff_quote_conflict", "Reservation price changed; confirm again")
     if (price > 0 and not admin_hierarchy.is_owner(db, buyer)
-            and mode == admin_billing.BillingMode.ALLOCATED_TRAFFIC
+            and (mode == admin_billing.BillingMode.ALLOCATED_TRAFFIC or not version.data_limit)
             and settings.money_billing_enabled
             and (not billing or billing["charged_toman"] != price)):
         catalog.fail("tariff_reservation_billing_unavailable", "Paid reservation must be charged before activation")
@@ -215,6 +209,11 @@ def activate(db, user, row):
     user.on_hold_timeout = None
     sync_device_slots(db, user)
     user.allocated_usage_baseline = money_billing.usage_total(db, user)
+    from app.utils import trials
+    previous_trial = trials.active_trial(db, user.id)
+    if previous_trial is not None:
+        wallet = db.query(MarzhelpAdminSettings).filter_by(admin_id=purchase.buyer_admin_id).with_for_update().populate_existing().one()
+        trials.converted(db, previous_trial, wallet, purchase.billing_snapshot)
     activation = UserPlanAssignment(
         user_id=user.id, plan_id=version.plan_id, version_id=version.id,
         actor_admin_id=purchase.actor_admin_id, operation_type="reserve_activate",

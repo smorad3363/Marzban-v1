@@ -9,7 +9,7 @@ import { CreationErrorDetails } from "./RestrictionFollowup";
 import { queryClient } from "utils/react-query";
 import { formatBytes } from "utils/formatByte";
 
-type AvailableUserPlan = { id: number; name: string; data_limit: number; duration_days: number; price_toman: number; concurrent_user_limit: number | null };
+type AvailableUserPlan = { is_trial: boolean; id: number; name: string; data_limit: number; duration_days: number; price_toman: number; concurrent_user_limit: number | null };
 const randomUsername = () => `u_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 export const usePlanCreation = ({ isOpen, onClose, ownerAdmin, billingMode, username }: { isOpen: boolean; onClose: () => void; ownerAdmin?: string; billingMode?: AdminPolicy["billing_mode"]; username: string }) => {
   const [planId, setPlanId] = useState("");
@@ -32,28 +32,30 @@ export const usePlanCreation = ({ isOpen, onClose, ownerAdmin, billingMode, user
     const body = { username: username.trim(), plan_id: Number(planId), access_group_id: Number(groupId), status: "on_hold", idempotency_key: request.current.id };
     return ownerAdmin ? fetch("/users/from-plan", { method: "POST", body, query: { owner_admin: ownerAdmin, waive_purchase: priced && waivePurchase } }) : fetch("/users/from-plan", { method: "POST", body });
   }, {
-    onSuccess: () => { useDashboard.getState().refetchUsers(); ["account-summary", "users-summary", "dashboard-overview-v2", "admin-management", "assignable-admins"].forEach(key => queryClient.invalidateQueries(key)); toast({ title: "کاربر ساخته شد", status: "success", duration: 2200 }); onClose(); },
+    onSuccess: () => { useDashboard.getState().refetchUsers(); ["account-summary", "available-user-plans", "access-groups", "users-summary", "dashboard-overview-v2", "admin-management", "assignable-admins"].forEach(key => queryClient.invalidateQueries(key)); toast({ title: "کاربر ساخته شد", status: "success", duration: 2200 }); onClose(); },
   });
   const plan = plans.data?.find(i => i.id === Number(planId));
   const group = groups.data?.find(i => i.id === Number(groupId));
   const valid = /^[a-zA-Z0-9_]{3,32}$/.test(username.trim());
   const ready = Boolean(isOpen && plan && group && valid && !create.isLoading && !plans.isLoading && !groups.isLoading && !plans.isError && !groups.isError);
-  return { planId, setPlanId, groupId, setGroupId, waivePurchase, setWaivePurchase, priced, quotaOnly, ownerAdmin, plans, groups, create, plan, ready, submit: () => { if (ready) create.mutate(); } };
+  return { remaining: account.data?.trial_quota, missingRates: account.data?.missing_usage_rates || [], planId, setPlanId, groupId, setGroupId, waivePurchase, setWaivePurchase, priced, quotaOnly, ownerAdmin, plans, groups, create, plan, ready, submit: () => { if (ready) create.mutate(); } };
 };
 
 export const PlanCreationFields = ({ state }: { state: ReturnType<typeof usePlanCreation> }) => {
   const { planId, setPlanId, groupId, setGroupId, waivePurchase, setWaivePurchase, priced, quotaOnly, ownerAdmin, plans, groups, create, plan } = state;
   return <Stack spacing={3}>
       {create.isError && <Alert status="error" alignItems="start"><AlertIcon/><Stack spacing={1}><Text fontWeight="600">ساخت کاربر انجام نشد</Text><CreationErrorDetails error={create.error}/></Stack></Alert>}
+      {!!state.missingRates.length && <Alert status="warning"><AlertIcon />نرخ مصرف حجمی برای {state.missingRates.join("، ")} ثبت نشده است. از مالک بخواهید نرخ را تعیین کند.</Alert>}
       {(plans.isError || groups.isError) && <Alert status="error"><AlertIcon />دریافت گزینه‌ها انجام نشد.<Button size="sm" onClick={() => { plans.refetch(); groups.refetch(); }}>تلاش مجدد</Button></Alert>}
       <HStack align="start" flexWrap="wrap" spacing={0} gap={3}>
       <FormControl isRequired flex="1 1 12rem" minW={0}><FormLabel>گروه دسترسی</FormLabel><Select value={groupId} isDisabled={groups.isLoading || create.isLoading} onChange={e => { setPlanId(""); setGroupId(e.target.value); }}><option value="">{groups.isLoading ? "در حال دریافت…" : "انتخاب مسیر اتصال"}</option>{groups.data?.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}</Select></FormControl>
       {!groups.isLoading && !groups.isError && !groups.data?.length && <Alert status="warning" flex="1 0 100%"><AlertIcon />گروه دسترسی موجود نیست؛ ابتدا یک گروه مجاز تعریف کنید.</Alert>}
-      <FormControl isRequired flex="1 1 13rem" minW={0}><FormLabel>پلن</FormLabel><Select value={planId} isDisabled={!groupId || plans.isLoading || create.isLoading} onChange={e => setPlanId(e.target.value)}><option value="">{!groupId ? "ابتدا گروه را انتخاب کنید" : plans.isLoading ? "در حال دریافت…" : "انتخاب پلن"}</option>{plans.data?.map(i => <option key={i.id} value={i.id}>{i.name}{priced ? ` · ${i.price_toman.toLocaleString("fa-IR")} تومان` : ""}</option>)}</Select></FormControl>
+      <FormControl isRequired flex="1 1 13rem" minW={0}><FormLabel>پلن</FormLabel><Select value={planId} isDisabled={!groupId || plans.isLoading || create.isLoading} onChange={e => setPlanId(e.target.value)}><option value="">{!groupId ? "ابتدا گروه را انتخاب کنید" : plans.isLoading ? "در حال دریافت…" : "انتخاب پلن"}</option>{plans.data?.map(i => <option key={i.id} value={i.id}>{i.name}{priced || (!i.data_limit && !quotaOnly) ? ` · ${i.price_toman.toLocaleString("fa-IR")} تومان` : ""}</option>)}</Select></FormControl>
       {!!groupId && !plans.isLoading && !plans.isError && !plans.data?.length && <Text role="status" flex="1 0 100%">تعرفه قابل خرید برای این گروه وجود ندارد</Text>}
       {ownerAdmin && priced && <FormControl flex="1 1 9rem" minW={0}><FormLabel>حسابداری ساخت</FormLabel><Select value={waivePurchase ? "free" : "paid"} isDisabled={create.isLoading} onChange={e => setWaivePurchase(e.target.value === "free")}><option value="paid">طبق تعرفه</option><option value="free">رایگان</option></Select></FormControl>}
       </HStack>
-      {plan && <Box role="status" p={3} bg="var(--panel-nested)" borderRadius="10px"><HStack justify="space-between" flexWrap="wrap"><Text>{plan.duration_days.toLocaleString("fa-IR")} روز · {plan.data_limit ? String(formatBytes(plan.data_limit)) : "حجم نامحدود · "+(plan.concurrent_user_limit??1).toLocaleString("fa-IR")+" کاربر همزمان"}</Text>{quotaOnly&&<Text>{(plan.duration_days*(plan.concurrent_user_limit??1)/30).toLocaleString("fa-IR")} اعتبار زمانی</Text>}{priced && <Text fontWeight="500" sx={{fontVariantNumeric:"tabular-nums"}}>{(priced && waivePurchase ? 0 : plan.price_toman).toLocaleString("fa-IR")} تومان</Text>}</HStack></Box>}
+      {plan?.is_trial && <Text fontSize="sm">تست رایگان از اولین اتصال · کسر یک سهم از سهمیه مشترک{!ownerAdmin && state.remaining != null ? " · مانده " + state.remaining.toLocaleString("fa-IR") : ""}</Text>}
+      {plan && <Box role="status" p={3} bg="var(--panel-nested)" borderRadius="10px"><HStack justify="space-between" flexWrap="wrap"><Text>{plan.duration_days.toLocaleString("fa-IR")} روز · {plan.data_limit ? String(formatBytes(plan.data_limit)) : "حجم نامحدود · "+(plan.concurrent_user_limit??1).toLocaleString("fa-IR")+" کاربر همزمان"}</Text>{quotaOnly&&<Text>{(plan.duration_days*(plan.concurrent_user_limit??1)/30).toLocaleString("fa-IR")} اعتبار زمانی</Text>}{(priced || (!plan.data_limit && !quotaOnly)) && <Text fontWeight="500" sx={{fontVariantNumeric:"tabular-nums"}}>{(priced && waivePurchase ? 0 : plan.price_toman).toLocaleString("fa-IR")} تومان{!plan.data_limit && " · بدون هزینه مصرف"}</Text>}</HStack></Box>}
   </Stack>;
 };
 

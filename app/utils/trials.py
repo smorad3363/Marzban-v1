@@ -26,8 +26,8 @@ MAX_CLEANUP_BATCH = 500
 
 
 def require_eligible(db: Session, target: Admin, settings: MarzhelpAdminSettings) -> None:
-    if not admin_hierarchy.is_owner(db, target) and billing_mode(settings) not in {BillingMode.ALLOCATED_TRAFFIC, BillingMode.USER_CREDIT}:
-        raise admin_hierarchy.HierarchyError("trial_billing_mode_forbidden", "Trial quota is available only for Plan and Allocated Traffic Admins")
+    if not admin_hierarchy.is_owner(db, target) and billing_mode(settings) not in {BillingMode.ALLOCATED_TRAFFIC, BillingMode.USED_TRAFFIC, BillingMode.USER_CREDIT}:
+        raise admin_hierarchy.HierarchyError("trial_billing_mode_forbidden", "Trial quota requires a supported account")
 
 
 def consume_quota(db: Session, target: Admin, settings: MarzhelpAdminSettings) -> None:
@@ -206,8 +206,38 @@ def _normalized_cutoff(value: datetime) -> datetime:
     return value
 
 
+def active_trial(db, user_id):
+    last = (db.query(UserPlanAssignment)
+            .filter(UserPlanAssignment.user_id == user_id, UserPlanAssignment.operation_type != "reserve")
+            .order_by(UserPlanAssignment.id.desc()).first())
+    return last if last is not None and last.is_trial else None
+
+
+def converted(db, trial, settings, billing):
+    if trial is None or not billing or not (billing.get("charged_toman") or billing.get("settlement") == "usage"):
+        return
+    before = int(settings.trial_quota or 0)
+    if before >= int(settings.trial_quota_limit or 0) or not settings.trials_used:
+        return
+    # The caller locks the user and wallet; the key also prevents a duplicate credit.
+    key = f"trial-convert:{trial.id}"
+    if db.query(AdminCreditTransfer.id).filter_by(idempotency_key=key).first():
+        return
+    settings.trial_quota = before + 1
+    settings.trials_used -= 1
+    db.add(AdminCreditTransfer(actor_admin_id=settings.admin_id, adjusted_admin_id=settings.admin_id,
+        to_admin_id=settings.admin_id, resource="trial_quota", operation_type="trial_conversion",
+        amount=1, delta=1, balance_before=before, balance_after=before+1, idempotency_key=key,
+        note="Trial converted to commercial plan"))
+    db.flush()
+    from app.utils.admin_alerts import sync_settings
+    sync_settings(db, [settings])
+
+
 def cleanup_query(db: Session, actor: Admin, expired_before: datetime):
     cutoff = _normalized_cutoff(expired_before)
+    from sqlalchemy.orm import aliased
+    later = aliased(UserPlanAssignment)
     query = db.query(User).join(
         UserPlanAssignment,
         and_(
@@ -216,6 +246,8 @@ def cleanup_query(db: Session, actor: Admin, expired_before: datetime):
             UserPlanAssignment.is_trial.is_(True),
         ),
     ).filter(
+        ~exists().where(and_(later.user_id == User.id, later.id > UserPlanAssignment.id,
+                            later.operation_type != "reserve", later.is_trial.is_(False))),
         User.expire.is_not(None),
         User.expire <= int(cutoff.replace(tzinfo=timezone.utc).timestamp()),
     )
@@ -300,3 +332,41 @@ def cleanup(
     operation.deleted_usernames = usernames
     db.flush()
     return operation, True
+
+
+def period_start(today):
+    from datetime import timedelta
+    import jdatetime
+    for offset in range(12):
+        day = today - timedelta(days=offset)
+        j = jdatetime.date.fromgregorian(date=day)
+        if j.day in (10, 20, 30) or (j.month == 12 and j.day == 29 and not j.isleap()):
+            return day
+    raise RuntimeError("Missing trial period")
+
+
+def refresh_period(db, today=None):
+    from zoneinfo import ZoneInfo
+    from app.db.models import MarzhelpRuntimeSetting
+    from app.utils.admin_alerts import sync_settings
+    boundary = period_start(today or datetime.now(ZoneInfo("Asia/Tehran")).date()).isoformat()
+    key = "trial_quota_period"
+    marker = db.query(MarzhelpRuntimeSetting).filter_by(setting_name=key).with_for_update().one_or_none()
+    if marker is None:
+        db.add(MarzhelpRuntimeSetting(setting_name=key, setting_value=boundary))
+        db.flush()
+        return 0
+    if marker.setting_value >= boundary:
+        return 0
+    rows = (db.query(MarzhelpAdminSettings)
+            .filter(or_(MarzhelpAdminSettings.trials_used != 0,
+                        MarzhelpAdminSettings.trial_quota != MarzhelpAdminSettings.trial_quota_limit))
+            .order_by(MarzhelpAdminSettings.admin_id).with_for_update().populate_existing().all())
+    for row in rows:
+        row.trial_quota = row.trial_quota_limit
+        row.trials_used = 0
+    marker.setting_value = boundary
+    db.flush()
+    if rows:
+        sync_settings(db, rows)
+    return len(rows)

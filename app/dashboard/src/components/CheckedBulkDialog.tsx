@@ -11,16 +11,16 @@ import { localizedApiError } from "utils/apiError";
 
 type InitialAction = { operation: BulkUserOperation; labelKey: string; kind: string; destructive?: boolean };
 type Action = { operation: BulkUserOperation; amount?: number };
-type Props = { users: User[]; action: InitialAction | null; isOpen: boolean; onClose: () => void; onSuccess: () => void };
+type Props = { editable?:boolean; users: User[]; action: InitialAction | null; isOpen: boolean; onClose: () => void; onSuccess: () => void };
 
 const operations: Array<{ value: BulkUserOperation; label: string; amount: "none" | "traffic" | "days" }> = [
-  { value: "activate", label: "Activate", amount: "none" },
-  { value: "deactivate", label: "Deactivate", amount: "none" },
-  { value: "add_data", label: "Add traffic", amount: "traffic" },
-  { value: "subtract_data", label: "Subtract traffic", amount: "traffic" },
-  { value: "add_days", label: "Add days", amount: "days" },
-  { value: "subtract_days", label: "Subtract days", amount: "days" },
-  { value: "delete", label: "Delete", amount: "none" },
+  { value: "activate", label: "فعال‌سازی", amount: "none" },
+  { value: "deactivate", label: "غیرفعال‌سازی", amount: "none" },
+  { value: "add_data", label: "افزایش حجم", amount: "traffic" },
+  { value: "subtract_data", label: "کاهش حجم", amount: "traffic" },
+  { value: "add_days", label: "افزایش زمان", amount: "days" },
+  { value: "subtract_days", label: "کاهش زمان", amount: "days" },
+  { value: "delete", label: "حذف", amount: "none" },
 ];
 const units = { MB: 1024 ** 2, GB: 1024 ** 3, TB: 1024 ** 4 } as const;
 
@@ -33,7 +33,7 @@ const compatible = (selected: BulkUserOperation[], candidate: BulkUserOperation)
   return true;
 };
 
-export const CheckedBulkDialog: FC<Props> = ({ users, action, isOpen, onClose, onSuccess }) => {
+export const CheckedBulkDialog: FC<Props> = ({ editable, users, action, isOpen, onClose, onSuccess }) => {
   const { i18n } = useTranslation();
   const toast = useToast();
   const [selected, setSelected] = useState<BulkUserOperation[]>([]);
@@ -99,10 +99,10 @@ export const CheckedBulkDialog: FC<Props> = ({ users, action, isOpen, onClose, o
   return <Modal isOpen={isOpen} onClose={busy ? () => undefined : onClose} isCentered size="xl">
     <ModalOverlay bg="var(--panel-overlay)" backdropFilter="blur(6px)" />
     <ModalContent dir={i18n.dir()} mx={3}>
-      <ModalHeader>Bulk actions · {users.length} selected</ModalHeader><ModalCloseButton isDisabled={busy} />
+      <ModalHeader>عملیات گروهی · {users.length} کاربر</ModalHeader><ModalCloseButton isDisabled={busy} />
       <ModalBody><Stack as="fieldset" disabled={busy || !!execution.current} minW={0} spacing={5}>
         <SimpleGrid columns={{ base: 1, sm: 2 }} gap={2}>
-          {operations.map((item) => <Checkbox key={item.value} minH="44px" p={2} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="10px"
+          {operations.filter(i=>editable||i.amount==="none").map((item) => <Checkbox key={item.value} minH="44px" p={2} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="10px"
             isChecked={selected.includes(item.value)}
             isDisabled={!selected.includes(item.value) && !compatible(selected, item.value)}
             onChange={(event) => setSelected((current) => event.target.checked ? [...current, item.value] : current.filter((value) => value !== item.value))}>

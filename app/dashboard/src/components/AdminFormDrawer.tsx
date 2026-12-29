@@ -20,7 +20,7 @@ type BillingMode = NonNullable<AdminPolicy["billing_mode"]>;
 type UserCreationMode = "FORM_ONLY" | "PLAN_ONLY" | "BOTH";
 
 const billingLabels: Record<BillingMode, { title: string; help: string }> = {
-  USED_TRAFFIC: { title: "بر اساس حجم مصرفی", help: "اعتبار با مصرف واقعی کاربران این شاخه کم می‌شود." },
+  USED_TRAFFIC: { title: "بر اساس حجم مصرفی", help: "حجمی بر اساس مصرف واقعی و نامحدود با قیمت ثابت پلن محاسبه می‌شود." },
   ALLOCATED_TRAFFIC: { title: "بر اساس حجم ساخته‌شده", help: "هزینه ساخت و تمدید از کیف پول تومانی کسر می‌شود." },
   USER_CREDIT: { title: "اعتبار زمانی", help: "هر کاربر همزمان برای ۳۰ روز، یک اعتبار مصرف می‌کند." },
 };
@@ -28,7 +28,6 @@ const billingLabels: Record<BillingMode, { title: string; help: string }> = {
 const canonicalOwnerBillingModes: BillingMode[] = [
   "USED_TRAFFIC",
   "ALLOCATED_TRAFFIC",
-  "USER_CREDIT",
 ];
 
 const accessPolicyOptions = [
@@ -38,7 +37,7 @@ const accessPolicyOptions = [
 
 const emptyPolicy = (): AdminPolicy => ({
   billing_mode: "USED_TRAFFIC", total_traffic: null, expiry_date: null, access_group_ids: [],
-  financial_limits_enabled: true, financial_freeze_percent: 10, financial_disable_percent: 40,
+  financial_limits_enabled: true, financial_freeze_percent: 10, financial_disable_percent: 20,
   money_billing_enabled: true, money_balance_toman: 0, used_traffic_price_per_gib_toman: null,
   user_limit: null, max_users: null, device_capacity_limit: null,
   admin_traffic_warning_percent: 80, sudo_traffic_warning_percent: 80,
@@ -49,7 +48,7 @@ const emptyPolicy = (): AdminPolicy => ({
   ],
   view_full_client_ip: true, max_user_duration_days: null,
   calculate_volume: "used_traffic", prevent_user_creation: false,
-  prevent_user_deletion: false, prevent_user_reset: true,
+  prevent_user_deletion: false, prevent_user_reset: false,
   prevent_revoke_subscription: false, prevent_unlimited_traffic: false,
 });
 
@@ -98,7 +97,7 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
   const groupsQuery = useQuery<AccessGroup[], Error>(
     "access-groups", () => fetch("/access-groups"), { enabled: isOpen, staleTime: 15000 }
   );
-  type Offer = { id:number; group_id:number; name:string; unlimited:boolean; assigned:boolean };
+  type Offer = { id:number; group_id:number; name:string; unlimited:boolean; missing_rate?:boolean; assigned:boolean };
   const offersQuery = useQuery<{offers: Offer[]; groups:number[]}, Error>(
     ["admin-sale-options",admin?.username || "new"],
     () => fetch("/admin-management/sale-options", {query:admin ? {target:admin.username} : {}}),
@@ -110,7 +109,7 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
       setForm({
         username: admin.username, password: "", is_sudo: admin.is_sudo,
         role: "ADMIN", telegram_id: admin.telegram_id, phone: admin.phone,
-        discord_webhook: admin.discord_webhook, policy: { ...admin.policy },
+        discord_webhook: admin.discord_webhook, policy: { ...admin.policy, max_users:admin.time_limit_days!=null?admin.time_limit_days/30:admin.policy.max_users },
         plan_category_ids: admin.plan_category_ids ?? [], plan_prices: admin.plan_prices, initial_money_credit_toman: 0,
         user_creation_mode: admin.user_creation_mode,
         can_manage_plans: admin.can_manage_plans,
@@ -216,11 +215,11 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
     setForm((current) => ({
       ...current,
       initial_money_credit_toman: mode === "USER_CREDIT" ? 0 : current.initial_money_credit_toman,
-      user_creation_mode: parentFormOnly ? "FORM_ONLY" : mode === "USED_TRAFFIC" && bothAllowed ? "BOTH" : "PLAN_ONLY",
+      user_creation_mode: parentFormOnly ? "FORM_ONLY" : "PLAN_ONLY",
       can_manage_plans: false,
       can_create_allocated_children: mode === "USED_TRAFFIC" && current.can_create_allocated_children,
       policy: {
-        ...current.policy, billing_mode: mode,
+        ...current.policy, billing_mode: mode, prevent_user_reset: mode !== "USED_TRAFFIC",
         access_group_ids: [],
         all_inbounds: capabilitiesQuery.data?.all_inbounds ?? true,
         allowed_inbounds: capabilitiesQuery.data?.allowed_inbounds || [],
@@ -228,7 +227,7 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
         allowed_user_limits: capabilitiesQuery.data?.allowed_user_limits || [],
         calculate_volume: mode === "ALLOCATED_TRAFFIC" ? "created_traffic" : "used_traffic",
         total_traffic: null, max_users: null, device_capacity_limit: null,
-        allowed_subscription_modes: mode === "USER_CREDIT" ? ["unlimited_traffic_limited_devices"] : mode === "ALLOCATED_TRAFFIC" ? ["limited_traffic_unlimited_devices","limited_traffic_limited_devices"] : emptyPolicy().allowed_subscription_modes,
+        allowed_subscription_modes: mode === "USER_CREDIT" ? ["unlimited_traffic_limited_devices"] : emptyPolicy().allowed_subscription_modes,
       },
     }));
   };
@@ -244,10 +243,10 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
   const groups = groupsQuery.data || [];
   const selectedGroups = form.policy.access_group_ids ?? offersQuery.data?.groups ?? [];
   const usesPlans = normalizedCreationMode !== "FORM_ONLY";
-  const offers = (offersQuery.data?.offers || []).filter(p => mode === "USED_TRAFFIC" || p.unlimited === (mode === "USER_CREDIT"));
+  const offers = (offersQuery.data?.offers || []).filter(p => mode !== "USER_CREDIT" || p.unlimited);
   const chosen = picked ?? offers.filter(o => o.assigned).map(o => o.id);
   const saleIds = offers.filter(o => selectedGroups.includes(o.group_id) && chosen.includes(o.id)).map(o => o.id);
-  const replaceSelection = !isEditing || picked !== null;
+  const replaceSelection = isEditing && picked !== null;
   const toggleOffers = (ids:number[], enabled:boolean) =>
     setPicked(enabled ? [...new Set([...chosen,...ids])] : chosen.filter(id => !ids.includes(id)));
   const toggleGroup = (id:number, checked:boolean, ids:number[]) => {
@@ -255,20 +254,32 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
     if (usesPlans) toggleOffers(ids, checked);
   };
   const showWarning = (title: string) => { setSaveError(title); return false; };
+
+  const remaining=capabilitiesQuery.data?.admin_creation_remaining;
+  const requested=1+(form.can_create_admins?(form.admin_creation_limit??0):0);
+  const oldDays=admin?.time_limit_days??(admin?.policy.max_users!=null?admin.policy.max_users*30:null);
+  const days=Math.round(Number(form.policy.max_users)*30);
+  const effectiveModes = isEditing || !capabilitiesQuery.data?.allowed_subscription_modes?.length
+          ? form.policy.allowed_subscription_modes
+          : form.policy.allowed_subscription_modes.filter(m=>capabilitiesQuery.data?.allowed_subscription_modes.includes(m));
   const validate = () => {
     if (!form.username.trim()) return showWarning("نام کاربری را وارد کنید");
     if (!isEditing && !form.password) return showWarning(t("admins.passwordRequired"));
     if (form.phone && !/^09\d{9}$/.test(form.phone)) return showWarning("شماره تلفن باید با فرمت 09xxxxxxxxx باشد");
     if (!isEditing && !billingMode) return showWarning("نوع حساب فرزند را انتخاب کنید");
-    if (mode === "USER_CREDIT" && (!isEditing || form.policy.max_users !== admin?.policy.max_users) && (!Number.isInteger(form.policy.max_users) || Number(form.policy.max_users) < (isEditing && admin?.policy.max_users != null ? 0 : 1))) return showWarning("اعتبار ماهانه را وارد کنید");
+    if(mode==="USER_CREDIT"&&!(isEditing&&oldDays==null&&form.policy.max_users==null)&&(form.policy.max_users==null||days<(isEditing&&oldDays!=null?0:1)||Math.abs(days-Number(form.policy.max_users)*30)>0.000001))return showWarning("اعتبار باید معادل تعداد روز کامل باشد؛ برای نمونه ۱٫۵ نفرماه برابر ۴۵ روز است");
+
+    if(!isEditing&&remaining!=null&&(requested>remaining||(form.can_create_admins&&form.admin_creation_limit==null)))return showWarning("سهمیه ساخت یا واگذاری کافی نیست");
     if (!allowedCreationModes.includes(normalizedCreationMode)) return showWarning("روش ساخت کاربر با دسترسی والد سازگار نیست");
-    if (replaceSelection && !selectedGroups.length) return showWarning("گروه دسترسی را انتخاب کنید");
-    if (replaceSelection && usesPlans && (!offersQuery.isSuccess || !saleIds.length)) return showWarning("حداقل یک پلن مجاز انتخاب کنید");
+    if (replaceSelection && !groupsQuery.isSuccess) return showWarning("گروه‌ها هنوز بارگذاری نشده‌اند");
+    if (replaceSelection && usesPlans && !offersQuery.isSuccess) return showWarning("پلن‌ها هنوز بارگذاری نشده‌اند");
 
     if (!isEditing && form.initial_money_credit_toman < 0) return showWarning("اعتبار اولیه نامعتبر است");
     if (!form.policy.all_inbounds && !form.policy.allowed_inbounds.length) return showWarning(t("admins.selectInboundRequired"));
     if (!form.policy.all_user_limits && !form.policy.allowed_user_limits.length) return showWarning(t("admins.selectUserLimitRequired"));
-    if (!form.policy.allowed_subscription_modes.length) return showWarning(t("admins.selectSubscriptionModeRequired"));
+    if (!effectiveModes.length) return showWarning("نوع حساب انتخابی با اشتراک‌های مجاز مدیر بالادست سازگار نیست. نوع حساب را تغییر دهید یا دسترسی مدیر بالادست را بررسی کنید.");
+    const {financial_freeze_percent: freeze = 10, financial_disable_percent: disable = 20} = form.policy;
+    if (Number(disable) <= Number(freeze)) return showWarning("درصد بدهی قطع کاربران باید بیشتر از درصد بدهی فریز باشد. برای نمونه فریز ۱۰٪ و قطع ۲۰٪.");
     if (form.policy.access_group_ids?.length && (groupsQuery.isLoading || groupsQuery.isError)) return showWarning("دریافت گروه‌های دسترسی کامل نشده است");
     if (form.policy.access_group_ids?.some(id => {
       const group = groupsQuery.data?.find(item => item.id === id);
@@ -287,16 +298,17 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
       plan_prices: undefined,
       plan_category_ids: undefined,
       sale_plan_ids: replaceSelection && usesPlans ? saleIds : undefined,
-      ...(isEditing && mode === "USER_CREDIT" && form.policy.max_users !== admin?.policy.max_users ? { account_limit: form.policy.max_users ?? undefined, expected_account_limit: admin?.policy.max_users ?? null } : {}),
+      ...(mode==="USER_CREDIT"&&!isEditing?{initial_time_days:days}:{}),
+      ...(mode==="USER_CREDIT"&&isEditing&&form.policy.max_users!=null&&days!==oldDays?{time_limit_days:days,expected_time_days:oldDays}:{}),
       role: "ADMIN" as const,
       user_creation_mode: normalizedCreationMode,
       can_manage_plans: form.can_manage_plans,
       phone: form.phone?.trim() || null,
       policy: {
         ...form.policy,
-        allowed_subscription_modes: isEditing || !capabilitiesQuery.data?.allowed_subscription_modes?.length
-          ? form.policy.allowed_subscription_modes
-          : form.policy.allowed_subscription_modes.filter(m=>capabilitiesQuery.data?.allowed_subscription_modes.includes(m)),
+        access_group_ids: isEditing ? form.policy.access_group_ids : null,
+        max_users: mode==="USER_CREDIT"?(admin?.policy.max_users??null):form.policy.max_users,
+        allowed_subscription_modes: effectiveModes,
 
         money_billing_enabled: mode !== "USER_CREDIT",
       },
@@ -329,7 +341,7 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
       : [];
   const hierarchyReady = capabilitiesQuery.data?.hierarchy_enabled !== false;
   return (
-    <Modal isOpen={isOpen} onClose={() => { if (!mutation.isLoading) onClose(); }} closeOnOverlayClick={!mutation.isLoading} closeOnEsc={!mutation.isLoading} size="3xl" scrollBehavior="inside" initialFocusRef={usernameRef} isCentered>
+    <Modal isOpen={isOpen} onClose={() => { if (!mutation.isLoading) onClose(); }} closeOnOverlayClick={!mutation.isLoading} closeOnEsc={!mutation.isLoading} size={isEditing ? "3xl" : "2xl"} scrollBehavior="inside" initialFocusRef={usernameRef} isCentered>
       <ModalOverlay bg="var(--panel-overlay)" backdropFilter="blur(4px)" />
       <ModalContent as="form" sx={{"input[dir=ltr]":{textAlign:"end"},"label.chakra-form__label":{fontSize:"sm",mb:1},"summary":{cursor:"pointer",fontWeight:600,fontSize:"sm",py:2}}} onSubmit={submit} dir={i18n.dir()} mx={3} my={3} maxH="calc(100dvh - 24px)" overflow="hidden" bg="var(--panel-surface)" color="var(--panel-text)" borderWidth="1px" borderColor="var(--panel-border)" borderRadius="12px" boxShadow="elevated">
         <ModalHeader flexShrink={0} px={{ base: 4, md: 5 }} py={4} borderBottomWidth="1px" borderColor="var(--panel-border)">
@@ -346,15 +358,15 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
                   <Box>
                     <Text fontWeight="700">ساختار ادمین‌ها هنوز روی سرور فعال نشده است.</Text>
                     <Text mt={1} fontSize="sm">ابتدا روی سرور این دستور را اجرا کنید؛ سپس این فرم را دوباره باز کنید:</Text>
-                    <Text mt={2}>Use command-line administration to promote an Owner.</Text>
+                    <Text mt={2}>مالک را از طریق خط فرمان سرور تعیین کنید.</Text>
                   </Box>
                 </Alert>
               )}
               <Stack spacing={3}>
-                <SimpleGrid columns={{ base: 1, md: 3 }} gap={3}>
+                <SimpleGrid columns={{ base: 1, md: isEditing ? 3 : 2 }} gap={3}>
                   <FormControl isRequired><FormLabel>{t("admins.username")}</FormLabel><Input ref={usernameRef} value={form.username} isDisabled={isEditing} maxLength={34} dir="ltr" autoComplete="username" onChange={(e) => setField("username", e.target.value)} /></FormControl>
                   <FormControl isRequired={!isEditing}><FormLabel>{t("admins.password")}</FormLabel><Input type="password" value={form.password || ""} dir="ltr" autoComplete="new-password" placeholder={isEditing ? t("admins.passwordKeep") : ""} onChange={(e) => setField("password", e.target.value)} /></FormControl>
-                  <FormControl><FormLabel>شماره تلفن</FormLabel><Input type="tel" inputMode="numeric" autoComplete="tel" maxLength={11} placeholder="09xxxxxxxxx" value={form.phone || ""} onChange={(e) => setField("phone", e.target.value)} dir="ltr" /></FormControl>
+                  {isEditing && <FormControl><FormLabel>شماره تلفن</FormLabel><Input type="tel" inputMode="numeric" autoComplete="tel" maxLength={11} placeholder="09xxxxxxxxx" value={form.phone || ""} onChange={(e) => setField("phone", e.target.value)} dir="ltr" /></FormControl>}
                 </SimpleGrid>
 
                 <Box borderTopWidth="1px" borderColor="var(--panel-border)" pt={3}>
@@ -367,26 +379,27 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
                             <Button key={item} type="button" flex="1" minW={0} px={1} fontSize="sm"
                               aria-pressed={billingMode===item} variant={billingMode===item?"solid":"outline"}
                               colorScheme={billingMode===item?"primary":"gray"} onClick={()=>selectBillingMode(item)}>
-                              {item==="USED_TRAFFIC"?"مصرفی":item==="ALLOCATED_TRAFFIC"?"حجمی":"زمانی"}
+                              {item==="USED_TRAFFIC"?"حجم مصرفی":"حجم ساخته‌شده"}
                             </Button>
                           ))}
                           {!allowedModes.length && <Text role="alert">مجوز ساخت ادمین ندارید</Text>}
                         </Flex>}
                     </Box>
-                    {!isEditing && billingMode && mode !== "USER_CREDIT" && <FormControl><FormLabel>اعتبار اولیه (تومان)</FormLabel><Input type="number" min={0} step={1} dir="ltr" value={form.initial_money_credit_toman} onChange={(e) => setField("initial_money_credit_toman", Math.max(0, Number(e.target.value || 0)))} /></FormControl>}
-                  {mode === "USER_CREDIT" && <FormControl isRequired={!isEditing || admin?.policy.max_users != null}><FormLabel>اعتبار زمانی (نفرماه)</FormLabel><Input type="number" min={isEditing && admin?.policy.max_users != null ? 0 : 1} step={1} dir="ltr" value={form.policy.max_users ?? ""} onChange={(e) => setPolicy("max_users", nullableNumber(e))} /></FormControl>}
+                    {!isEditing && <FormControl><FormLabel>اعتبار اولیه (تومان)</FormLabel><Input type="number" min={0} step={1} dir="ltr" value={form.initial_money_credit_toman} onChange={(e) => setField("initial_money_credit_toman", Math.max(0, Number(e.target.value || 0)))} /></FormControl>}
+                  {mode === "USER_CREDIT" && <FormControl isRequired={!isEditing || admin?.policy.max_users != null}><FormLabel>اعتبار زمانی (نفرماه)</FormLabel><Input type="number" min={isEditing && admin?.policy.max_users != null ? 0 : 0.01} step="any" dir="ltr" value={form.policy.max_users ?? ""} onChange={(e) => setPolicy("max_users", nullableNumber(e))} /></FormControl>}
                   </SimpleGrid>
+
                   {isEditing && mode === "USER_CREDIT" && <Text fontSize="sm">مانده {((admin?.quota.time_remaining_days??0)/30).toLocaleString("fa-IR")} اعتبار · {admin?.quota.time_remaining_days??0} روز</Text>}
-                  <Flex align="center" justify="space-between" gap={2} wrap="wrap" mt={2}>
+                  {isEditing && <Flex align="center" justify="space-between" gap={2} wrap="wrap" mt={2}>
                     <Text color="var(--panel-text-muted)" fontSize="sm">{billingMode && billingLabels[mode]?.help}</Text>
-                    <Checkbox minH="36px" isChecked={normalizedCreationMode !== "PLAN_ONLY"}
+                    {isEditing && <Checkbox minH="36px" isChecked={normalizedCreationMode !== "PLAN_ONLY"}
                       isDisabled={!billingMode || !bothAllowed || parentFormOnly}
                       onChange={e=>setField("user_creation_mode",e.target.checked?"BOTH":"PLAN_ONLY")}>
                       اجازه ساخت از فرم آزاد
-                    </Checkbox>
-                  </Flex>
+                    </Checkbox>}
+                  </Flex>}
                 </Box>
-                {billingMode && <Box borderTopWidth="1px" borderColor="var(--panel-border)" pt={3}>
+                {isEditing && billingMode && <Box borderTopWidth="1px" borderColor="var(--panel-border)" pt={3}>
                   <HStack justify="space-between" mb={2}>
                     <Text fontWeight="600" fontSize="sm">گروه‌های دسترسی{usesPlans && " و پلن‌ها"}</Text>
                     <Text fontSize="sm" color="var(--panel-text-muted)">{selectedGroups.length.toLocaleString("fa-IR")} گروه{usesPlans && " · "+saleIds.length.toLocaleString("fa-IR")+" پلن"}</Text>
@@ -410,6 +423,8 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
                               onChange={e=>toggleOffers(ids,e.target.checked)}>همه ({ids.length.toLocaleString("fa-IR")})</Checkbox> :
                             <Text fontSize="sm" color="var(--panel-text-muted)">{ids.length ? ids.length.toLocaleString("fa-IR")+" پلن" : "بدون پلن سازگار"}</Text>)}
                         </HStack>
+                        {checked && usesPlans && list.some(o=>o.missing_rate) &&
+                          <Text fontSize="xs" color="var(--panel-text-muted)">نرخ مصرف این گروه ثبت نشده است. برای فروش پلن‌های حجمی، مالک باید نرخ هر گیگابایت را در تنظیمات گروه ثبت کند.</Text>}
                         {checked && usesPlans && !!ids.length && <SimpleGrid columns={{base:1,sm:2}} ps={5} pb={1} columnGap={3}>
                           {list.map(o=><Checkbox key={o.id} minH="34px" isChecked={chosen.includes(o.id)}
                             onChange={e=>toggleOffers([o.id],e.target.checked)}><Text fontSize="sm" dir="auto">{o.name}</Text></Checkbox>)}
@@ -418,13 +433,13 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
                     })}
                   {!groupsQuery.isLoading && !groupsQuery.isError && !groups.some(g=>normalizedCreationMode!=="PLAN_ONLY" || offers.some(o=>o.group_id===g.id)) && <Text fontSize="sm">گروه سازگار در دسترس نیست.</Text>}
                 </Box>}
-                {(capabilitiesQuery.data?.can_delegate_admin_creation || form.can_create_admins) &&
+                {isEditing && (capabilitiesQuery.data?.can_delegate_admin_creation || form.can_create_admins) &&
                   <Box>
-                    <HStack className="console-option-row" gap={2}><Box><Text fontSize="sm" fontWeight="700">اجازه ساخت زیرمدیر</Text><Text color="var(--panel-text-muted)" fontSize="xs">سهم باقی‌مانده: {capabilitiesQuery.data?.admin_creation_remaining ?? "نامحدود"}</Text></Box><Switch colorScheme="primary" isChecked={form.can_create_admins} isDisabled={!capabilitiesQuery.data?.can_delegate_admin_creation} onChange={(e) => setForm((current) => ({ ...current, can_create_admins: e.target.checked, can_delegate_admin_creation: e.target.checked ? current.can_delegate_admin_creation : false, admin_creation_limit: e.target.checked ? current.admin_creation_limit : 0 }))} /></HStack>
-                    {form.can_create_admins && <Stack mt={2} spacing={2}><FormControl><FormLabel>تعداد مدیر قابل ساخت</FormLabel><Input type="number" min={0} dir="ltr" value={form.admin_creation_limit ?? ""} onChange={(e) => setField("admin_creation_limit", nullableNumber(e))} /></FormControl><HStack className="console-option-row" gap={2}><Text fontSize="sm">اجازه واگذاری ساخت زیرمدیر</Text><Switch isChecked={form.can_delegate_admin_creation} isDisabled={!capabilitiesQuery.data?.can_delegate_admin_creation} onChange={(e) => setField("can_delegate_admin_creation", e.target.checked)} /></HStack>{mode === "USED_TRAFFIC" && capabilitiesQuery.data?.can_create_allocated_children && <HStack className="console-option-row" gap={2}><Text fontSize="sm">اجازه ساخت فرزند «حجم ساخته‌شده»</Text><Switch isChecked={form.can_create_allocated_children} onChange={(e) => setField("can_create_allocated_children", e.target.checked)} /></HStack>}</Stack>}
+
+                    <Stack mt={2} spacing={2}><FormControl><FormLabel>سهمیه زیرمدیر (خالی یعنی نامحدود)</FormLabel><Input type="number" min={0} isDisabled={!capabilitiesQuery.data?.can_delegate_admin_creation} dir="ltr" value={form.admin_creation_limit ?? ""} onChange={(e) => { const limit = nullableNumber(e); setForm(current => ({...current, admin_creation_limit:limit, can_create_admins:limit!==0, can_delegate_admin_creation:limit!==0 && current.can_delegate_admin_creation})); }} /></FormControl><HStack className="console-option-row" gap={2}><Text fontSize="sm">اجازه واگذاری ساخت زیرمدیر</Text><Switch isChecked={form.can_delegate_admin_creation} isDisabled={!form.can_create_admins || !capabilitiesQuery.data?.can_delegate_admin_creation} onChange={(e) => setField("can_delegate_admin_creation", e.target.checked)} /></HStack>{mode === "USED_TRAFFIC" && capabilitiesQuery.data?.can_create_allocated_children && <HStack className="console-option-row" gap={2}><Text fontSize="sm">اجازه ساخت فرزند «حجم ساخته‌شده»</Text><Switch isChecked={form.can_create_allocated_children} onChange={(e) => setField("can_create_allocated_children", e.target.checked)} /></HStack>}</Stack>
                   </Box>}
               </Stack>
-              <details><summary>تنظیمات پیشرفته</summary><Stack spacing={3}>
+              {isEditing && <details><summary>تنظیمات پیشرفته</summary><Stack spacing={3}>
 
               {isEditing && admin?.parent_admin_id !== null && mode !== "USER_CREDIT" && (
                 <Section title="تغییر سریع اعتبار" description={`اعتبار فعلی: ${displayedBalance}`}>
@@ -437,8 +452,8 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
                 </Section>
               )}
 
-              {isEditing && mode === "ALLOCATED_TRAFFIC" && (
-                <Section title="مدیریت تست" description="هر ساخت یا تمدید تست یک سهمیه مصرف می‌کند. قیمت و مدت تست از پلن آزمایشی گرفته می‌شود.">
+              {isEditing && (mode === "ALLOCATED_TRAFFIC" || mode === "USED_TRAFFIC") && (
+                <Section title="مدیریت تست" description="هر تست یک سهم از سهمیه مشترک همه محصولات کم می‌کند. با تبدیل تست به سرویس پولی یک سهم برمی‌گردد.">
                   <Stack spacing={3}>
                     <Text>مانده: {admin?.trial_quota ?? 0} · سقف سهمیه: {admin?.trial_quota_limit ?? 0} · استفاده‌شده: {admin?.trials_used ?? 0}</Text>
                     {accountQuery.data?.role === "OWNER" && <HStack flexWrap="wrap">
@@ -454,19 +469,18 @@ export const AdminFormDrawer: FC<Props> = ({ isOpen, admin, onClose }) => {
               <Stack spacing={2}>
                 <SimpleGrid columns={{ base: 1, md: 2 }} gap={3}>
 
-                  <FormControl><FormLabel>بیشترین مدت اشتراک (روز)</FormLabel><Input type="number" min={1} dir="ltr" value={form.policy.max_user_duration_days ?? ""} onChange={(e) => setPolicy("max_user_duration_days", nullableNumber(e))} /></FormControl>
                   {mode!=="USER_CREDIT" && <FormControl><FormLabel>هشدار مصرف کاربر (درصد)</FormLabel><Input type="number" min={1} max={100} dir="ltr" value={form.policy.admin_traffic_warning_percent} onChange={(e) => setPolicy("admin_traffic_warning_percent", Number(e.target.value))} /></FormControl>}
                   {mode !== "USER_CREDIT" && <FormControl><FormLabel>بدهی فریز (درصد آخرین شارژ)</FormLabel><Input type="number" min={1} max={1000} dir="ltr" value={form.policy.financial_freeze_percent ?? 10} onChange={(e) => setPolicy("financial_freeze_percent", Number(e.target.value))} /></FormControl>}
-                  {mode !== "USER_CREDIT" && <FormControl><FormLabel>بدهی قطع کاربران (درصد آخرین شارژ)</FormLabel><Input type="number" min={1} max={1000} dir="ltr" value={form.policy.financial_disable_percent ?? 40} onChange={(e) => setPolicy("financial_disable_percent", Number(e.target.value))} /></FormControl>}
-                  <FormControl><FormLabel>تاریخ پایان مدیر</FormLabel><Input type="date" dir="ltr" value={form.policy.expiry_date || ""} onChange={(e) => setPolicy("expiry_date", e.target.value || null)} /></FormControl>
-                  <FormControl><FormLabel>{t("admins.telegramId")}</FormLabel><Input type="number" value={form.telegram_id ?? ""} dir="ltr" onChange={(e) => setField("telegram_id", nullableNumber(e))} /></FormControl>
+                  {mode !== "USER_CREDIT" && <FormControl><FormLabel>بدهی قطع کاربران (درصد آخرین شارژ)</FormLabel><Input type="number" min={1} max={1000} dir="ltr" value={form.policy.financial_disable_percent ?? 20} onChange={(e) => setPolicy("financial_disable_percent", Number(e.target.value))} /></FormControl>}
+
                 </SimpleGrid>
               </Stack>
 
               {mode!=="ALLOCATED_TRAFFIC" && <Section title="تعداد کاربران همزمان در سرویس نامحدود"><Checkbox isChecked={form.policy.all_user_limits} onChange={(e) => setPolicy("all_user_limits", e.target.checked)}>بدون محدودیت انتخاب</Checkbox>{!form.policy.all_user_limits && <Stack mt={3}><HStack><Input type="number" min={1} dir="ltr" value={newUserLimit} onChange={(e) => setNewUserLimit(e.target.value)} /><Button type="button" onClick={addUserLimit}>افزودن</Button></HStack><Flex gap={2} wrap="wrap">{form.policy.allowed_user_limits.map((limit) => <Tag key={limit}><TagLabel>{limit}</TagLabel><TagCloseButton onClick={() => setPolicy("allowed_user_limits", form.policy.allowed_user_limits.filter((value) => value !== limit))} /></Tag>)}</Flex></Stack>}</Section>}
 
+                  <Checkbox isChecked={!!form.policy.manual_refund_enabled} onChange={e=>setPolicy("manual_refund_enabled",e.target.checked)}>اجازه درخواست دستی بازگشت وجه</Checkbox>
                   <SimpleGrid columns={{ base: 1, md: 3 }} gap={2}>{accessPolicyOptions.map((item) => <HStack key={item.key} className="console-option-row" align="start" gap={2}><Box pe={2}><Text fontSize="sm">{t(item.label)}</Text><Text mt={1} fontSize="xs" color="var(--panel-text-muted)">{t(item.help)}</Text></Box><Switch flexShrink={0} isChecked={Boolean(form.policy[item.key])} onChange={(e) => setPolicy(item.key, e.target.checked as never)} /></HStack>)}</SimpleGrid>
-              </Stack></details>
+              </Stack></details>}
 
             </Stack>
           )}

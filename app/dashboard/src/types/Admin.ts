@@ -31,6 +31,7 @@ export type AdminPolicy = {
   calculate_volume: "used_traffic" | "created_traffic";
   access_group_ids?: number[] | null;
   prevent_user_creation: boolean;
+  manual_refund_enabled?: boolean;
   prevent_user_deletion: boolean;
   prevent_user_reset: boolean;
   prevent_revoke_subscription: boolean;
@@ -38,6 +39,7 @@ export type AdminPolicy = {
 };
 
 export type ManagedAdmin = {
+  time_limit_days?:number|null;
   id: number;
   username: string;
   is_sudo: boolean;
@@ -127,8 +129,6 @@ export type HierarchyAdminNode = {
   money_balance_toman?: number | null;
   time_remaining_days?: number | null;
   available_traffic: number | null;
-  renewal_enabled: boolean;
-  renewal_remaining: number | null;
   trial_quota: number;
   trials_used: number;
   referral_referrer_admin_id: number | null;
@@ -146,6 +146,9 @@ export type HierarchyAdminNode = {
 };
 
 export type AccountSummary = {
+  volume_usage_bytes?: number;
+  unlimited_usage_bytes?: number;
+  missing_usage_rates?: string[];
   username: string;
   user_namespace_prefix: string;
   role: "OWNER" | "ADMIN";
@@ -159,8 +162,6 @@ export type AccountSummary = {
   own_spend: number;
   time_remaining_days?: number | null;
   available_traffic: number | null;
-  renewal_enabled: boolean;
-  renewal_remaining: number | null;
   billing_mode: "USED_TRAFFIC" | "ALLOCATED_TRAFFIC" | "USER_CREDIT" | null;
   money_billing_enabled: boolean;
   money_balance_toman: number;
@@ -203,6 +204,7 @@ export type AccessGroupNetworkOption = {
 };
 
 export type AccessGroup = {
+  unlimited_product?: boolean | null;
   form_kinds?: string[];
   id: number;
   owner_admin_id: number | null;

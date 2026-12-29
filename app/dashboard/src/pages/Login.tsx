@@ -192,7 +192,7 @@ export const Login: FC = () => {
     formData.append("password", values.password);
     formData.append("grant_type", "password");
     setLoading(true);
-    fetch("/admin/token", { method: "post", body: formData })
+    fetch("/admin/token", { method: "post", headers: {"X-Panel-Client":"dashboard"}, body: formData })
       .then(({ access_token: token }) => {
         if (typeof token !== "string" || !token) {
           throw new Error("Login response did not contain an access token");

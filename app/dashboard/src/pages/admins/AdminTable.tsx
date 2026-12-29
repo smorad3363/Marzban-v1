@@ -208,7 +208,7 @@ export const AdminTable: FC<Props> = ({
 
         {canAct(item) && (
           <>
-            {["ALLOCATED_TRAFFIC", "USER_CREDIT"].includes(item.policy.billing_mode || "") && <AdminTrialQuota admin={item} disabled={busy} />}
+            {["ALLOCATED_TRAFFIC", "USED_TRAFFIC", "USER_CREDIT"].includes(item.policy.billing_mode || "") && <AdminTrialQuota admin={item} disabled={busy} />}
             <Tooltip label={statusActionLabel(item)} hasArrow>
               <IconButton
                 aria-label={`${statusActionLabel(item)} ${item.username}`}
@@ -228,7 +228,7 @@ export const AdminTable: FC<Props> = ({
               />
             </Tooltip>
 
-            {item.trial_quota_limit > 0 && ["ALLOCATED_TRAFFIC", "USER_CREDIT"].includes(item.policy.billing_mode || "") && (
+            {item.trial_quota_limit > 0 && ["ALLOCATED_TRAFFIC", "USED_TRAFFIC", "USER_CREDIT"].includes(item.policy.billing_mode || "") && (
               <Tooltip label="بازنشانی سهمیه تست" hasArrow>
                 <IconButton
                   aria-label={`بازنشانی سهمیه تست ${item.username}`}

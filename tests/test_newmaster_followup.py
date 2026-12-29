@@ -15,11 +15,11 @@ from test_stage5_restricted_creation_namespace import db, _network
 
 
 @pytest.mark.parametrize("policy", [None, {}, {"billing_mode": "USED_TRAFFIC"}])
-def test_new_admin_manual_reset_is_denied_by_default(policy):
+def test_new_admin_manual_reset_depends_on_mode(policy):
     data = {"username": "newadmin", "password": "valid-password", "phone": "09123456789"}
     if policy is not None:
         data["policy"] = policy
-    assert ManagedAdminCreate.model_validate(data).policy.prevent_user_reset is True
+    assert ManagedAdminCreate.model_validate(data).policy.prevent_user_reset is (not policy or policy.get("billing_mode") != "USED_TRAFFIC")
 
 
 def test_new_admin_explicit_manual_reset_grant_is_preserved():
@@ -56,13 +56,17 @@ def test_bulk_reset_and_delete_keep_lifetime_used_traffic(tree):
     assert marzhelp_policy.used_traffic_spend(session, child.id) == 1000
     user.used_traffic = 200
     session.commit()
+    with pytest.raises(ValueError):
+        crud.remove_user(session, user)
+    user.status = UserStatus.expired
+    session.commit()
     crud.remove_user(session, user)
     assert marzhelp_policy.used_traffic_spend(session, child.id) == 1200
 
 
 @pytest.mark.parametrize("code", [
     "traffic_exhausted", "access_group_scope_forbidden", "refund_review_required",
-    "max_users_exceeded", "renewal_quota_exhausted", "reset_forbidden",
+    "max_users_exceeded", "trial_quota_exhausted", "reset_forbidden",
 ])
 def test_commercial_errors_have_specific_safe_persian_messages(code):
     result = http_error_detail(403, {"code": code, "message": "SELECT password FROM admins"}, "req-test")
@@ -101,7 +105,7 @@ def test_waiting_user_activation_is_deferred_and_atomic(tree):
     user.last_status_change = user.created_at
     user.edit_at = None
     user.online_at = None
-    user.on_hold_timeout = None
+    user.on_hold_timeout = now - timedelta(minutes=1)
     user.on_hold_expire_duration = 30 * 86400
     session.commit()
     assert crud.activate_waiting_user(session, user, now) is None
@@ -148,7 +152,7 @@ def test_all_owner_creations_wait_for_first_use(db, monkeypatch, kind):
     assert crud.activate_waiting_user(session, user, user.online_at) is None
 
 
-def test_waiting_allocated_duration_extension_is_priced(db, monkeypatch):
+def test_waiting_allocated_duration_extension_is_forbidden(db, monkeypatch):
     from app.models.user import UserModify
     from test_stage5_restricted_creation_namespace import _delegated_fixture, _delegate_raw
     from app.db.models import User, AdminMoneyTransaction
@@ -158,11 +162,42 @@ def test_waiting_allocated_duration_extension_is_priced(db, monkeypatch):
     user = session.query(User).filter_by(username=result.username).one()
     before = settings.money_balance_toman
     allowance = settings.user_limit
-    crud.update_user(session, user, UserModify(on_hold_expire_duration=365*86400), actor=child)
-    assert user.expire is None and user.status == UserStatus.on_hold
-    assert user.on_hold_expire_duration == 365*86400
-    assert user.form_duration_days == 365
-    assert user.duration_multiplier_basis_points == 12000
-    assert settings.money_balance_toman == before-400
-    assert settings.user_limit == allowance-1
-    assert session.query(AdminMoneyTransaction).filter_by(user_id=user.id).count()==2
+    original=user.on_hold_expire_duration
+    for patch in (dict(on_hold_expire_duration=365*86400),dict(note="blocked"),dict(data_limit=123)):
+        with pytest.raises(marzhelp_policy.MarzhelpPolicyError):
+            crud.update_user(session,user,UserModify(**patch),actor=child)
+    assert user.on_hold_expire_duration==original and user.expire is None
+    assert settings.money_balance_toman==before and settings.user_limit==allowance
+    for status in ("disabled","active"):
+        crud.update_user(session,user,UserModify(status=status),actor=child)
+    assert user.status==UserStatus.on_hold and not user.expire
+
+
+def test_metered_network_and_volume(db,monkeypatch):
+    from app.models.user import UserModify
+    from test_stage5_restricted_creation_namespace import _delegated_fixture, _delegate_raw
+    from app.db.models import User
+    from app.utils import access_groups
+    session,_=db
+    owner,child,settings,tag,group=_delegated_fixture(session,monkeypatch,"USED_TRAFFIC")
+    result=_delegate_raw(session,owner,child,tag,group)
+    user=session.query(User).filter_by(username=result.username).one()
+    settings.user_creation_mode_id=2
+    session.commit()
+    hosts=access_groups.host_scope(session,user)
+    ids=list(hosts[tag])
+    for patch in (dict(network_host_ids=ids),dict(expire=123),dict(note="blocked"),dict(data_limit=0)):
+        with pytest.raises(marzhelp_policy.MarzhelpPolicyError):
+            crud.update_user(session,user,UserModify(**patch),actor=child)
+    crud.update_user(session,user,UserModify(data_limit=3*1024**3,on_hold_expire_duration=60*86400),actor=child)
+    assert user.data_limit==3*1024**3 and not user.expire
+    for value in (ids,None):
+        crud.update_user(session,user,UserModify(network_host_ids=value),actor=owner)
+        assert user.network_host_ids==value
+        assert access_groups.host_scopes(session,[user])[user.id]==hosts
+    user.data_limit=None
+    session.commit()
+    with pytest.raises(marzhelp_policy.MarzhelpPolicyError):
+        crud.update_user(session,user,UserModify(data_limit=1024),actor=child)
+    crud.update_user(session,user,UserModify(status="disabled"),actor=child)
+    assert user.status==UserStatus.disabled

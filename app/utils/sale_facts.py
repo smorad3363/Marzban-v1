@@ -50,7 +50,17 @@ def refund(db, admin_id, request_id, source_id, amount):
                     refunded=amount, incomplete=not fact or fact.incomplete))
 
 
-def usage(db, raw, settings, rates, initial):
+def split_usage(db, admin_id):
+    from sqlalchemy import func
+    totals = dict(db.query(SaleFact.category, func.sum(SaleFact.traffic))
+                  .filter(SaleFact.admin_id == admin_id, SaleFact.kind == "usage")
+                  .group_by(SaleFact.category).all())
+    return dict(volume_usage_bytes=int(totals.get("usage", 0)),
+                unlimited_usage_bytes=int(totals.get("unlimited", 0)))
+
+
+def usage(db, raw, settings, rates, initial, *, unlimited=False, trial=False):
+    category = "trial_usage" if trial else "unlimited" if unlimited else "usage"
     # Allocate the original integer settlement remainder to direct groups
     # in stable group order before descendant usage. Never count upstream legs.
     now = datetime.utcnow()
@@ -61,14 +71,14 @@ def usage(db, raw, settings, rates, initial):
     for (aid, gid, plan, multiplier), traffic in raw.items():
         key = (aid, gid, plan)
         count, cost = buckets.get(key, (0, 0))
-        buckets[key] = (count + traffic, cost + traffic * multiplier * rates.get((aid, gid), 0))
+        buckets[key] = (count + traffic, 0 if unlimited or trial else cost + traffic * multiplier * rates.get((aid, gid), 0))
     for (aid, gid, plan), (traffic, cost) in sorted(buckets.items(), key=lambda item: tuple(x or 0 for x in item[0])):
         if not traffic:
             continue
         mode = settings[aid].billing_mode if aid in settings else None
         amount, initial[aid] = divmod(initial.get(aid, 0) + cost, divisor)
-        rows.append(dict(source=f"usage:{hour:%Y%m%d%H%M}:{aid}:{gid}:{mode}:{plan}", created_at=hour, plan_id=plan,
-                         admin_id=aid, group_id=gid, kind="usage", category="usage", mode=mode,
+        rows.append(dict(source=f"{category}:{hour:%Y%m%d%H%M}:{aid}:{gid}:{mode}:{plan}", created_at=hour, plan_id=plan,
+                         admin_id=aid, group_id=gid, kind="usage", category=category, mode=mode,
                          traffic=int(traffic), charged=amount, incomplete=not mode or not gid))
     if not rows:
         return

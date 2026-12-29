@@ -37,6 +37,12 @@ def test_zero_use_boundary_and_onhold_refund(tree,used,status,automatic):
     db,owner,child,user,settings=tree
     paid(db,owner,child,user)
     user.used_traffic=used;user.status=UserStatus(status);db.commit()
+    if used:
+        with pytest.raises(admin_hierarchy.HierarchyError) as err:
+            refunds.request_deletion(db,child,user)
+        assert err.value.code == "connected_delete_forbidden"
+        user.status = UserStatus.expired
+        db.commit()
     row=refunds.request_deletion(db,child,user)
     assert (row.status=='APPROVED') is automatic
     assert settings.money_balance_toman==(2000 if automatic else 1000)
@@ -52,7 +58,7 @@ def test_zero_use_boundary_and_onhold_refund(tree,used,status,automatic):
 def test_approval_is_direct_parent_capped_atomic_and_replayed(tree):
     db,owner,child,user,settings=tree
     paid(db,owner,child,user)
-    user.used_traffic=101;db.commit()
+    user.used_traffic=101;user.status=UserStatus.expired;db.commit()
     row=refunds.request_deletion(db,child,user);db.commit()
     with pytest.raises(admin_hierarchy.HierarchyError,match='direct parent'):
         refunds.decide(db,child,row.id,True,100,None)
@@ -72,7 +78,7 @@ def test_approval_is_direct_parent_capped_atomic_and_replayed(tree):
 def test_rejection_does_not_delete_or_move_money_and_scopes_history(tree):
     db,owner,child,user,settings=tree
     paid(db,owner,child,user)
-    user.used_traffic=200;db.commit()
+    user.used_traffic=200;user.status=UserStatus.expired;db.commit()
     row=refunds.request_deletion(db,child,user);db.commit()
     refunds.decide(db,owner,row.id,False,0,'rejected');db.commit()
     assert db.get(User,user.id) is not None
@@ -93,6 +99,7 @@ def test_used_traffic_charges_are_never_refunded_and_reset_cannot_hide_usage(tre
     # A real purchase is refundable in any mode, but historical usage is counted.
     db.rollback();db.query(UserDeletionRequest).delete();db.commit()
     paid(db,owner,child,user)
+    user.status=UserStatus.expired
     db.add(UserUsageResetLogs(user_id=user.id,used_traffic_at_reset=101));db.commit();db.refresh(user)
     assert refunds.request_deletion(db,child,user).status=='PENDING'
 
@@ -100,14 +107,14 @@ def test_used_traffic_charges_are_never_refunded_and_reset_cannot_hide_usage(tre
 def test_bulk_delete_consumed_does_not_refund(tree):
     db,owner,child,user,settings=tree
     paid(db,owner,child,user)
-    user.used_traffic=200;db.commit()
+    user.used_traffic=200;user.status=UserStatus.expired;db.commit()
     marzhelp_policy.capture_delete(db,user)
     db.commit()
     assert settings.money_balance_toman==1000
     assert db.query(UserDeletionRequest).filter_by(user_id=user.id).one().refund_toman==0
 
 
-@pytest.mark.parametrize('balance,expected',[(101,'normal'),(100,'low'),(0,'empty'),(-99,'empty'),(-100,'frozen'),(-399,'frozen'),(-400,'disabled')])
+@pytest.mark.parametrize('balance,expected',[(101,'normal'),(100,'low'),(0,'empty'),(-99,'empty'),(-100,'frozen'),(-199,'frozen'),(-200,'disabled'),(-399,'disabled'),(-400,'disabled')])
 def test_debt_thresholds_are_inclusive_and_do_not_manually_suspend(tree,balance,expected):
     db,owner,child,user,settings=tree
     settings.money_balance_toman=balance
@@ -168,7 +175,7 @@ def test_overlapping_parent_and_child_debt_restore_only_after_both_clear(tree):
     db.add(child);db.flush()
     policy=MarzhelpAdminSettings(admin_id=child.id,billing_mode='USED_TRAFFIC',money_billing_enabled=True,money_balance_toman=-400,last_positive_charge_toman=1000)
     db.add(policy);db.commit()
-    parent_settings.can_create_admins=True;db.commit()
+    parent_settings.can_create_admins=True;parent_settings.admin_creation_limit=1;db.commit()
     admin_hierarchy.reparent_subtree(db,owner,child,parent)
     user.admin_id=child.id;parent_settings.money_balance_toman=-400;db.commit()
     finance.reconcile(db);db.commit()
@@ -211,7 +218,7 @@ def test_refund_reverses_parent_margin_and_original_payer_after_transfer(tree):
 def test_decision_and_wallet_rollback_together(tree):
     db,owner,child,user,settings=tree
     paid(db,owner,child,user)
-    user.used_traffic=200;db.commit()
+    user.used_traffic=200;user.status=UserStatus.expired;db.commit()
     row=refunds.request_deletion(db,child,user);db.commit()
     refunds.decide(db,owner,row.id,True,1000,None)
     db.rollback()
@@ -221,16 +228,22 @@ def test_decision_and_wallet_rollback_together(tree):
     assert db.query(AdminMoneyTransaction).filter_by(operation_type='purchase_refund').count()==0
 
 
-def test_frozen_admin_can_edit_metadata_without_a_paid_change(tree):
+def test_frozen_seller_cannot_edit_metadata_and_owner_retains_access(tree):
     from app.db import crud
     from app.models.user import UserModify
     db,owner,child,user,settings=tree
     settings.money_balance_toman=-100;db.commit()
-    changed=crud.update_user(db,user,UserModify(data_limit=user.data_limit,expire=user.expire,note='metadata only'),actor=child)
+    with pytest.raises(marzhelp_policy.MarzhelpPolicyError) as err:
+        crud.update_user(db,user,UserModify(data_limit=user.data_limit,expire=user.expire,note='metadata only'),actor=child)
+    assert err.value.code == 'service_edit_locked'
+    changed=crud.update_user(db,user,UserModify(note='metadata only'),actor=owner)
     assert changed.note=='metadata only'
     assert settings.money_balance_toman==-100
-    with pytest.raises(marzhelp_policy.MarzhelpPolicyError,match='Financial limit'):
+    with pytest.raises(marzhelp_policy.MarzhelpPolicyError) as err:
         crud.update_user(db,user,UserModify(data_limit=user.data_limit+100),actor=child)
+    assert err.value.code == 'service_edit_locked'
+    with pytest.raises(admin_hierarchy.HierarchyError, match='Financial limit'):
+        finance.require_spending(db,child.id)
 
 
 def test_paid_spending_can_reach_freeze_boundary_but_not_exceed_it(tree):
@@ -253,11 +266,11 @@ def test_paid_spending_can_reach_freeze_boundary_but_not_exceed_it(tree):
 def test_pending_request_follows_current_direct_parent_after_reparent(tree):
     db,owner,child,user,settings=tree
     paid(db,owner,child,user)
-    user.used_traffic=200;db.commit()
+    user.used_traffic=200;user.status=UserStatus.expired;db.commit()
     row=refunds.request_deletion(db,child,user);db.commit()
     parent=Admin(username='replacement-parent',hashed_password='x')
     db.add(parent);db.flush()
-    db.add(MarzhelpAdminSettings(admin_id=parent.id,billing_mode='ALLOCATED_TRAFFIC',can_create_admins=True));db.commit()
+    db.add(MarzhelpAdminSettings(admin_id=parent.id,billing_mode='ALLOCATED_TRAFFIC',can_create_admins=True,admin_creation_limit=1));db.commit()
     admin_hierarchy.reparent_subtree(db,owner,child,parent)
     assert refunds.visible_requests(db,parent).filter_by(id=row.id).count()==1
     assert refunds.request_response(db,row).reviewer_admin_id==parent.id

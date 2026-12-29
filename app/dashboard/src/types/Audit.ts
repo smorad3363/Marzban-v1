@@ -1,6 +1,8 @@
 export type AuditValue = Record<string, unknown> | unknown[] | string | number | boolean | null;
 
 export interface AuditLog {
+  occurrences?: number;
+  first_ip?: boolean;
   id: number;
   admin_id: number | null;
   admin_username: string;

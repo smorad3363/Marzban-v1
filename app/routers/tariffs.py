@@ -304,7 +304,7 @@ def quote_transfer(username: str, values: TransferQuoteInput,
                    db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
     from app.db import crud
     from app.utils import tariff_transfer
-    actor = _db_actor(db, admin)
+    actor = owner(db, admin)
     user = crud.get_user(db, username)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
@@ -321,7 +321,7 @@ def confirm_transfer(username: str, values: TransferConfirmInput, request: Reque
     from app import xray
     from app.db import crud
     from app.utils import tariff_transfer
-    actor = _db_actor(db, admin)
+    actor = owner(db, admin)
     user = crud.get_user(db, username)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
@@ -391,7 +391,7 @@ def quote_reservation(username: str, values: ReservationQuoteInput,
         return {"plan_id": values.plan_id, "access_group_id": values.access_group_id,
                 "tariff_version_id": offer.tariff_version.id,
                 "price_toman": sales_policy.sale_price(db, buyer, money_billing.effective_plan_price(
-                    db, buyer, offer.legacy_plan, offer.legacy_version)),
+                    db, buyer, offer.legacy_plan, offer.legacy_version), data_limit=offer.legacy_version.data_limit),
                 "duration_days": offer.legacy_version.duration_days,
                 "concurrent_user_limit": offer.legacy_version.concurrent_user_limit,
                 "data_limit": offer.legacy_version.data_limit}
@@ -473,6 +473,9 @@ def _group_rates(db, actor, group_id, lock=False):
         raise HTTPException(404, "Group not found")
     accounts = db.query(Account, Settings).join(Settings, Settings.admin_id == Account.id).filter(
         Settings.billing_mode.in_(("ALLOCATED_TRAFFIC", "USED_TRAFFIC"))).all()
+    if catalog.group_unlimited(db, group_id):
+        return group, accounts, {"usage": 0, "allocated": 0, "overrides": {},
+                                 "version": (group.billing_rates or {}).get("version", 0)}
     rates = group.billing_rates
     if rates is None:
         rates = {"version": 0, "usage": None, "allocated": get_policy(db).price_per_gib_toman,
@@ -499,6 +502,8 @@ def put_group_rates(group_id: int, values: RateInput, request: Request,
     from app.db.models import User
     actor = owner(db, admin)
     group, accounts, old = _group_rates(db, actor, group_id, True)
+    if catalog.group_unlimited(db, group_id) and (values.usage or values.allocated):
+        raise HTTPException(422, detail={"code":"mixed_product_group"})
     if old["version"] != values.expected_version:
         raise HTTPException(409, "Rates changed. Reload before saving")
     rates = {**old, "version": old["version"]+1, "overrides": dict(old["overrides"])}
@@ -508,7 +513,9 @@ def put_group_rates(group_id: int, values: RateInput, request: Request,
             raise HTTPException(422, "Invalid billing account")
         field = "usage" if modes[values.admin_id] == "USED_TRAFFIC" else "allocated"
         key = str(values.admin_id)
-        if getattr(values,field) is None:
+        if field not in values.model_fields_set and values.plans:
+            pass
+        elif getattr(values,field) is None:
             rates["overrides"].pop(key, None)
         else:
             rates["overrides"][key] = {field:getattr(values,field)}
@@ -529,7 +536,7 @@ def put_group_rates(group_id: int, values: RateInput, request: Request,
     if values.plans:
         from app.db.models import AdminUserPlanPrice, Admin as Account
         from app.utils.money_billing import effective_plan_price
-        if modes.get(values.admin_id) != "ALLOCATED_TRAFFIC":
+        if modes.get(values.admin_id) not in ("ALLOCATED_TRAFFIC","USED_TRAFFIC"):
             raise HTTPException(422, "Plan overrides require an allocated account")
         account = db.get(Account,values.admin_id)
         for plan_id,amount in sorted(values.plans.items()):
@@ -537,6 +544,9 @@ def put_group_rates(group_id: int, values: RateInput, request: Request,
             if binding is None or binding.access_group_id != group_id:
                 raise HTTPException(422, "Plan is outside the selected group")
             plan = db.query(AdminUserPlan).filter_by(id=plan_id).with_for_update().populate_existing().one()
+            from app.db.models import AdminUserPlanVersion
+            if modes[account.id] == "USED_TRAFFIC" and db.get(AdminUserPlanVersion, plan.current_version_id).data_limit:
+                raise HTTPException(422, "Metered volume has no fixed price")
             if plan.is_trial or amount is not None and not 0 <= amount <= 10**12:
                 raise HTTPException(422, "Invalid price")
             price = amount if amount is not None else effective_plan_price(db,actor,plan)

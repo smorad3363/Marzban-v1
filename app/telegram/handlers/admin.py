@@ -17,6 +17,24 @@ from telebot.util import extract_arguments, user_link
 from app import xray
 from app.db import GetDB, crud
 from app.db.models import Admin as DBAdmin, SystemOwner
+
+
+def _service_actor(sender, db, user):
+    from app.utils import admin_hierarchy
+    actor=db.query(DBAdmin).filter(DBAdmin.telegram_id==sender).one_or_none()
+    if user is None or actor is None or not admin_hierarchy.can_access_user(db,actor,user):
+        raise marzhelp_policy.MarzhelpPolicyError("own_service_only","Link an administrator first")
+    admin_hierarchy.require_active_account(db, actor)
+    return actor
+
+
+def _bot_update(sender, db, user, modify, **kwargs):
+    from app.utils import admin_hierarchy
+    actor = _service_actor(sender, db, user)
+    if not admin_hierarchy.is_owner(db,actor) and kwargs.get("operation")==marzhelp_policy.UserUpdateOperation.renew:
+        raise marzhelp_policy.MarzhelpPolicyError("service_edit_locked","Use commercial plan renewal")
+    return crud.update_user(db,user,modify,actor=actor,**kwargs)
+
 from app.models.proxy import ProxyTypes
 from app.models.user import (
     UserCreate,
@@ -620,7 +638,7 @@ def edit_note_step(message: types.Message):
         db_user = crud.get_user(db, username)
         last_note = db_user.note
         modify = UserModify(note=note)
-        db_user = crud.update_user(db, db_user, modify)
+        db_user = _bot_update(message.from_user.id, db, db_user, modify)
         user = admin_plans.scoped_user_response(db, db_user)
         bot.reply_to(
             message, get_user_info_text(db_user), parse_mode="html",
@@ -816,7 +834,7 @@ def template_charge_command(call: types.CallbackQuery):
                 expire=int(expire_date.timestamp()) if expire_date else 0,
                 data_limit=template.data_limit,
             )
-            db_user = crud.update_user(
+            db_user = _bot_update(call.from_user.id,
                 db,
                 db_user,
                 modify,
@@ -1499,11 +1517,23 @@ def confirm_user_command(call: types.CallbackQuery):
         username = call.data.split(':')[2]
         with GetDB() as db:
             db_user = crud.get_user(db, username)
-            crud.remove_user(db, db_user)
+            from app.utils import user_deletion_finance
+            from app.utils.api_errors import http_error_detail
+            try:
+                actor = _service_actor(chat_id, db, db_user)
+                decision = user_deletion_finance.request_deletion(db, actor, db_user, refund_requested=False)
+                if decision.status != "APPROVED":
+                    return bot.answer_callback_query(call.id, "درخواست بازگشت وجه در انتظار بررسی است.", show_alert=True)
+                total = int(decision.refund_toman or 0) + getattr(decision, "reservation_refund_toman", 0)
+                crud.remove_user(db, db_user)
+            except ValueError as exc:
+                db.rollback()
+                message = http_error_detail(403, {"code":getattr(exc, "code", "deletion_forbidden")}, "")["message_fa"]
+                return bot.answer_callback_query(call.id, message, show_alert=True)
             xray.operations.remove_user(db_user)
 
         bot.edit_message_text(
-            '✅ User deleted.',
+            "کاربر حذف شد." + (f" مبلغ {total:,} تومان برگشت داده شد." if total else ""),
             call.message.chat.id,
             call.message.message_id,
             reply_markup=BotKeyboard.main_menu()
@@ -1526,7 +1556,7 @@ def confirm_user_command(call: types.CallbackQuery):
         username = call.data.split(":")[2]
         with GetDB() as db:
             db_user = crud.get_user(db, username)
-            crud.update_user(db, db_user, UserModify(
+            _bot_update(call.from_user.id, db, db_user, UserModify(
                 status=UserStatusModify.disabled))
             xray.operations.remove_user(db_user)
             bot.edit_message_text(
@@ -1550,7 +1580,7 @@ def confirm_user_command(call: types.CallbackQuery):
         username = call.data.split(":")[2]
         with GetDB() as db:
             db_user = crud.get_user(db, username)
-            crud.update_user(db, db_user, UserModify(
+            _bot_update(call.from_user.id, db, db_user, UserModify(
                 status=UserStatusModify.active))
             xray.operations.add_user(db_user)
             bot.edit_message_text(
@@ -1574,7 +1604,11 @@ def confirm_user_command(call: types.CallbackQuery):
         username = call.data.split(":")[2]
         with GetDB() as db:
             db_user = crud.get_user(db, username)
-            crud.reset_user_data_usage(db, db_user)
+            try:
+                crud.reset_user_data_usage(db, db_user, actor=_service_actor(chat_id, db, db_user))
+            except ValueError:
+                db.rollback()
+                return bot.answer_callback_query(call.id, "بازنشانی مصرف این سرویس مجاز نیست.", show_alert=True)
             if db_user.status in [UserStatus.active, UserStatus.on_hold]:
                 xray.operations.add_user(db_user)
             user = admin_plans.scoped_user_response(db, db_user)
@@ -1651,7 +1685,7 @@ def confirm_user_command(call: types.CallbackQuery):
                     expire=int(expire_date.timestamp()) if expire_date else 0,
                     data_limit=(user.data_limit or 0) - user.used_traffic + template.data_limit,
                 )
-            db_user = crud.update_user(
+            db_user = _bot_update(call.from_user.id,
                 db,
                 db_user,
                 modify,
@@ -1744,7 +1778,7 @@ def confirm_user_command(call: types.CallbackQuery):
                     inbounds=inbounds
                 )
             last_user = admin_plans.scoped_user_response(db, db_user)
-            db_user = crud.update_user(db, db_user, modify)
+            db_user = _bot_update(call.from_user.id, db, db_user, modify)
 
             user = admin_plans.scoped_user_response(db, db_user)
 
@@ -1884,6 +1918,9 @@ def confirm_user_command(call: types.CallbackQuery):
                             "Telegram customer creation requires a persisted Admin/Owner creator",
                         )
                     db_user = crud.create_user(db, new_user, admin=creator)
+                    from app.utils.audit import AuditLogService
+                    AuditLogService.log(db,creator,"user.create","user","Telegram creation",target_id=db_user.id,
+                        target_name=db_user.username,details={"creation_client":"bot","client_name":"Telegram"})
                     proxies = db_user.proxies
                     user = admin_plans.scoped_user_response(db, db_user)
                     xray.operations.add_user(db_user)
@@ -1950,6 +1987,7 @@ def confirm_user_command(call: types.CallbackQuery):
                 deleted = 0
                 for user in depleted_users:
                     try:
+                        _service_actor(chat_id, db, user)
                         crud.remove_user(db, user)
                         xray.operations.remove_user(user)
                         deleted += 1
@@ -1959,7 +1997,7 @@ def confirm_user_command(call: types.CallbackQuery):
 \t{readable_size(user.used_traffic) if user.used_traffic else 0}\
 /{readable_size(user.data_limit) if user.data_limit else "Unlimited"}\
 \t{user.status}\n')
-                    except sqlalchemy.exc.IntegrityError:
+                    except (sqlalchemy.exc.IntegrityError, ValueError):
                         db.rollback()
             bot.edit_message_text(
                 f'✅ <code>{deleted}</code>/<code>{len(depleted_users)}</code> <b>{data[7:].title()} Users Deleted</b>',
@@ -1994,7 +2032,7 @@ def confirm_user_command(call: types.CallbackQuery):
                 for user in users:
                     try:
                         if user.data_limit and user.status not in [UserStatus.limited, UserStatus.expired]:
-                            user = crud.update_user(db, user, UserModify(data_limit=(user.data_limit + data_limit)))
+                            user = _bot_update(call.from_user.id, db, user, UserModify(data_limit=(user.data_limit + data_limit)))
                             counter += 1
                             f.write(
                                 f'{user.username}\
@@ -2040,7 +2078,7 @@ def confirm_user_command(call: types.CallbackQuery):
                 for user in users:
                     try:
                         if user.expire and user.status not in [UserStatus.limited, UserStatus.expired]:
-                            user = crud.update_user(
+                            user = _bot_update(call.from_user.id,
                                 db, user,
                                 UserModify(
                                     expire=int(
@@ -2110,7 +2148,7 @@ def confirm_user_command(call: types.CallbackQuery):
                         elif protocol in user.inbounds and protocol not in new_inbounds:
                             del proxies[protocol]
                     try:
-                        user = crud.update_user(db, user, UserModify(inbounds=new_inbounds, proxies=proxies))
+                        user = _bot_update(call.from_user.id, db, user, UserModify(inbounds=new_inbounds, proxies=proxies))
                         if user.status == UserStatus.active:
                             xray.operations.update_user(user)
                     except:

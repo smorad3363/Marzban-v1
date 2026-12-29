@@ -319,7 +319,7 @@ def _assert_mysql_account_plan_renewal_idempotency(engine: sa.Engine, monkeypatc
         assert settings.money_balance_toman == 400
         assert settings.user_count_used == 1
         assert settings.capacity_used == 0
-        assert settings.renewal_remaining == 0
+        assert settings.renewal_remaining == 1
         assert settings.renewals_used == 1
         assert user.expire is None and user.on_hold_expire_duration == 60 * 86400
         assert verify.query(UserPlanAssignment).filter_by(user_id=user_id, operation_type="renew").count() == 1
@@ -360,7 +360,7 @@ def _assert_mysql_account_plan_renewal_idempotency(engine: sa.Engine, monkeypatc
         settings = verify.get(MarzhelpAdminSettings, admin_id)
         assert settings.money_balance_toman == 600
         assert settings.user_count_used == 2 and settings.capacity_used == 0
-        assert settings.renewal_remaining == 0 and settings.renewals_used == 3
+        assert settings.renewal_remaining == 2 and settings.renewals_used == 3
         assert verify.get(User, user_id).on_hold_expire_duration == 90 * 86400
         assert verify.get(User, second_id).on_hold_expire_duration == 60 * 86400
         assert verify.query(AdminMoneyTransaction).filter_by(admin_id=admin_id).count() == 0

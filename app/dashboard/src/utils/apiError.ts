@@ -153,7 +153,14 @@ export const localizedApiError = (error: unknown, fieldOverride?: string): strin
   const info = apiErrorInfo(error);
   const parts = [info.message];
   const field = safeIdentifier(fieldOverride) || info.field;
-  if (field) parts.push(`فیلد: ${field}`);
+  const labels: Record<string,string> = {
+    policy:"تنظیمات مدیر", financial_disable_percent:"درصد بدهی قطع کاربران", financial_freeze_percent:"درصد بدهی فریز",
+    allowed_inbounds:"اینباندهای مجاز", allowed_user_limits:"تعداد کاربران همزمان", allowed_subscription_modes:"نوع اشتراک",
+    access_group_ids:"گروه دسترسی", username:"نام کاربری", password:"رمز عبور", phone:"شماره تلفن", max_users:"سقف کاربران",
+    admin_traffic_warning_percent:"درصد هشدار مصرف", max_user_duration_days:"بیشترین مدت اشتراک", expiry_date:"تاریخ پایان",
+    billing_mode:"نوع حساب", admin_creation_limit:"سهمیه ساخت زیرمدیر", initial_money_credit_toman:"اعتبار اولیه"
+  };
+  if (field && labels[field]) parts.push(`فیلد: ${labels[field]}`);
   if (info.requestId) parts.push(`کد پیگیری: ${info.requestId}`);
   return parts.join("\n");
 };

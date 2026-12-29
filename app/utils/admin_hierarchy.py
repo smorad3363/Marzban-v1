@@ -183,7 +183,6 @@ def allowed_child_billing_modes(
         return [
             admin_billing.BillingMode.USED_TRAFFIC,
             admin_billing.BillingMode.ALLOCATED_TRAFFIC,
-            admin_billing.BillingMode.USER_CREDIT,
         ]
     parent_id = getattr(parent, "id", None)
     settings = settings or (
@@ -198,7 +197,7 @@ def allowed_child_billing_modes(
     if mode == admin_billing.BillingMode.ALLOCATED_TRAFFIC:
         return [admin_billing.BillingMode.ALLOCATED_TRAFFIC]
     if mode == admin_billing.BillingMode.USER_CREDIT:
-        return [admin_billing.BillingMode.USER_CREDIT]
+        return []
     # Existing historical accounts remain readable; no new legacy-mode children.
     return []
 
@@ -235,6 +234,8 @@ def validate_delegated_policy(db: Session, parent: Admin, requested) -> None:
         requested.expiry_date is None or requested.expiry_date > policy.expiry_date
     ):
         violations.append("expiry_date")
+    if getattr(requested, "manual_refund_enabled", False) and not policy.manual_refund_enabled:
+        raise HierarchyError("manual_refund_disabled", "Manual refund permission is not delegated")
     for flag in ("prevent_unlimited_traffic", "prevent_user_deletion", "prevent_user_reset"):
         if getattr(policy, flag) and not getattr(requested, flag):
             violations.append(flag)
@@ -309,7 +310,7 @@ def configure_new_child_admin_creation(
             "admin_creation_delegation_forbidden",
             "Parent cannot delegate Admin creation permission",
         )
-    if can_create_allocated_children and child_billing_mode != admin_billing.BillingMode.USED_TRAFFIC:
+    if not can_create_admins or child_billing_mode != admin_billing.BillingMode.USED_TRAFFIC:
         can_create_allocated_children = False
     if (
         can_create_allocated_children
@@ -321,6 +322,8 @@ def configure_new_child_admin_creation(
             "Parent cannot delegate Allocated Traffic child creation",
         )
 
+    if can_create_admins and admin_creation_limit == 0:
+        raise HierarchyError("invalid_admin_creation_limit", "Choose a positive quota or disable child creation")
     child_limit = admin_creation_limit if can_create_admins else 0
     if child_limit is not None:
         child_limit = int(child_limit)
@@ -416,6 +419,8 @@ def update_child_admin_creation(
     minimum_limit = int(child_settings.admin_creations_used or 0) + int(
         child_settings.delegated_admin_creation_limit or 0
     )
+    if can_create_admins and admin_creation_limit == 0 and not (child_settings.can_create_admins and child_settings.admin_creation_limit == 0):
+        raise HierarchyError("invalid_admin_creation_limit", "Choose a positive quota or disable child creation")
     new_limit = admin_creation_limit if can_create_admins else minimum_limit
     if new_limit is not None:
         new_limit = int(new_limit)
@@ -887,6 +892,9 @@ def available_credit(db: Session, settings: MarzhelpAdminSettings) -> int | None
     admin = db.get(Admin, settings.admin_id)
     if admin is not None and is_owner(db, admin):
         return None
+    if mode == admin_billing.BillingMode.USER_CREDIT:
+        from app.utils.group_billing import available_days
+        return available_days(settings) // 30
     delegated = (
         0
         if mode == admin_billing.BillingMode.USED_TRAFFIC
@@ -936,6 +944,7 @@ def transfer_credit(
     note: str | None = None,
     commit: bool = True,
     return_created: bool = False,
+    in_days: bool = False,
 ) -> AdminCreditTransfer | tuple[AdminCreditTransfer, bool]:
     if amount <= 0:
         raise HierarchyError("invalid_amount", "Credit amount must be positive")
@@ -964,6 +973,7 @@ def transfer_credit(
             existing.from_admin_id != ledger_from_id
             or existing.to_admin_id != ledger_to_id
             or existing.actor_admin_id != actor.id
+            or (existing.resource == "days") != in_days
             or int(existing.amount) != amount
             or existing.operation_type != operation_type
             or existing.note != reason
@@ -1038,7 +1048,27 @@ def transfer_credit(
             # USED_TRAFFIC parents are charged from actual descendant usage instead.
             tracks_delegated_credit = source_mode != admin_billing.BillingMode.USED_TRAFFIC
 
-            if operation_type == "reclaim":
+            if in_days:
+                from app.utils.group_billing import available_days
+                if not user_resource:
+                    raise HierarchyError("invalid_resource", "Day credits require a time account")
+                balance_before = int(balance_before or 0)*30 + int(target_wallet.time_extra_days or 0)
+                source_delegated_before = source_delegated_before*30 + int(source_wallet.delegated_extra_days or 0)
+                sign = -1 if operation_type == "reclaim" else 1
+                if sign < 0 and amount > available_days(target_wallet):
+                    raise HierarchyError("reclaim_exceeds_available", "Not enough unspent days")
+                if sign > 0 and not is_owner(db, source) and amount > available_days(source_wallet):
+                    raise HierarchyError("credit_exhausted", "Not enough available days")
+                balance_after = balance_before + sign * amount
+                source_delegated_after = source_delegated_before + sign * amount
+                if not tracks_delegated_credit:
+                    source_delegated_after = source_delegated_before
+                if source_delegated_after < 0:
+                    raise HierarchyError("reclaim_exceeds_delegated", "Cannot reclaim more than delegated")
+                target_wallet.max_users, target_wallet.time_extra_days = divmod(balance_after, 30)
+                source_wallet.delegated_traffic, source_wallet.delegated_extra_days = divmod(source_delegated_after, 30)
+                resource = "days"
+            elif operation_type == "reclaim":
                 reclaimable = available_credit(db, target_wallet)
                 if reclaimable is None:
                     raise HierarchyError(
@@ -1083,7 +1113,7 @@ def transfer_credit(
                     balance_after,
                 ),
             }
-            for admin_id in sorted(updates):
+            for admin_id in ([] if in_days else sorted(updates)):
                 column, before, after = updates[admin_id]
                 changed = (
                     db.query(MarzhelpAdminSettings)
@@ -1197,7 +1227,9 @@ def authenticate_api_token(db: Session, plaintext: str) -> tuple[Admin, set[str]
         return None
     row.last_used_at = now
     db.commit()
-    return db.get(Admin, row.admin_id), set(row.scopes or [])
+    actor = db.get(Admin, row.admin_id)
+    actor.authenticated_key_label = row.name
+    return actor, set(row.scopes or [])
 
 
 def revoke_api_access(db: Session, owner: Admin, target: Admin) -> int:
@@ -1655,9 +1687,7 @@ def unfreeze_admin(
             and effective_account_status_code(db, user.admin_id) == ACTIVE
             and not financial_controls.connections_blocked(db, user.admin_id)
             and not (penalty is not None and penalty.penalty_status in {"temporarily_disabled", "permanently_disabled"})):
-            expired = (user.expire is not None and user.expire <= now.replace(tzinfo=timezone.utc).timestamp()) or (
-                snapshot.previous_status == "on_hold" and user.on_hold_timeout is not None and user.on_hold_timeout <= now
-            )
+            expired = (user.expire is not None and user.expire <= now.replace(tzinfo=timezone.utc).timestamp())
             exhausted = user.data_limit is not None and int(user.used_traffic or 0) >= user.data_limit
             user.status = UserStatus.expired if expired else UserStatus.limited if exhausted else UserStatus(snapshot.previous_status)
             snapshot.sync_status = "restored"
@@ -1803,9 +1833,7 @@ def resume_admin(db: Session, *, actor: Admin, target: Admin) -> int:
         ):
             snapshot.sync_status = "skipped_changed"
             continue
-        expired = (user.expire is not None and user.expire <= now.replace(tzinfo=timezone.utc).timestamp()) or (
-            snapshot.previous_status == "on_hold" and user.on_hold_timeout is not None and user.on_hold_timeout <= now
-        )
+        expired = (user.expire is not None and user.expire <= now.replace(tzinfo=timezone.utc).timestamp())
         exhausted = user.data_limit is not None and int(user.used_traffic or 0) >= user.data_limit
         user.status = UserStatus.expired if expired else UserStatus.limited if exhausted else UserStatus(snapshot.previous_status)
         snapshot.sync_status = "restored"

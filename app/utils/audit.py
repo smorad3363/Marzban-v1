@@ -100,6 +100,7 @@ def user_audit_state(user: Any) -> dict[str, Any]:
     return sanitize_audit_value(
         {
             "username": getattr(user, "username", None),
+            "network_host_ids": getattr(user,"network_host_ids",None),
             "status": getattr(user, "status", None),
             "data_limit": getattr(user, "data_limit", None),
             "used_traffic": getattr(user, "used_traffic", None),
@@ -238,6 +239,11 @@ class AuditLogService:
             if authenticated_username
             else None
         )
+        if action in ("user.create", "user.create_from_plan"):
+            client, name = getattr(getattr(request, "state", None), "creation_client", ("unknown", None))
+            if request is None and (details or {}).get("creation_client")=="bot":
+                client,name="bot","Telegram"
+            details = {**(details or {}), "creation_client": client, "client_name": name}
         entry = AdminAuditLog(
             admin_id=dbadmin.id if dbadmin else None,
             admin_username=username[:34],

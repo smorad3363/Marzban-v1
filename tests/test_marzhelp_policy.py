@@ -51,6 +51,8 @@ def session(tmp_path):
 
 
 def add_admin(db, allowance=None, **settings):
+    # These legacy policy fixtures exercise direct form edits and queued renewals.
+    settings.setdefault("user_creation_mode_id", 1)
     admin = Admin(username=f"admin-{id(db)}-{db.query(Admin).count()}", hashed_password="x")
     db.add(admin)
     db.flush()
@@ -162,6 +164,10 @@ def test_delete_is_idempotent_records_usage_and_never_refunds_credit(session):
     session.commit()
 
     assert policy.quota_summary(session, admin.id)["credit_used"] == 30 * GB
+    with pytest.raises(ValueError):
+        policy.capture_delete(session,user)
+    user.status=UserStatus.expired
+    session.commit()
     assert policy.capture_delete(session, user) == 0
     assert policy.capture_delete(session, user) == 0
     session.delete(user)
@@ -214,7 +220,7 @@ def test_ordinary_volume_and_time_edits_never_consume_renewal_quota(session):
     assert settings.renewals_used == 4
 
 
-def test_explicit_renewal_enforces_and_consumes_renewal_quota_once(session):
+def test_explicit_renewal_ignores_retired_quota(session):
     admin, settings = add_admin(
         session,
         allowance=2,
@@ -240,21 +246,15 @@ def test_explicit_renewal_enforces_and_consumes_renewal_quota_once(session):
     )
 
     assert renewal and consumed
-    assert settings.renewal_remaining == 0
+    assert settings.renewal_remaining == 1
     assert settings.renewals_used == 1
     assert settings.user_limit == 1
-
     session.rollback()
+    settings.renewal_enabled = False
     settings.renewal_remaining = 0
     session.commit()
-    with pytest.raises(policy.MarzhelpPolicyError) as raised:
-        policy.validate_update(
-            session,
-            user,
-            plan(data_limit=3 * GB),
-            operation=policy.UserUpdateOperation.renew,
-        )
-    assert raised.value.code == "renewal_quota_exhausted"
+    assert policy.validate_update(session, user, plan(data_limit=3*GB),
+        operation=policy.UserUpdateOperation.renew)[0]
 
 
 def test_next_plan_activation_is_an_explicit_renewal(session):
@@ -275,13 +275,6 @@ def test_next_plan_activation_is_an_explicit_renewal(session):
     session.add(user)
     session.commit()
 
-    with pytest.raises(policy.MarzhelpPolicyError) as raised:
-        policy.validate_next_plan_activation(session, user)
-    assert raised.value.code == "renewal_quota_exhausted"
-    session.rollback()
-
-    settings.renewal_remaining = 1
-    session.commit()
     assert policy.validate_next_plan_activation(session, user)
     assert settings.renewal_remaining == 0
     assert settings.renewals_used == 4

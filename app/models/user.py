@@ -222,6 +222,7 @@ class UserCreate(User):
 
 
 class UserModify(User):
+    network_host_ids: Optional[List[int]] = Field(default=None,min_length=1,max_length=4096)
     access_group_id: Optional[int] = Field(default=None, gt=0)
     status: UserStatusModify = None
     data_limit_reset_strategy: UserDataLimitResetStrategy = None
@@ -332,6 +333,8 @@ class UserUsageResetResponse(BaseModel):
 
 class UserResponse(User):
     owner_billing_mode: Optional[str] = None
+    can_reset_usage: bool = False
+    manual_refund_enabled: bool = False
     access_group_id: Optional[int] = None
     id: int
     form_duration_days: Optional[int] = None
@@ -397,6 +400,8 @@ class UserResponse(User):
 
 
 class SubscriptionUserResponse(UserResponse):
+    can_reset_usage: bool = Field(False, exclude=True)
+    manual_refund_enabled: bool = Field(False, exclude=True)
     owner_billing_mode: Optional[str] = Field(None, exclude=True)
     admin: Admin | None = Field(default=None, exclude=True)
     excluded_inbounds: Dict[ProxyTypes, List[str]] | None = Field(None, exclude=True)

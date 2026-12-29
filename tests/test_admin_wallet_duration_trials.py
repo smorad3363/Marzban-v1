@@ -112,7 +112,7 @@ def test_usage_factor_settles_exactly_without_changing_real_usage(tree):
     assert user.used_traffic == original_usage
 
 
-def test_trial_can_renew_once_per_quota_and_cannot_convert_paid_user(trial_db):
+def test_trial_cannot_extend_with_another_trial(trial_db):
     db, owner, tag, host, group_id = trial_db
     plan = admin_plans.create_plan(db, owner, PlanCreate(name="renewable trial", is_trial=True, version=PlanVersionInput(data_limit=1024**3, duration_days=1)))
     user, _, _ = admin_plans.create_user_from_plan(db, actor=owner, plan_id=plan.id, username="trial-renew", status="active", note=None, idempotency_key="trial-new-renew", access_group_id=group_id)
@@ -125,27 +125,15 @@ def test_trial_can_renew_once_per_quota_and_cannot_convert_paid_user(trial_db):
     db.commit()
     assert crud.activate_waiting_user(db, user, datetime.utcnow()) is not None
     expire = user.expire
-    _, assignment, changed = admin_plans.renew_user_from_plan(db, actor=owner, user=user, plan_id=plan.id, idempotency_key="trial-renew-once")
-    assert changed and assignment.is_trial and settings.trial_quota == before - 1
-    assert user.expire == expire + 86400 and user.used_traffic == 0
-    assert user.lifetime_used_traffic == 123
-    assert not admin_plans.renew_user_from_plan(db, actor=owner, user=user, plan_id=plan.id, idempotency_key="trial-renew-once")[2]
-    assert settings.trial_quota == before - 1
-    settings.trial_quota = 0; db.commit()
-    with pytest.raises(admin_hierarchy.HierarchyError, match="quota is exhausted"):
-        admin_plans.renew_user_from_plan(db, actor=owner, user=user, plan_id=plan.id, idempotency_key="trial-no-quota")
-    db.rollback()
-    assignment.is_trial = False; db.commit()
-    with pytest.raises(admin_hierarchy.HierarchyError, match="paid User"):
-        admin_plans.renew_user_from_plan(db, actor=owner, user=user, plan_id=plan.id, idempotency_key="trial-cannot-free")
+    with pytest.raises(admin_hierarchy.HierarchyError) as err:
+        admin_plans.renew_user_from_plan(db, actor=owner, user=user, plan_id=plan.id, idempotency_key="trial-renew-once")
+    assert err.value.code == "trial_renewal_forbidden"
+    assert user.expire == expire and user.used_traffic == 123 and settings.trial_quota == before
 
 
-def test_trial_management_is_limited_to_requested_billing_modes(tree):
+def test_trial_management_includes_metered_accounts(tree):
     db, owner, child, _, settings = tree
-    settings.billing_mode = "USED_TRAFFIC"; db.commit()
-    with pytest.raises(admin_hierarchy.HierarchyError, match="only for Plan"):
-        trials.adjust_quota(db, actor=owner, target=child, amount=5, operation="grant", idempotency_key="trial-used-block", note=None)
-    for mode in ["ALLOCATED_TRAFFIC", "USER_CREDIT"]:
+    for mode in ["USED_TRAFFIC", "ALLOCATED_TRAFFIC", "USER_CREDIT"]:
         settings.billing_mode = mode; db.commit()
         trials.adjust_quota(db, actor=owner, target=child, amount=5, operation="grant", idempotency_key=f"trial-grant-{mode}", note=None)
         db.commit()
@@ -204,6 +192,7 @@ def test_new_admin_receives_explicit_group_on_creation(tree, monkeypatch):
     payload = ManagedAdminCreate(username="network-new", password="fixture-pass-123", policy=MarzhelpAdminPolicy(billing_mode="ALLOCATED_TRAFFIC", access_group_ids=[group.id, public.id]))
     result = admin_api.create_managed_admin(request(), payload, db, APIAdmin(username=owner.username,is_sudo=True))
     target = db.get(Admin, result.id)
+    assert result.trial_quota == result.trial_quota_limit == 5
     assert db.get(MarzhelpAdminSettings, target.id).access_group_ids == [group.id, public.id]
     assert db.get(AccessGroupAdminAccess, (group.id,target.id)) is not None
     assert access_groups._permission_admin_ids(db, public.id) == []
@@ -224,40 +213,37 @@ def test_invalid_group_rolls_back_new_admin(tree):
     assert db.query(AdminMoneyTransaction).count()==before
 
 
-def test_quota_admin_create_edit_and_no_wallet(tree):
-    from app.models.admin import ManagedAdminModify
+@pytest.mark.parametrize("initial", [0,500])
+def test_retired_quota_only_mode_rejected(tree,initial):
     from fastapi import HTTPException
     db, owner, _, _, _ = tree
-    actor = APIAdmin(username=owner.username, is_sudo=True)
-    created = admin_api.create_managed_admin(request(), ManagedAdminCreate(
-        username="quota-only-new", password="secret123",
-        policy=MarzhelpAdminPolicy(billing_mode="USER_CREDIT", max_users=5),
-    ), db, actor)
-    assert created.policy.max_users == 5
-    assert not created.policy.money_billing_enabled
-    assert created.policy.money_balance_toman == 0
-    target = db.get(Admin, created.id)
-    def update(limit, expected):
-        return admin_api.modify_managed_admin(
-            request(), ManagedAdminModify(policy=created.policy, account_limit=limit,
-                                          expected_account_limit=expected),
-            target, db, actor,
-        )
-    updated = update(10, 5)
-    assert updated.policy.max_users == 10
-    assert update(10, 5).policy.max_users == 10  # replay of absolute limit
+    actor = APIAdmin(username=owner.username,is_sudo=True)
     with pytest.raises(HTTPException) as exc:
-        update(8, 5)
-    assert exc.value.detail["code"] == "credit_concurrent_conflict"
-    assert update(3, 10).policy.max_users == 3
-    assert db.query(AdminMoneyTransaction).filter_by(admin_id=created.id).count() == 0
-    with pytest.raises(HTTPException) as exc:
-        admin_api.create_managed_admin(request(), ManagedAdminCreate(
-            username="quota-money-rejected", password="secret123", initial_money_credit_toman=500,
-            policy=MarzhelpAdminPolicy(billing_mode="USER_CREDIT", max_users=5),
-        ), db, actor)
-    assert exc.value.detail["code"] == "user_credit_no_money"
-    assert db.query(Admin).filter_by(username="quota-money-rejected").count() == 0
+        admin_api.create_managed_admin(request(),ManagedAdminCreate(
+            username="quota-only-new",password="secret123",initial_money_credit_toman=initial,
+            policy=MarzhelpAdminPolicy(billing_mode="USER_CREDIT",max_users=5)),db,actor)
+    assert exc.value.detail["code"] == "billing_mode_required"
+    assert db.query(Admin).filter_by(username="quota-only-new").count() == 0
+
+
+def test_shared_period(tree):
+    import jdatetime
+    from app.utils import trials
+    db,owner,child,_,settings=tree
+    day=lambda n:jdatetime.date(1405,10,n).togregorian()
+    settings.trial_quota_limit=8
+    settings.trial_quota=6
+    settings.trials_used=2
+    db.flush()
+    trials.refresh_period(db,day(9))
+    for n in (10,20,30):
+        assert trials.refresh_period(db,day(n)) >= 1
+        assert (settings.trial_quota,settings.trials_used)==(8,0)
+        settings.trial_quota=7
+        settings.trials_used=1
+        db.flush()
+        assert trials.refresh_period(db,day(n))==0
+        assert settings.trial_quota==7
 
 
 def test_quota_reservations_cannot_be_used_twice(tree):

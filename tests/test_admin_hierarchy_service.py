@@ -132,7 +132,7 @@ def test_set_owner_backfills_without_deleting_ids_or_users(db):
     assert report["closure_rows"] == 5
 
 
-def test_sudo_capabilities_keep_all_child_billing_modes_during_owner_metadata_mismatch(db):
+def test_sudo_capabilities_offer_two_wallet_modes_during_owner_metadata_mismatch(db):
     owner, _, _, _, _ = _legacy_tree(db)
     owner.role_id = admin_hierarchy.ROLE_IDS[admin_hierarchy.ADMIN]
     db.commit()
@@ -145,7 +145,6 @@ def test_sudo_capabilities_keep_all_child_billing_modes_during_owner_metadata_mi
     assert capabilities.allowed_child_billing_modes == [
         admin_billing.BillingMode.USED_TRAFFIC,
         admin_billing.BillingMode.ALLOCATED_TRAFFIC,
-        admin_billing.BillingMode.USER_CREDIT,
     ]
 
 
@@ -910,6 +909,7 @@ def _money_tree(db):
     owner, parent, child, _, _ = _legacy_tree(db)
     parent_settings = db.get(MarzhelpAdminSettings, parent.id)
     parent_settings.can_create_admins = True
+    parent_settings.admin_creation_limit = 1
     admin_hierarchy.reparent_subtree(db, owner, child, parent)
     child_settings = db.get(MarzhelpAdminSettings, child.id)
     for settings in (parent_settings, child_settings):
@@ -1117,6 +1117,7 @@ def test_credit_transfer_must_not_move_outstanding_credit_to_new_parent(db):
     ps = db.get(MarzhelpAdminSettings, parent.id)
     cs = db.get(MarzhelpAdminSettings, child.id)
     ps.can_create_admins = True
+    ps.admin_creation_limit = 1
     cs.total_traffic = 0
     db.commit()
     admin_hierarchy.transfer_credit(db, actor=owner, source=owner, target=child, amount=100,
@@ -1192,3 +1193,113 @@ def test_retire_legacy_role_preserves_admin_and_policy(db):
     assert db.get(MarzhelpAdminSettings, policy_id) is not None
     assert db.query(AdminRole).count() == 2
     assert admin_hierarchy.is_owner(db, owner)
+
+
+def test_time_grant_exact_days_and_replay(db):
+    from app.utils.group_billing import available_days
+    owner, child, leaf, _, _ = _legacy_tree(db)
+    leaf.parent_admin_id = child.id
+    wallets = [db.get(MarzhelpAdminSettings, a.id) for a in (child, leaf)]
+    for s in wallets:
+        s.billing_mode = "USER_CREDIT"
+        s.max_users = 0
+    db.commit()
+
+    def move(parent, target, days, key, kind="grant"):
+        return admin_hierarchy.transfer_credit(
+            db, actor=owner, source=parent, target=target, amount=days, in_days=True,
+            operation_type=kind, idempotency_key=key)
+
+    first = move(owner, child, 45, "time-credit-45")
+    assert move(owner, child, 45, "time-credit-45").id == first.id
+    assert first.resource == "days" and available_days(wallets[0]) == 45
+    move(child, leaf, 16, "time-credit-16")
+    assert [available_days(s) for s in wallets] == [29, 16]
+    move(child, leaf, 10, "time-reclaim-10", "reclaim")
+    assert [available_days(s) for s in wallets] == [39, 6]
+    with pytest.raises(admin_hierarchy.HierarchyError):
+        move(child, leaf, 40, "time-credit-40")
+
+
+@pytest.mark.parametrize("mode", ["USED_TRAFFIC", "ALLOCATED_TRAFFIC"])
+@pytest.mark.parametrize("operation", ["create", "renew", "reserve"])
+def test_fixed_unlimited_plan_wallet(db, mode, operation):
+    from app.utils import group_billing, sales_policy
+    owner, parent, child, upstream, settings = _money_tree(db)
+    settings.billing_mode = mode
+    upstream.billing_mode = "USED_TRAFFIC"
+    plan = AdminUserPlan(owner_admin_id=owner.id, name="Fixed unlimited")
+    db.add(plan)
+    db.flush()
+    version = AdminUserPlanVersion(plan_id=plan.id, version_number=1, price_toman=50_000,
+        data_limit=0, concurrent_user_limit=1, duration_days=30, reset_strategy="no_reset",
+        created_by_admin_id=owner.id)
+    db.add(version)
+    db.flush()
+    plan.current_version_id = version.id
+    db.add(AdminUserPlanPrice(admin_id=child.id, plan_id=plan.id, price_toman=70_000,
+                              assigned_by_admin_id=parent.id))
+    db.flush()
+    sales_policy.check_kind(settings, 0, 1)
+    assert sales_policy.sale_price(db, child, 70_000, data_limit=0) == 70_000
+    assert group_billing.plan_event(db, child, version, None, operation, "fixed-test", None) is None
+    for _ in range(2):
+        money_billing.charge_plan_purchase(db, buyer=child, actor=child, plan=plan, version=version,
+            operation_type=operation, idempotency_key="fixed-test")
+        db.flush()
+    assert settings.money_balance_toman == 930_000
+    assert upstream.money_balance_toman == 1_020_000
+    assert not settings.spent_days
+
+
+def test_mixed_usage_does_not_debit_unlimited(db, monkeypatch):
+    from contextlib import nullcontext
+    from app.jobs import record_usages as job
+    from app.utils import sale_facts
+    owner, parent, child, upstream, settings = _money_tree(db)
+    for row in (settings, upstream):
+        row.billing_mode = "USED_TRAFFIC"
+        row.used_traffic_price_per_gib_toman = 2000
+    gib = 1024**3
+    volume = User(username="volume", admin_id=child.id, data_limit=30*gib, status=UserStatus.active)
+    fixed = User(username="fixed", admin_id=child.id, data_limit=None, status=UserStatus.active)
+    from app.db.models import UserPlanAssignment
+    sample = User(username="sample", admin_id=child.id, data_limit=gib, status=UserStatus.active)
+    db.add_all([volume, fixed, sample])
+    db.flush()
+    db.add(UserPlanAssignment(user_id=sample.id, actor_admin_id=child.id, plan_id=1,
+        version_id=1, operation_type="create", is_trial=True, idempotency_key="sample-test"))
+    db.commit()
+    monkeypatch.setattr(job, "GetDB", lambda: nullcontext(db))
+    monkeypatch.setattr(job, "XRAY_LOCAL_CORE_ENABLED", True)
+    monkeypatch.setattr(job, "get_user_counter_snapshot", lambda api: {})
+    monkeypatch.setattr(job.usage_cursors, "accumulate_snapshots", lambda *args: (
+        [{"uid": volume.id, "value": gib}, {"uid": fixed.id, "value": 500*gib}, {"uid":sample.id,"value":gib}], {}))
+    job._record_user_usages(False)
+    assert settings.money_balance_toman == 998_000
+    assert upstream.money_balance_toman == 1_000_000
+    assert sample.used_traffic == gib
+    assert fixed.used_traffic == 500*gib
+    assert sale_facts.split_usage(db, child.id) == {"volume_usage_bytes": gib, "unlimited_usage_bytes": 500*gib}
+
+
+def test_origin_web_bot_session_api_and_unknown(db,monkeypatch):
+    from app.utils import jwt, user_management
+    from app.utils.audit import AuditLogService
+    from app.db.models import User
+    owner,child,*_=_legacy_tree(db)
+    monkeypatch.setattr(jwt,"get_secret_key",lambda:"unit-test"*8)
+    user=User(username="source-probe",admin_id=child.id,status=UserStatus.active)
+    db.add(user)
+    db.commit()
+    origins={}
+    user_management.creator_names(db,[user],child,origins)
+    assert not origins
+    for header,bot,expected in [(b"",False,"api"),(b"dashboard",False,"web"),(b"bot",False,"bot"),(b"",True,"bot")]:
+        req=Request({"type":"http","method":"POST","path":"/api/user","headers":[(b"x-panel-client",header)]})
+        token=jwt.create_admin_token(child.username,bot_client=bot)
+        APIAdmin.get_current(req,db,token)
+        assert req.state.creation_client[0]==expected
+    AuditLogService.log(db,child,"user.create","user","created",target_id=user.id,request=req)
+    user_management.creator_names(db,[user],child,origins)
+    assert origins[user.username]["kind"]=="bot"

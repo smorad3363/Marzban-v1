@@ -17,7 +17,7 @@ def state(settings):
     basis = int(settings.last_positive_charge_toman or 0)
     balance = int(settings.money_balance_toman or 0)
     if basis > 0:
-        if balance * 100 <= -basis * int(settings.financial_disable_percent or 40): return 'disabled'
+        if balance * 100 <= -basis * int(settings.financial_disable_percent or 20): return 'disabled'
         if balance * 100 <= -basis * int(settings.financial_freeze_percent or 10): return 'frozen'
     # An account without any recorded funding cannot accumulate unlimited debt.
     if basis <= 0 and balance < 0: return 'disabled'
@@ -119,7 +119,7 @@ def reconcile(db, admin_ids=None):
                 valid_admin=owner_settings is not None and int(owner_settings.account_status_id or 1)==1 and (owner_settings.expiry_date is None or owner_settings.expiry_date>=datetime.now(timezone.utc).date())
                 debt_blocked=connections_blocked(db,user.admin_id)
                 if valid_admin and not debt_blocked:
-                    expired=(user.expire is not None and user.expire<=datetime.now(timezone.utc).timestamp()) or (hold.previous_status=="on_hold" and user.on_hold_timeout is not None and user.on_hold_timeout<=datetime.now(timezone.utc).replace(tzinfo=None))
+                    expired=(user.expire is not None and user.expire<=datetime.now(timezone.utc).timestamp())
                     exhausted=user.data_limit is not None and int(user.used_traffic or 0)>=user.data_limit
                     penalty=getattr(user,'device_limit_state',None)
                     blocked=penalty is not None and getattr(penalty,'penalty_status',None) in {'temporarily_disabled','permanently_disabled'}

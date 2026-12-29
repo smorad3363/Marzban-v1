@@ -131,6 +131,13 @@ def test_management_query_preserves_scope_and_plan_filters(tmp_path, monkeypatch
             "no-plan-user",
         }
 
+        catalog = user_management.filter_catalog(db, actor)
+        assert standard.id in {r["plan_id"] for r in catalog}
+        assert not user_management.scoped_query(db, actor, access_group_id=999999).all()
+        for order in ("plan", "-plan"):
+            ordered, count = user_management.page_users(user_management.scoped_query(db, actor), offset=0, limit=10, sort_options=order)
+            assert count == len(ordered) == 4 and ordered[-1].username == "no-plan-user"
+
         standard_only = user_management.scoped_query(db, actor, plan_id=standard.id).all()
         assert {user.username for user in standard_only} == {"standard-user"}
 

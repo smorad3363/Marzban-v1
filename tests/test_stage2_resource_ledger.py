@@ -24,10 +24,10 @@ from app.db.models import (
 from app.device_limit.constants import DEFAULT_ADMIN_SUBSCRIPTION_MODES
 from app.models.admin import Admin as APIAdmin
 from app.models.admin import ManagedAdminCreate, ManagedAdminModify, MarzhelpAdminPolicy
-from app.models.admin_hierarchy import CreditTransferRequest, RenewalPolicyUpdate
+from app.models.admin_hierarchy import CreditTransferRequest
 from app.routers.admin import create_managed_admin, get_admin_capabilities, modify_managed_admin
 from app.routers import admin_hierarchy as hierarchy_router
-from app.routers.admin_hierarchy import grant_credit, reclaim_credit, update_renewal_policy
+from app.routers.admin_hierarchy import grant_credit, reclaim_credit
 from app.utils import admin_hierarchy
 
 
@@ -396,29 +396,8 @@ def test_admin_self_edit_rejects_parent_controlled_fields_without_db_changes(db,
     ).model_dump() == policy_before
 
 
-def test_renewal_policy_is_visible_and_parent_or_owner_authorized(db):
-    owner, child, outsider = _seed(db)
-    result = update_renewal_policy(
-        child.username,
-        RenewalPolicyUpdate(enabled=True, remaining=4),
-        _request("/api/admin-management/child/renewal-policy", "PUT"),
-        db,
-        APIAdmin.model_validate(owner),
-    )
-    assert result == {"enabled": True, "remaining": 4}
-    settings = db.get(MarzhelpAdminSettings, child.id)
-    assert (settings.renewal_limit, settings.renewal_remaining, settings.renewals_used) == (4, 4, 0)
-    assert db.query(AdminAuditLog).filter_by(action="admin.renewal_policy_update").count() == 1
-
-    with pytest.raises(HTTPException) as forbidden:
-        update_renewal_policy(
-            child.username,
-            RenewalPolicyUpdate(enabled=False, remaining=0),
-            _request("/api/admin-management/child/renewal-policy", "PUT"),
-            db,
-            APIAdmin.model_validate(outsider),
-        )
-    assert forbidden.value.status_code == 403
+def test_renewal_limit_endpoint_retired():
+    assert not any(route.path.endswith("/renewal-policy") for route in hierarchy_router.router.routes)
 
 
 def test_concurrent_reclaims_never_create_negative_or_unfunded_balance(tmp_path):

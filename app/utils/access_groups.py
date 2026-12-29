@@ -419,15 +419,39 @@ def create(db: Session, actor: Admin, values: AccessGroupInput) -> AccessGroup:
     return group
 
 
+def selected_hosts(user, hosts):
+    ids = getattr(user,"network_host_ids",None)
+    if ids is None:
+        return hosts
+    keep = set(ids)
+    return {tag: values & keep for tag,values in hosts.items() if values & keep}
+
+
+def _install_network(db,user,inbounds,hosts):
+    # Keep credentials for temporarily hidden protocols, including device slots.
+    from app.utils.admin_plans import _apply_network_to_user
+    from app.db import crud
+    _apply_network_to_user(db,user,inbounds)
+    if user.network_host_ids is None:
+        return
+    hidden=inbounds-set(selected_hosts(user,hosts))
+    for proxy in user.proxies:
+        for tag in hidden:
+            if xray.config.inbounds_by_tag[tag]["protocol"] == proxy.type and tag not in {i.tag for i in proxy.excluded_inbounds}:
+                proxy.excluded_inbounds.append(crud.get_or_create_inbound(db,tag))
+
+
 def apply_to_user(db: Session, user: User, group_id: int) -> None:
     if user.admin_id is None:
         raise admin_hierarchy.HierarchyError(
             "access_group_owner_missing", "Access Group users require an administrator owner"
         )
-    inbounds, _, _ = validated_scope(db, group_id, user.admin_id)
+    inbounds, hosts, _ = validated_scope(db, group_id, user.admin_id)
     from app.utils.admin_plans import _apply_network_to_user
 
-    _apply_network_to_user(db, user, inbounds)
+    if user.access_group_id != group_id:
+        user.network_host_ids = None
+    _install_network(db,user,inbounds,hosts)
     user.access_group_id = group_id
 
 
@@ -437,10 +461,10 @@ def sync_existing_user(db: Session, user: User) -> None:
         return
     if user.admin_id is None:
         raise admin_hierarchy.HierarchyError("access_group_owner_missing", "Access Group users require an administrator owner")
-    inbounds, _, _ = _validated_network_scope(db, user.access_group_id)
+    inbounds, hosts, _ = _validated_network_scope(db, user.access_group_id)
     _require_admin_network_scope(db, inbounds, user.admin_id)
     from app.utils.admin_plans import _apply_network_to_user
-    _apply_network_to_user(db, user, inbounds)
+    _install_network(db,user,inbounds,hosts)
 
 
 def default_custom_group(db: Session, actor: Admin, requested_tags: set[str]) -> int | None:
@@ -472,7 +496,7 @@ def update(db: Session, actor: Admin, group: AccessGroup, values: AccessGroupInp
         .order_by(User.id)
         .all()
     )
-    inbounds, _, _ = _validated_network_scope(db, group.id)
+    inbounds, hosts, _ = _validated_network_scope(db, group.id)
     from app.utils.admin_plans import _apply_network_to_user
 
     for user in users:
@@ -484,7 +508,10 @@ def update(db: Session, actor: Admin, group: AccessGroup, values: AccessGroupInp
                 "access_group_owner_missing", "Access Group users require an administrator owner"
             )
         _require_admin_network_scope(db, inbounds, user.admin_id)
-        _apply_network_to_user(db, user, inbounds)
+        subset = selected_hosts(user,hosts)
+        if not subset:
+            raise admin_hierarchy.HierarchyError("host_change_would_invalidate_access_group","Restore custom network first")
+        _install_network(db,user,inbounds,hosts)
         user.access_group_id = group.id
         sync_device_slots(db, user)
     active_ids = [user.id for user in users if user.status in (UserStatus.active, UserStatus.on_hold)]
@@ -518,7 +545,7 @@ def host_scope(db: Session, user: User) -> dict[str, set[int]] | None:
         _require_admin_network_scope(db, inbounds, user.admin_id)
     except admin_hierarchy.HierarchyError:
         return {}
-    return hosts
+    return selected_hosts(user,hosts)
 
 
 def host_scopes(
@@ -613,7 +640,7 @@ def host_scopes(
                 for host_id in ids
             )
         )
-        result[user.id] = hosts if valid else {}
+        result[user.id] = selected_hosts(user,hosts) if valid else {}
     return result
 
 
@@ -651,8 +678,9 @@ def user_inbound_scope(user: User) -> set[str] | None:
     if db is None or user.admin_id is None:
         return set()
     try:
-        inbounds, _, _ = _validated_network_scope(db, group_id)
+        inbounds, hosts, _ = _validated_network_scope(db, group_id)
         _require_admin_network_scope(db, inbounds, user.admin_id)
+        inbounds=set(selected_hosts(user,hosts))
     except admin_hierarchy.HierarchyError:
         return set()
     return inbounds
@@ -668,7 +696,7 @@ def filter_node_config(config, node_id: int | None):
 
     with GetDB() as db:
         rows = (
-            db.query(User.id, User.admin_id, User.access_group_id, AccessGroupNode.node_id)
+            db.query(User.id, User.admin_id, User.access_group_id, AccessGroupNode.node_id,User.network_host_ids)
             .outerjoin(AccessGroupNode, AccessGroupNode.access_group_id == User.access_group_id)
             .filter(User.access_group_id.isnot(None))
             .all()
@@ -687,7 +715,7 @@ def filter_node_config(config, node_id: int | None):
             except admin_hierarchy.HierarchyError:
                 scopes[group_id] = None
         admin_group_allowed = {}
-        for _, admin_id, group_id, _ in rows:
+        for _, admin_id, group_id, _, _ids in rows:
             key = (admin_id, group_id)
             if key in admin_group_allowed:
                 continue
@@ -703,7 +731,11 @@ def filter_node_config(config, node_id: int | None):
 
     bound_users = {}
     blocked = set(ungrouped_plan_users)
-    for user_id, admin_id, group_id, selected_node in rows:
+    restricted = {}
+    for user_id, admin_id, group_id, selected_node,ids in rows:
+        if ids is not None and scopes.get(group_id):
+            keep=set(ids)
+            restricted[user_id]={tag for tag,values in scopes[group_id][1].items() if values & keep}
         bound_users[user_id] = group_id
         scope = scopes.get(group_id)
         if scope is None or not admin_group_allowed.get((admin_id, group_id), False):
@@ -725,7 +757,7 @@ def filter_node_config(config, node_id: int | None):
                 continue
             user_id = int(prefix)
             group_id = bound_users.get(user_id)
-            if user_id in blocked or (
+            if user_id in blocked or (user_id in restricted and tag not in restricted[user_id]) or (
                 group_id is not None
                 and (scopes.get(group_id) is None or tag not in scopes[group_id][0])
             ):
@@ -768,7 +800,7 @@ def propagate_host_changes(
             )
         users = (
             db.query(User)
-            .filter(User.access_group_id == group_id, User.status.in_((UserStatus.active, UserStatus.on_hold)))
+            .filter(User.access_group_id == group_id)
             .order_by(User.id)
             .all()
         )
@@ -784,7 +816,12 @@ def propagate_host_changes(
                     "access_group_owner_missing", "Access Group users require an administrator owner"
                 )
             _require_admin_network_scope(db, inbounds, user.admin_id)
-            _apply_network_to_user(db, user, inbounds)
-            user.access_group_id = group_id
-            synced.append(user.id)
+            if user.network_host_ids is not None:
+                user.network_host_ids=sorted({replacement_ids.get(i,i) for i in user.network_host_ids if i not in removed_ids or i in replacement_ids})
+            subset=selected_hosts(user,hosts)
+            if not subset:
+                raise admin_hierarchy.HierarchyError("host_change_would_invalidate_access_group","Restore custom network first")
+            _install_network(db,user,inbounds,hosts)
+            if user.status in (UserStatus.active, UserStatus.on_hold):
+                synced.append(user.id)
     return synced

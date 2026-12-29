@@ -14,6 +14,7 @@ export const fetcher = <T = any>(
   if (token) {
     ops["headers"] = {
       ...(ops?.headers || {}),
+      "X-Panel-Client": "dashboard",
       Authorization: `Bearer ${getAuthToken()}`,
     };
   }

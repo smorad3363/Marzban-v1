@@ -11,7 +11,6 @@ def test_admin_hierarchy_openapi_contract_is_registered():
         "/api/admin-management/{username}/credit/grant",
         "/api/admin-management/{username}/credit/reclaim",
         "/api/admin-management/{username}/credit/ledger",
-        "/api/admin-management/{username}/renewal-policy",
         "/api/admin-management/{username}/external-api",
         "/api/admin-management/{username}/api-tokens",
         "/api/admin-management/{username}/suspend",
@@ -32,6 +31,7 @@ def test_admin_hierarchy_openapi_contract_is_registered():
         "/api/users/{username}/renew-from-plan",
     }
     assert required <= set(paths)
+    assert not any(path.endswith("/renewal-policy") for path in paths)
 
 
 def test_automation_token_scope_mapping_is_deny_by_default():

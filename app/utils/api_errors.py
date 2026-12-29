@@ -25,6 +25,9 @@ ERROR_CODE_MESSAGES = {
     "followup_cooldown": "برای ارسال پیام بعدی ۵ دقیقه فاصله لازم است.",
     "followup_forbidden": "اجازه پاسخ به این درخواست را ندارید.",
     "followup_invalid_message": "متن پیام باید معتبر و حداکثر ۵۰۰ کاراکتر باشد.",
+    "unlimited_plan_required": "برای سرویس نامحدود یک پلن مدت‌دار با تعداد کاربر همزمان مشخص انتخاب کنید.",
+    "mixed_product_group": "پلن نامحدود و حجمی باید در دو گروه جدا باشند. گروه متناسب با پلن را انتخاب کنید.",
+    "group_rate_missing": "نرخ مصرف این گروه تعیین نشده است. مالک باید قیمت هر گیگابایت را در تنظیمات گروه ثبت کند.",
     "child_policy_exceeds_parent": "مجوز شبکه، دستگاه، مدت یا محدودیت‌های نماینده نمی‌تواند از ادمین بیشتر باشد.",
     "admin_creation_delegation_forbidden": "ادمین مجوز واگذاری ساخت زیرمجموعه را ندارد.",
     "admin_creation_quota_exhausted": "سهمیه ساخت ادمین کافی نیست.",
@@ -60,8 +63,8 @@ ERROR_CODE_MESSAGES = {
     "duration_present_required": "برای ساخت دستی کاربر، مدت سرویس را انتخاب کنید.",
     "duration_preset_required": "مدت باید روز کامل و داخل یکی از بازه‌های فعال تعیین‌شده باشد.",
     "trial_quota_exhausted": "سهمیه تست تمام شده است؛ از ادمین بالاسری افزایش یا بازنشانی سهمیه بخواهید.",
-    "trial_billing_mode_forbidden": "سهمیه تست فقط برای ادمین پلنی و حجم ساخته‌شده قابل استفاده است.",
-    "trial_renewal_forbidden": "پلن تست فقط برای تمدید حساب آزمایشی قابل استفاده است.",
+    "trial_billing_mode_forbidden": "این حساب امکان ساخت تست ندارد.",
+    "trial_renewal_forbidden": "برای تمدید حساب آزمایشی یک پلن غیرتستی انتخاب کنید.",
     "suspension_condition_active": "شرط تعلیق هنوز برقرار است؛ موجودی یا تاریخ پایان ادمین را بررسی کنید.",
     "plan_not_found": "پلن انتخاب‌شده پیدا نشد یا غیرفعال است.",
     "plan_not_allowed": "اجازه استفاده از این پلن را ندارید.",
@@ -129,6 +132,10 @@ ERROR_CODE_MESSAGES = {
     "credit_scope_forbidden": "مجوز انتقال اعتبار در این شاخه را ندارید.",
     "cycle_detected": "این تغییر در سلسله‌مراتب ادمین‌ها حلقه ایجاد می‌کند.",
     "delegation_requires_creation": "برای واگذاری مجوز ساخت زیرمجموعه، ابتدا مجوز ساخت ادمین لازم است.",
+    "tariff_reservation_pending": "این کاربر یک رزرو فعال دارد. تا تعیین تکلیف رزرو، ریست مصرف یا ثبت رزرو جدید مجاز نیست.",
+    "tariff_reservation_conflict": "اطلاعات رزرو با خرید ثبت‌شده همخوانی ندارد. گزارش مالی را بررسی کنید.",
+    "connected_delete_forbidden": "این سرویس متصل شده و هنوز اعتبار و حجم دارد. پس از انقضا یا پایان حجم می‌توانید آن را حذف کنید.",
+    "manual_refund_disabled": "درخواست دستی بازگشت وجه برای این مدیر فعال نیست. مبلغ واجد شرایط هنگام حذف خودکار برمی‌گردد.",
     "deletion_forbidden": "مجوز حذف کاربر برای این حساب بسته است.",
     "device_limit_penalty_active": "محدودیت دستگاه فعال است؛ Owner باید وضعیت جریمه را بررسی کند.",
     "direct_child_required": "این عملیات فقط برای زیرمجموعه مستقیم مجاز است.",
@@ -189,6 +196,9 @@ ERROR_CODE_MESSAGES = {
     "plan_for_used_traffic_forbidden": "این پلن برای مدل حسابداری حجم مصرفی قابل استفاده نیست.",
     "plan_management_forbidden": "مجوز مدیریت پلن را ندارید.",
     "plan_management_owner_only": "مدیریت پلن فقط برای Owner مجاز است.",
+    "service_edit_locked": "فقط حجم و مدت سرویس حجمی مصرفی قابل ویرایش است.",
+    "own_service_only": "فقط سرویس‌های خودتان را می‌توانید تغییر دهید.",
+    "service_exhausted": "زمان یا حجم سرویس تمام شده است. ابتدا سرویس را تمدید کنید.",
     "plan_only_direct_edit_forbidden": "تغییر مستقیم این سرویس مجاز نیست؛ از پلن استفاده کنید.",
     "plan_price_above_child_resale": "قیمت پلن بالادست از قیمت فروش زیرمجموعه بیشتر می‌شود؛ قیمت‌ها را بررسی کنید.",
     "plan_price_below_parent": "قیمت پلن نباید کمتر از قیمت خرید بالادست باشد.",
@@ -212,7 +222,6 @@ ERROR_CODE_MESSAGES = {
     "refund_request_not_found": "درخواست بازگشت اعتبار پیدا نشد.",
     "refund_review_required": "بازگشت اعتبار نیازمند بررسی و تأیید ادمین بالادست است.",
     "renewal_disabled": "مجوز تمدید سرویس برای این حساب بسته است.",
-    "renewal_quota_exhausted": "سهمیه تمدید سرویس تمام شده است.",
     "reset_forbidden": "مجوز ریست دستی حجم این کاربر بسته است.",
     "resume_scope_forbidden": "مجوز رفع تعلیق این حساب را ندارید.",
     "revoke_forbidden": "مجوز تغییر کلید یا لینک اشتراک این کاربر بسته است.",
@@ -347,11 +356,34 @@ def http_error_detail(status_code: int, detail: object, trace_id: str) -> dict[s
     return result
 
 
+ADMIN_VALIDATION = {
+    "Disable percentage must exceed freeze percentage": ("financial_disable_percent", "درصد بدهی قطع کاربران باید بیشتر از درصد بدهی فریز باشد."),
+    "Select at least one inbound": ("allowed_inbounds", "هیچ اینباند مجازی انتخاب نشده است. دسترسی شبکه مدیر بالادست را بررسی کنید."),
+    "Select at least one user limit": ("allowed_user_limits", "حداقل یک تعداد مجاز برای کاربران همزمان اضافه کنید."),
+    "Select at least one subscription mode": ("allowed_subscription_modes", "نوع اشتراک مجازی برای این حساب انتخاب نشده است. نوع حساب و دسترسی مدیر بالادست را بررسی کنید."),
+    "Access Group IDs must be positive": ("access_group_ids", "گروه دسترسی نامعتبر است. فهرست را تازه و گروه را دوباره انتخاب کنید."),
+    "Allowed user limits must be positive integers": ("allowed_user_limits", "تعداد کاربران همزمان باید عدد صحیح و حداقل یک باشد."),
+    "Phone must match 09xxxxxxxxx": ("phone", "شماره تلفن باید ۱۱ رقم باشد و با ۰۹ شروع شود."),
+    "Discord webhook must start with 'https://discord.com'": ("discord_webhook", "نشانی وب‌هوک دیسکورد باید با https://discord.com شروع شود."),
+}
+
+
 def validation_error_detail(errors: list[dict[str, Any]], trace_id: str) -> dict[str, Any]:
     fields: dict[str, str] = {}
     for error in errors:
         location = error.get("loc") or ()
         field = str(location[-1]) if location else "request"
+        reason = str((error.get("ctx") or {}).get("error") or error.get("msg", "")).removeprefix("Value error, ")
+        if reason in ADMIN_VALIDATION:
+            key, text = ADMIN_VALIDATION[reason]
+            fields[key] = text
+            continue
+        if "policy" in location:
+            if isinstance(location[-1], int):
+                field = str(location[-2])
+            if field == "policy":
+                fields[field] = "تنظیمات مدیر به شکل مورد انتظار دریافت نشد. صفحه را تازه و فرم مدیر را دوباره باز کنید."
+                continue
         fields[field] = FIELD_MESSAGES.get(
             str(error.get("type", "")).split(".")[-1],
             "مقدار این فیلد معتبر نیست.",

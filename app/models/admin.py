@@ -33,7 +33,9 @@ class Admin(BaseModel):
     role: Optional[Literal["OWNER", "ADMIN"]] = None
     parent_admin_id: Optional[int] = None
     external_api_enabled: bool = False
+    bot_client: bool = Field(default=False,exclude=True)
     auth_method: Literal["session", "automation"] = Field(default="session", exclude=True)
+    key_label: Optional[str] = Field(default=None, exclude=True)
     api_scopes: set[str] = Field(default_factory=set, exclude=True)
     telegram_id: Optional[int] = None
     phone: Optional[str] = None
@@ -82,13 +84,16 @@ class Admin(BaseModel):
                 if dbadmin.password_reset_at > payload.get("created_at"):
                     return
 
-            return cls.from_authenticated_record(db, dbadmin)
+            result = cls.from_authenticated_record(db, dbadmin)
+            result.bot_client = bool(payload.get("bot_client"))
+            return result
 
         authenticated = admin_hierarchy.authenticate_api_token(db, token)
         if authenticated is None:
             return
         dbadmin, scopes = authenticated
         result = cls.from_authenticated_record(db, dbadmin)
+        result.key_label = getattr(dbadmin, "authenticated_key_label", None)
         result.auth_method = "automation"
         result.api_scopes = scopes
         return result
@@ -152,6 +157,13 @@ class Admin(BaseModel):
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail={"code": "account_read_only", "message": f"Administrative account is {state.lower()}"},
                 )
+        if request is not None and hasattr(request, "state"):
+            client = request.headers.get("X-Panel-Client","").lower()
+            bot_session = client == "bot" or (admin.auth_method != "automation" and client != "dashboard" and getattr(admin,"bot_client",False))
+            request.state.creation_client = (
+                (("bot" if (admin.key_label or "").lower().startswith("bot:") else "key"), admin.key_label) if admin.auth_method == "automation" else
+                ("bot",None) if bot_session else ("web",None) if client=="dashboard" else ("api",None)
+            )
         if admin.auth_method == "automation":
             required_scope = cls._required_api_scope(request.method, request.url.path)
             if required_scope is None or required_scope not in admin.api_scopes:
@@ -298,7 +310,7 @@ class MarzhelpAdminPolicy(BaseModel):
     financial_state: str = "normal"
     financial_limits_enabled: bool = True
     financial_freeze_percent: int = Field(default=10, ge=1, le=1000)
-    financial_disable_percent: int = Field(default=40, ge=1, le=1000)
+    financial_disable_percent: int = Field(default=20, ge=1, le=1000)
     used_traffic_price_per_gib_toman: Optional[int] = Field(default=None, ge=0)
     total_traffic: Optional[int] = Field(default=None, ge=0)
     expiry_date: Optional[date] = None
@@ -319,6 +331,7 @@ class MarzhelpAdminPolicy(BaseModel):
     calculate_volume: Literal["used_traffic", "created_traffic"] = "used_traffic"
     access_group_ids: Optional[list[int]] = None
     prevent_user_creation: bool = False
+    manual_refund_enabled: bool = False
     prevent_user_deletion: bool = False
     prevent_user_reset: bool = False
     prevent_revoke_subscription: bool = False
@@ -391,6 +404,7 @@ class AdminQuotaSummary(BaseModel):
 
 
 class ManagedAdmin(Admin):
+    time_limit_days: Optional[int] = None
     account_status: Literal["ACTIVE", "SUSPENDED", "DISABLED"] = "ACTIVE"
     parent_username: Optional[str] = None
     active_owner_freeze_event_id: Optional[int] = None
@@ -455,14 +469,15 @@ class ManagedAdminList(BaseModel):
 
 
 class ManagedAdminCreate(AdminCreate):
+    initial_time_days: Optional[int] = Field(default=None, ge=1, le=300000000)
     sale_plan_ids: Optional[list[int]] = None
     policy: MarzhelpAdminPolicy = Field(default_factory=lambda: MarzhelpAdminPolicy(prevent_user_reset=True))
 
     @field_validator("policy")
     @classmethod
-    def default_manual_reset_denied(cls, policy: MarzhelpAdminPolicy) -> MarzhelpAdminPolicy:
+    def default_manual_reset_policy(cls, policy: MarzhelpAdminPolicy) -> MarzhelpAdminPolicy:
         if "prevent_user_reset" not in policy.model_fields_set:
-            return policy.model_copy(update={"prevent_user_reset": True})
+            return policy.model_copy(update={"prevent_user_reset": policy.billing_mode != BillingMode.USED_TRAFFIC})
         return policy
 
     plan_category_ids: list[int] = Field(default_factory=list)
@@ -477,6 +492,8 @@ class ManagedAdminCreate(AdminCreate):
 
 
 class ManagedAdminModify(AdminModify):
+    time_limit_days: Optional[int] = Field(default=None, ge=0, le=300000000)
+    expected_time_days: Optional[int] = Field(default=None, ge=0)
     sale_plan_ids: Optional[list[int]] = None
     policy: MarzhelpAdminPolicy
     account_limit: Optional[int] = Field(default=None, ge=0)

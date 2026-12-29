@@ -147,6 +147,8 @@ def managed_admin_response(
         users_usage=dbadmin.users_usage,
         user_count=user_count,
         capacity_used=capacity_used,
+        time_limit_days=(30 * settings.max_users + int(settings.time_extra_days or 0)
+                         if settings and settings.billing_mode == "USER_CREDIT" and settings.max_users is not None else None),
         policy=policy,
         quota=resolved_quota,
         plan_category_ids=(
@@ -225,6 +227,7 @@ def admin_token(
         "auth.login",
         "admin",
         f"Admin {authenticated_admin.username} logged in",
+        details={"client": "dashboard" if request.headers.get("X-Panel-Client") == "dashboard" else "token"},
         target_id=dbadmin.id if dbadmin is not None else None,
         target_name=authenticated_admin.username,
         request=request,
@@ -233,6 +236,7 @@ def admin_token(
         access_token=create_admin_token(
             authenticated_admin.username,
             authenticated_admin.is_sudo,
+            **({"bot_client": True} if request.headers.get("X-Panel-Client","").lower()=="bot" else {}),
         )
     )
 
@@ -439,7 +443,6 @@ def get_admin_capabilities(
             allowed_child_billing_modes=[
                 BillingMode.USED_TRAFFIC,
                 BillingMode.ALLOCATED_TRAFFIC,
-                BillingMode.USER_CREDIT,
             ],
             allowed_child_user_creation_modes=[admin_hierarchy.PLAN_ONLY, admin_hierarchy.BOTH, admin_hierarchy.FORM_ONLY],
             can_delegate_plan_management=False,
@@ -466,7 +469,7 @@ def get_admin_capabilities(
             marzhelp_policy.quota_summary(db, dbadmin.id)
         ),
         can_manage_admins=account_active and admin_hierarchy.can_manage_children(db, dbadmin),
-        can_create_admins=account_active and bool(settings.can_create_admins),
+        can_create_admins=account_active and bool(settings.can_create_admins) and admin_hierarchy.admin_creation_remaining(db, dbadmin, settings) != 0,
         can_delegate_admin_creation=account_active and bool(settings.can_delegate_admin_creation),
         can_create_allocated_children=bool(settings.can_create_allocated_children),
         admin_creation_limit=settings.admin_creation_limit,
@@ -686,7 +689,7 @@ def create_managed_admin(
     actor = crud.get_admin(db, admin.username)
     requested_mode = new_admin.policy.billing_mode
     hierarchy_on = actor is not None and admin_hierarchy.hierarchy_enabled(db)
-    if hierarchy_on and requested_mode not in {BillingMode.USED_TRAFFIC, BillingMode.ALLOCATED_TRAFFIC, BillingMode.USER_CREDIT}:
+    if hierarchy_on and requested_mode not in {BillingMode.USED_TRAFFIC, BillingMode.ALLOCATED_TRAFFIC}:
         raise HTTPException(
             status_code=400,
             detail={
@@ -695,8 +698,23 @@ def create_managed_admin(
             },
         )
     try:
+        # Child creation rewrites the hierarchy closure. Serialize before either insert.
+        admin_hierarchy.hierarchy_settings(db, lock=True)
         dbadmin = crud.create_admin(db, new_admin, commit=False)
         policy = new_admin.policy
+        default_sales = hierarchy_on and new_admin.sale_plan_ids is None and not new_admin.plan_category_ids
+        if hierarchy_on and not admin_hierarchy.is_owner(db, actor):
+            parent_policy = db.get(MarzhelpAdminSettings, actor.id)
+            if parent_policy:
+                inherited = {key: getattr(parent_policy, key) for key in (
+                    "all_inbounds", "allowed_inbounds", "all_user_limits", "allowed_user_limits",
+                    "allowed_subscription_modes") if key not in policy.model_fields_set}
+                for key in ("prevent_user_reset", "prevent_user_deletion", "prevent_unlimited_traffic"):
+                    if getattr(parent_policy, key):
+                        inherited[key] = True
+                policy = type(policy).model_validate({**policy.model_dump(), **inherited})
+        if default_sales and policy.access_group_ids is None:
+            policy = policy.model_copy(update={"access_group_ids": [g.id for g in access_groups.list_groups(db, actor)]})
         if hierarchy_on:
             policy = policy.model_copy(
                 update={
@@ -710,8 +728,11 @@ def create_managed_admin(
                     parent=actor,
                     child_price_per_gib_toman=policy.used_traffic_price_per_gib_toman,
                 )
+        day_grant = new_admin.initial_time_days
+        if day_grant is not None and (requested_mode != BillingMode.USER_CREDIT or policy.max_users is not None):
+            raise admin_hierarchy.HierarchyError("invalid_time_grant", "Choose a single time credit unit")
         initial_credit = (
-            policy.max_users if requested_mode == BillingMode.USER_CREDIT
+            (day_grant or policy.max_users) if requested_mode == BillingMode.USER_CREDIT
             else None
         ) if hierarchy_on else None
         if hierarchy_on and actor is not None and not admin_hierarchy.is_owner(db, actor):
@@ -746,7 +767,7 @@ def create_managed_admin(
                 child_settings=settings,
                 child_role=new_admin.role or admin_hierarchy.ADMIN,
                 child_billing_mode=requested_mode,
-                can_create_admins=new_admin.can_create_admins,
+                can_create_admins=new_admin.admin_creation_limit != 0,
                 can_delegate_admin_creation=new_admin.can_delegate_admin_creation,
                 can_create_allocated_children=new_admin.can_create_allocated_children,
                 admin_creation_limit=new_admin.admin_creation_limit,
@@ -768,6 +789,8 @@ def create_managed_admin(
             )
             if new_admin.sale_plan_ids is not None:
                 admin_plans.replace_sale_selection(db, actor, dbadmin, settings, new_admin.sale_plan_ids)
+            elif default_sales and sales_policy.initial_mode(db, actor, new_admin, requested_mode) in ("PLAN_ONLY", "BOTH"):
+                admin_plans.grant_default_offers(db, actor, dbadmin, settings)
             if new_admin.plan_prices:
                 money_billing.replace_child_plan_prices(
                     db,
@@ -816,7 +839,7 @@ def create_managed_admin(
                     actor=actor,
                     source=actor,
                     target=dbadmin,
-                    amount=int(initial_credit),
+                    amount=int(initial_credit), in_days=day_grant is not None,
                     operation_type="grant",
                     idempotency_key=f"admin-create-{dbadmin.id}-traffic-credit",
                     note="Initial admin traffic credit",
@@ -931,6 +954,8 @@ def modify_managed_admin(
 
     current_settings = db.get(MarzhelpAdminSettings, dbadmin.id)
     previous_group_ids = None if current_settings is None or current_settings.access_group_ids is None else list(current_settings.access_group_ids)
+    if current_settings is not None and "manual_refund_enabled" not in modified_admin.policy.model_fields_set:
+        modified_admin.policy.manual_refund_enabled = current_settings.manual_refund_enabled
     if current_settings is not None and "access_group_ids" not in modified_admin.policy.model_fields_set:
         modified_admin.policy = modified_admin.policy.model_copy(update={"access_group_ids": current_settings.access_group_ids})
     previous_delegation = admin_hierarchy.delegation_snapshot(current_settings)
@@ -943,7 +968,7 @@ def modify_managed_admin(
     ):
         current_contract = managed_admin_response(db, dbadmin, current_settings)
         forbidden_changes = []
-        if modified_admin.account_limit is not None:
+        if modified_admin.account_limit is not None or modified_admin.time_limit_days is not None:
             forbidden_changes.append("account_limit")
         fields_set = modified_admin.model_fields_set
         if (
@@ -1024,7 +1049,7 @@ def modify_managed_admin(
     )
     dbadmin = crud.update_admin(db, dbadmin, modified_admin, commit=False)
     policy = modified_admin.policy
-    if modified_admin.account_limit is not None:
+    if modified_admin.account_limit is not None or modified_admin.time_limit_days is not None:
         try:
             if current_settings is None or current_settings.billing_mode != BillingMode.USER_CREDIT.value or actual_parent is None or actor is None:
                 raise admin_hierarchy.HierarchyError("user_credit_limit_required", "Account limit can only be set for a quota Admin with a parent")
@@ -1034,17 +1059,24 @@ def modify_managed_admin(
                        .filter(MarzhelpAdminSettings.admin_id.in_([actual_parent.id, dbadmin.id]))
                        .order_by(MarzhelpAdminSettings.admin_id).with_for_update().populate_existing().all()}
             current_settings = wallets[dbadmin.id]
-            desired = modified_admin.account_limit
+            in_days = modified_admin.time_limit_days is not None
+            if in_days and modified_admin.account_limit is not None:
+                raise admin_hierarchy.HierarchyError("invalid_time_grant", "Choose a single credit unit")
+            if not in_days and current_settings.time_extra_days:
+                raise admin_hierarchy.HierarchyError("use_days", "Use day units for a fractional balance")
+            desired = modified_admin.time_limit_days if in_days else modified_admin.account_limit
             old = current_settings.max_users
+            if in_days and old is not None:
+                old = old * 30 + int(current_settings.time_extra_days or 0)
             if old != desired:
-                if old != modified_admin.expected_account_limit:
+                if old != (modified_admin.expected_time_days if in_days else modified_admin.expected_account_limit):
                     raise admin_hierarchy.HierarchyError("credit_concurrent_conflict", "Account limit changed; reload and retry")
                 if old is None and desired == 0:
                     raise admin_hierarchy.HierarchyError("user_credit_limit_required", "Initial account limit must be positive")
                 delta = desired - int(old or 0)
                 admin_hierarchy.transfer_credit(
                     db, actor=actor, source=actual_parent, target=dbadmin,
-                    amount=abs(delta), operation_type="grant" if delta > 0 else "reclaim",
+                    amount=abs(delta), in_days=in_days, operation_type="grant" if delta > 0 else "reclaim",
                     idempotency_key=f"account-limit-{uuid4()}", note="Account limit adjustment",
                     commit=False,
                 )
@@ -1157,6 +1189,18 @@ def modify_managed_admin(
         and admin_hierarchy.hierarchy_enabled(db)
         and not admin_hierarchy.is_owner(db, dbadmin)
     ):
+        fields_set = modified_admin.model_fields_set
+        # Partial edits must retain the existing grant. An explicit null means unlimited.
+        if current_settings is not None:
+            for field in ("admin_creation_limit", "can_delegate_admin_creation", "can_create_allocated_children"):
+                if field not in fields_set:
+                    setattr(modified_admin, field, getattr(current_settings, field))
+        if "admin_creation_limit" in fields_set:
+            modified_admin.can_create_admins = modified_admin.admin_creation_limit != 0
+            if not modified_admin.can_create_admins:
+                modified_admin.can_delegate_admin_creation = False
+        elif current_settings is not None:
+            modified_admin.can_create_admins = bool(current_settings.can_create_admins)
         requested_creation_policy = (
             bool(modified_admin.can_create_admins),
             bool(modified_admin.can_delegate_admin_creation),

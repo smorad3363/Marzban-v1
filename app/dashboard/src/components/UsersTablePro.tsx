@@ -1,3 +1,4 @@
+import {ComputerDesktopIcon,CpuChipIcon,KeyIcon,CodeBracketIcon,QuestionMarkCircleIcon} from "@heroicons/react/24/outline";
 import { TariffUserActions } from "components/plans/TariffUserActions";
 import { EmptyState } from "design-system/Console";
 import {
@@ -44,6 +45,7 @@ import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useNavigate } from "react-router-dom";
 import { fetch } from "service/http";
 import { AccountSummary, UserPlan } from "types/Admin";
+import { Input } from "@chakra-ui/react";
 import { User, UserCreate } from "types/User";
 import { localizedApiError } from "utils/apiError";
 import { formatBytes } from "utils/formatByte";
@@ -184,7 +186,7 @@ const Action: FC<{ label: string; shortLabel: string; icon: React.ReactElement; 
 
 export const UsersTablePro: FC = () => {
   const {
-    users: { users, plan_meta },
+    users: { users, plan_meta, creators, origins },
     onEditingUser,
     onDeletingUser,
     setQRCode,
@@ -207,6 +209,51 @@ export const UsersTablePro: FC = () => {
   const [busyUsername, setBusyUsername] = useState<string | null>(null);
   const [renewalUser, setRenewalUser] = useState<User | null>(null);
   const [drawerUsername, setDrawerUsername] = useState<string | null>(null);
+  const [limited,setLimited]=useState<User|null>(null);
+  const [volume,setVolume]=useState("");
+  const [days,setDays]=useState("");
+  const canEdit=(u:User)=>isOwner || (account.data?.billing_mode==="USED_TRAFFIC" && !!u.data_limit && !plan_meta[u.username]?.is_trial && (!u.admin || u.admin.username===userData.username));
+  const openEdit=(u:User)=>{
+    if(!canEdit(u)) return;
+    if(isOwner) return onEditingUser(u);
+    setVolume(String(Number(u.data_limit)/2**30));
+    setDays(u.expire?"0":String(Number(u.on_hold_expire_duration)/86400));
+    setLimited(u);
+  };
+  const saveLimited=async()=>{
+    if(!limited || busyUsername) return;
+    const bytes=Math.round(Number(volume)*2**30), n=Number(days);
+    if(!Number.isSafeInteger(bytes)||bytes<=0||!days.trim()||!Number.isSafeInteger(n)||(!limited.expire&&n<=0)) return;
+    setBusyUsername(limited.username);
+    try {
+      await editUser({username:limited.username,...(bytes!==limited.data_limit?{data_limit:bytes}:{}),
+        ...(limited.expire?(n?{expire:limited.expire+n*86400}:{}):{on_hold_expire_duration:n*86400})} as UserCreate);
+      setLimited(null);toast({title:"تغییرات ذخیره شد",status:"success"});
+    } catch(e){toast({title:"ذخیره انجام نشد",description:localizedApiError(e),status:"error"});}
+    finally{setBusyUsername(null);}
+  };
+  type Network={options:{id:number;tag:string;name:string}[];selected:number[];custom:boolean};
+  const [network,setNetwork]=useState<(Network & {username:string})|null>(null);
+  const loadNetwork=async(u:User)=>{
+    try{const data=await fetch<Network>("/user/"+encodeURIComponent(u.username)+"/network-settings");
+      setNetwork({...data,username:u.username});}
+    catch(e){toast({title:localizedApiError(e),status:"error"});}
+  };
+  const saveNetwork=async(reset:boolean)=>{
+    if(!network||busyUsername)return;
+    setBusyUsername(network.username);
+    try{await fetch("/user/"+encodeURIComponent(network.username),{method:"PUT",body:{network_host_ids:reset?null:network.selected}});
+      setNetwork(null);refetchUsers();toast({title:"تنظیمات شبکه ذخیره شد",status:"success"});}
+    catch(e){toast({title:localizedApiError(e),status:"error"});}
+    finally{setBusyUsername(null);}
+  };
+  const originFor=(name:string)=>{
+    const source=origins?.[name];
+    const kind=source?.kind||"unknown";
+    const Icon=({web:ComputerDesktopIcon,bot:CpuChipIcon,key:KeyIcon,api:CodeBracketIcon} as Record<string,typeof KeyIcon>)[kind]||QuestionMarkCircleIcon;
+    const label=({web:"پنل وب",bot:"ربات",key:"کلید API",api:"API با نشست"} as Record<string,string>)[kind]||"منبع نامشخص";
+    return {Icon,kind,label:label+(source?.name?" · "+source.name.replace(/^bot:/i,""):"")};
+  };
   const drawerUser = drawerUsername ? users.find((user) => user.username === drawerUsername) || null : null;
   const drawerPlanMeta = drawerUser ? plan_meta[drawerUser.username] || null : null;
   const openRenewal = (user: User) => { setRenewalUser(user); renewalModal.onOpen(); };
@@ -267,17 +314,7 @@ export const UsersTablePro: FC = () => {
     if (readOnly) return;
     setBusyUsername(user.username);
     try {
-      const payload: UserCreate = {
-        inbounds: user.inbounds,
-        proxies: user.proxies,
-        expire: user.expire,
-        data_limit: user.data_limit,
-        data_limit_reset_strategy: user.data_limit_reset_strategy,
-        on_hold_expire_duration: user.on_hold_expire_duration,
-        username: user.username,
-        status: user.status === "disabled" ? "active" : "disabled",
-        note: user.note,
-      };
+      const payload = {username:user.username,status:user.status==="disabled"?"active":"disabled"} as UserCreate;
       await editUser(payload);
       toast({ title: user.status === "disabled" ? "کاربر فعال شد" : "کاربر غیرفعال شد", status: "success", duration: 1800 });
     } catch (error) {
@@ -316,13 +353,14 @@ export const UsersTablePro: FC = () => {
   const renderUserActions = (user: User, busy: boolean) => (
     <Box className="user-card-actions" role="group" aria-label={`عملیات ${user.username}`} data-read-only={readOnly || undefined}>
       {!readOnly && <Action label="تمدید با پلن" shortLabel="تمدید" icon={<RenewIcon />} onClick={() => openRenewal(user)} tone="green" disabled={busy} named />}
-      {!readOnly && <Action label="ویرایش" shortLabel="ویرایش" icon={<EditIcon />} onClick={() => onEditingUser(user)} tone="blue" disabled={busy} named />}
+      {!readOnly && canEdit(user) && <Action label="ویرایش" shortLabel="ویرایش" icon={<EditIcon />} onClick={() => openEdit(user)} tone="blue" disabled={busy} named />}
+      {isOwner && !readOnly && plan_meta[user.username] && <Action label="ویرایش هاست و اینباند" shortLabel="شبکه" icon={<ComputerDesktopIcon width={16}/>} onClick={()=>loadNetwork(user)} named />}
       <Action label="کپی لینک اشتراک" shortLabel="کپی" icon={<CopyIcon />} onClick={() => copySubscription(user)} />
       <Action label="QR Code" shortLabel="QR" icon={<QRIcon />} onClick={() => showQr(user)} />
       <Action label="جزئیات کاربر" shortLabel="جزئیات" icon={<InfoIcon />} onClick={() => setDrawerUsername(user.username)} />
       <Action label="گزارش فعالیت" shortLabel="گزارش" icon={<AuditIcon />} onClick={() => navigate(`/audit-logs/?search=${encodeURIComponent(user.username)}`)} />
       {!readOnly && <Action label={user.status === "disabled" ? "فعال‌سازی" : "غیرفعال‌سازی"} shortLabel={user.status === "disabled" ? "فعال" : "توقف"} icon={user.status === "disabled" ? <PlayActionIcon /> : <PauseActionIcon />} onClick={() => toggleStatus(user)} disabled={busy} />}
-      {!readOnly && <Action label="بازنشانی مصرف" shortLabel="ریست" icon={<ResetIcon />} onClick={() => resetUsage(user)} disabled={busy} />}
+      {!readOnly && user.can_reset_usage && <Action label="بازنشانی مصرف" shortLabel="ریست" icon={<ResetIcon />} onClick={() => resetUsage(user)} disabled={busy} />}
       {!readOnly && <Action label="ابطال لینک اشتراک" shortLabel="ابطال" icon={<RevokeIcon />} onClick={() => revoke(user)} disabled={busy} />}
       {!readOnly && <Action label="حذف کاربر" shortLabel="حذف" icon={<DeleteIcon />} onClick={() => onDeletingUser(user)} tone="red" disabled={busy} />}
     </Box>
@@ -360,7 +398,7 @@ export const UsersTablePro: FC = () => {
             }}
           >
             <BulkUserActions
-              users={selectedUsers}
+              editable={selectedUsers.every(canEdit)} users={selectedUsers}
               allVisibleSelected={allVisibleSelected}
               visibleCount={users.length}
               onToggleAll={toggleAllVisible}
@@ -378,6 +416,8 @@ export const UsersTablePro: FC = () => {
       <Box role="list" aria-label="کارت‌های کاربران" className="user-card-grid">
         {users.map((user) => {
           const busy = busyUsername === user.username;
+          const source=originFor(user.username);
+          const creator = creators?.[user.username];
           const planMeta = plan_meta[user.username] || null;
           const expiry = expiryPresentation(user);
           const deviceWarned = Boolean(user.device_limit_state && user.device_limit_state.penalty_status !== "clear");
@@ -395,14 +435,22 @@ export const UsersTablePro: FC = () => {
               <StatusPill status={user.status} />
             </HStack>
             {user.note && <Text fontSize="xs" color="var(--panel-text-muted)" noOfLines={1} title={user.note} mt={-1}>{user.note}</Text>}
-            <Box className="user-card-facts">
-              <Box minW={0}><Text className="user-card-label">پلن</Text><HStack spacing={1} flexWrap="wrap" minW={0}><Text fontSize="xs" fontWeight="600" noOfLines={1} title={planMeta ? `${planMeta.plan_name} · نسخه ${planMeta.version_number.toLocaleString("fa-IR")}` : "ساخت سفارشی"}>{planMeta?.plan_name || "سفارشی"}</Text>{planMeta?.is_trial && <Badge colorScheme="yellow" fontSize="xs">آزمایشی</Badge>}</HStack></Box>
+            <Box className="user-card-facts" data-owner="yes">
+              {<Box minW={0}><HStack spacing={1}><Text className="user-card-label">{creator?"سازنده":"مالک"}</Text><Tooltip label={source.label}><Box as="span" tabIndex={0} aria-label={source.label} display="inline-flex" flexShrink={0} alignItems="center">
+                {source.kind==="bot" ? (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                    <rect x="4" y="7" width="16" height="13" rx="4" />
+                    <path d="M12 7V3H9M2 12v4m20-4v4M9 12v2m6-2v2m-5 3h4" />
+                  </svg>
+                ) : <source.Icon width={18} height={18}/>}
+              </Box></Tooltip></HStack><Text dir="ltr" textAlign="right" fontWeight="600" fontSize="xs" noOfLines={1} title={creator ? creator+" · مالک: "+(user.admin?.username||"—") : user.admin?.username}>{creator||user.admin?.username||(!isOwner?userData.username:"—")}</Text></Box>}
+              <Box minW={0}><Text className="user-card-label">پلن</Text><HStack spacing={1} flexWrap="wrap" minW={0}><Text fontSize="xs" fontWeight="600" noOfLines={2} dir="auto" textAlign="right" overflowWrap="anywhere" title={planMeta ? `${planMeta.plan_name} · نسخه ${planMeta.version_number.toLocaleString("fa-IR")}` : "ساخت سفارشی"}>{planMeta?.plan_name || "سفارشی"}</Text>{planMeta?.is_trial && <Badge colorScheme="yellow" fontSize="xs">آزمایشی</Badge>}</HStack></Box>
               <Box minW={0}><Text className="user-card-label">{expiry.label}</Text><Tooltip label={expiry.detail} hasArrow><Text fontSize="xs" fontWeight="600" color={user.status === "expired" ? "var(--panel-danger)" : undefined} tabIndex={0}>{expiry.value}</Text></Tooltip></Box>
               <Box minW={0}><Text className="user-card-label">دستگاه</Text><HStack spacing={1} flexWrap="wrap"><Text dir="ltr" fontSize="xs" fontWeight="600">{user.concurrent_user_limit ?? "∞"}</Text>{deviceWarned && <Badge colorScheme="orange" fontSize="xs">هشدار</Badge>}{!readOnly && isOwner && user.concurrent_user_limit != null && <UserDeviceLimit user={user} compact />}</HStack></Box>
             </Box>
             <UsageCell user={user} />
             <HStack justify="space-between" align="center" spacing={2} minW={0} fontSize="xs" color="var(--panel-text-muted)">
-              {isOwner && <Text minW={0} noOfLines={1} title={user.admin?.username || ""}>ادمین: <Box as="bdi" dir="ltr">{user.admin?.username || "—"}</Box></Text>}
+              <HStack spacing={1}><Text>آخرین فعالیت</Text></HStack>
               <Tooltip label={fmtDateTime(user.online_at)} hasArrow><Text tabIndex={0} ms={isOwner ? undefined : "auto"}>{relativeActivity(user.online_at)}</Text></Tooltip>
             </HStack>
             {renderUserActions(user, busy)}
@@ -412,14 +460,32 @@ export const UsersTablePro: FC = () => {
 
       <Pagination />
 
+      <Modal isOpen={!!network} onClose={()=>setNetwork(null)} size="md" isCentered>
+        <ModalOverlay/><ModalContent dir="rtl" bg="var(--panel-surface)">
+        <ModalHeader fontSize="md">شبکه اختصاصی <bdi>{network?.username}</bdi></ModalHeader>
+        <ModalBody maxH="55vh" overflowY="auto"><Stack>
+        <Text fontSize="sm">با برداشتن همه هاست‌های یک اینباند، آن اینباند برای این کاربر غیرفعال می‌شود.</Text>
+        {network?.options.map(o=><Checkbox key={o.id} isChecked={network.selected.includes(o.id)} onChange={e=>setNetwork({...network,selected:e.target.checked?[...network.selected,o.id]:network.selected.filter(x=>x!==o.id)})}><bdi>{o.tag} · {o.name} #{o.id}</bdi></Checkbox>)}</Stack></ModalBody>
+        <ModalFooter gap={2}><Button size="sm" isDisabled={!network?.selected.length} isLoading={!!busyUsername} onClick={()=>saveNetwork(false)}>ذخیره</Button><Button size="sm" isDisabled={!network?.custom||!!busyUsername} onClick={()=>saveNetwork(true)}>بازگشت به تنظیمات پلن</Button><Button size="sm" onClick={()=>setNetwork(null)}>بستن</Button></ModalFooter>
+        </ModalContent>
+      </Modal>
+      <Modal isOpen={!!limited} onClose={()=>setLimited(null)} size="sm" isCentered>
+        <ModalOverlay/><ModalContent dir="rtl" bg="var(--panel-surface)">
+          <ModalHeader fontSize="md">ویرایش سرویس <bdi>{limited?.username}</bdi></ModalHeader>
+          <ModalBody><Text as="label">حجم کل (گیگ)<Input dir="ltr" type="number" value={volume} onChange={e=>setVolume(e.target.value)}/></Text>
+          <Text as="label">{limited?.expire?"تغییر تاریخ پایان به روز (مثبت یا منفی)":"مدت از اولین اتصال (روز)"}<Input dir="ltr" type="number" value={days} onChange={e=>setDays(e.target.value)}/></Text>
+          {!!limited?.expire && Number.isFinite(Number(days)) && <Text fontSize="sm">پایان جدید {new Date((limited.expire+Number(days)*86400)*1000).toLocaleString("fa-IR")}</Text>}</ModalBody>
+          <ModalFooter gap={2}><Button size="sm" colorScheme="primary" isLoading={!!busyUsername} onClick={saveLimited}>ذخیره</Button><Button size="sm" onClick={()=>setLimited(null)}>انصراف</Button></ModalFooter>
+        </ModalContent>
+      </Modal>
       <UserDetailsDrawer
         user={drawerUser}
-        planMeta={drawerPlanMeta}
+        planMeta={drawerPlanMeta} origin={drawerUser?originFor(drawerUser.username).label:undefined} creator={drawerUser?creators?.[drawerUser.username]:undefined}
         isOpen={Boolean(drawerUser)}
         onClose={() => setDrawerUsername(null)}
-        readOnly={readOnly}
+        readOnly={readOnly} canEdit={!!drawerUser && canEdit(drawerUser)}
         canViewDevices={isOwner}
-        onEdit={(user) => { setDrawerUsername(null); onEditingUser(user); }}
+        onEdit={(user) => { setDrawerUsername(null); openEdit(user); }}
         onDelete={(user) => { setDrawerUsername(null); onDeletingUser(user); }}
         onRenew={(user) => { setDrawerUsername(null); openRenewal(user); }}
         onToggleStatus={toggleStatus}

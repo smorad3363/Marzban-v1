@@ -234,7 +234,7 @@ export const DashboardOverview: FC<{ embedded?: boolean }> = ({ embedded = false
 
   const accountData = account.data;
   const quota = capabilities.data?.quota;
-  const trialRemaining = accountData ? Math.max(Number(accountData.trial_quota || 0) - Number(accountData.trials_used || 0), 0) : 0;
+  const trialRemaining = accountData ? Math.max(Number(accountData.trial_quota || 0), 0) : 0;
   const accountActive = accountData?.account_status === "ACTIVE";
   const canFreeForm = Boolean(accountActive && canCreateForm(accountData));
   const canPlan = Boolean(accountActive && (canCreatePlan(accountData)));
@@ -347,6 +347,12 @@ export const DashboardOverview: FC<{ embedded?: boolean }> = ({ embedded = false
         <SimpleGrid columns={{ base: 1, lg: 3 }} gap={4}>
           <Panel>
             <SectionTitle title="اعتبار و ظرفیت" description="وضعیت مالی و سهمیه حساب شما" />
+            {!isOwner && accountData && <Box mb={3}>
+              <Text fontSize="sm" fontWeight="600" mb={1}>مصرف ثبت‌شده کاربران من</Text>
+              <HStack justify="space-between"><Text fontSize="sm">سرویس‌های حجمی</Text><Text dir="ltr">{formatTraffic(accountData.volume_usage_bytes ?? 0)}</Text></HStack>
+              <HStack justify="space-between"><Text fontSize="sm">سرویس‌های نامحدود</Text><Text dir="ltr">{formatTraffic(accountData.unlimited_usage_bytes ?? 0)}</Text></HStack>
+              <Text fontSize="xs" color="var(--panel-text-muted)">برای نامحدود فقط قیمت پلن پرداخت می‌شود. مصرف ترافیک آن هزینه‌ای ندارد.</Text>
+            </Box>}
             {account.isError || capabilities.isError ? (
               <Alert status="error" borderRadius="10px"><AlertIcon />اطلاعات حساب بارگذاری نشد.</Alert>
             ) : account.isLoading || capabilities.isLoading || !accountData ? (

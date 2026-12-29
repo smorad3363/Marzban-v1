@@ -156,6 +156,9 @@ export function TariffCatalog({ group: current }: { group: Group }) {
     () => fetch("/plan-tariffs/" + historyId + "/history"),
     { enabled: historyId !== null }
   );
+  const bound = data?.templates.find(t => !t.version.is_trial && t.tariffs.some(o => o.access_group_id === current.id));
+  const fixedGroup = bound ? bound.version.data_limit === 0 : undefined;
+  const compatible = (data?.templates || []).filter(t => t.version.is_trial || fixedGroup === undefined || (t.version.data_limit === 0) === fixedGroup);
   const visibleOffers = (data?.templates || []).flatMap((t) =>
     t.tariffs.filter((o) => o.access_group_id === current.id)
   );
@@ -186,7 +189,7 @@ export function TariffCatalog({ group: current }: { group: Group }) {
   const openTemplate = (t: Template | null) => {
     setForm(t);
     setName(t?.name || "");
-    setUnlimited(t?.version.data_limit === 0);
+    setUnlimited(t ? t.version.data_limit === 0 : !!fixedGroup);
     setVolume(
       t?.version.data_limit ? String(t.version.data_limit / GIB) : "20"
     );
@@ -196,7 +199,7 @@ export function TariffCatalog({ group: current }: { group: Group }) {
     );
     setReset(t?.version.reset_strategy || "no_reset");
     setTrial(t?.version.is_trial || false);
-    setNewOffers({ [current.id]: "" });
+    setNewOffers(t ? {} : { [current.id]: "" });
     setNewCategory("");
   };
   const validTerms =
@@ -265,6 +268,7 @@ export function TariffCatalog({ group: current }: { group: Group }) {
               .map((o) => ({
                 id: o.id,
                 name: t.name,
+                unlimited: !t.version.data_limit,
                 price: o.version.price_toman,
                 terms:
                   (t.version.data_limit
@@ -537,10 +541,10 @@ export function TariffCatalog({ group: current }: { group: Group }) {
             </ModalHeader>
             <ModalCloseButton />
             <ModalBody pb={4}>
-              {visibleOffers.length === data.templates.length && (
+              {visibleOffers.length === compatible.length && (
                 <Text>پلن دیگری برای افزودن وجود ندارد.</Text>
               )}
-              {data.templates
+              {compatible
                 .filter(
                   (t) =>
                     !t.tariffs.some((o) => o.access_group_id === current.id)
@@ -690,7 +694,7 @@ export function TariffCatalog({ group: current }: { group: Group }) {
             <Stack spacing={3}>
               {form && (
                 <Alert status="warning">
-                  تغییر مشخصات روی همه گروه‌های این پلن اعمال می‌شود.
+                  {form.version.is_trial ? "حجم و مدت جدید برای تست‌های بعدی این پلن اعمال می‌شود." : "تغییر مشخصات روی همه گروه‌های این پلن اعمال می‌شود."}
                 </Alert>
               )}
               <FormControl>
@@ -701,8 +705,8 @@ export function TariffCatalog({ group: current }: { group: Group }) {
                   onChange={(e) => setName(e.target.value)}
                 />
               </FormControl>
-              <FormControl>
-                <FormLabel>نوع سرویس</FormLabel>
+              {fixedGroup === undefined && !form && <FormControl>
+                <FormLabel>نوع محصول این گروه</FormLabel>
                 <Select
                   value={unlimited ? "unlimited" : "volume"}
                   onChange={(e) => setUnlimited(e.target.value === "unlimited")}
@@ -710,7 +714,7 @@ export function TariffCatalog({ group: current }: { group: Group }) {
                   <option value="volume">حجمی</option>
                   <option value="unlimited">نامحدود</option>
                 </Select>
-              </FormControl>
+              </FormControl>}
               <HStack align="end">
                 {unlimited ? (
                   <FormControl key="users">
@@ -745,8 +749,7 @@ export function TariffCatalog({ group: current }: { group: Group }) {
               </HStack>
               {unlimited && validTerms && !trial && (
                 <Text fontSize="sm">
-                  هزینه برای ادمین زمانی ·{" "}
-                  {n((Number(days) * Number(devices)) / 30)} اعتبار
+                  قیمت پلن یک‌بار در هر خرید یا تمدید کسر می‌شود. مصرف ترافیک هزینه ندارد.
                 </Text>
               )}
               {!unlimited && (

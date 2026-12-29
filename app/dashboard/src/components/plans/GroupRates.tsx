@@ -26,7 +26,7 @@ type Response = Rates & {
   admins: { id: number; username: string; mode: string }[];
   plans: Record<string, Record<string, number>>;
 };
-type Plan = { id: number; name: string; terms: string; price: number };
+type Plan = { unlimited: boolean; id: number; name: string; terms: string; price: number };
 type Target = { target: string; onTarget: (value: string) => void };
 export function GroupRates({
   id,
@@ -72,7 +72,8 @@ function Editor({
     toast = useToast();
   const [values, setValues] = useState<Record<string, string>>({});
   const admin = data.admins.find((a) => String(a.id) === target);
-  const fields = admin
+  const fixedOnly = plans.length > 0 && plans.every(p => p.unlimited);
+  const fields: string[] = fixedOnly ? [] : admin
     ? admin.mode === "USED_TRAFFIC"
       ? ["usage"]
       : ["allocated"]
@@ -108,8 +109,8 @@ function Editor({
       ? data.overrides[target]?.[k as keyof Rates]
       : data[k as keyof Rates],
   }));
-  if (admin?.mode === "ALLOCATED_TRAFFIC")
-    for (const p of plans)
+  if (admin)
+    for (const p of plans.filter(p => admin.mode === "ALLOCATED_TRAFFIC" || p.unlimited))
       entries.push({
         key: String(p.id),
         name: p.name + " · " + p.terms,
@@ -157,7 +158,7 @@ function Editor({
           </Select>
         </Flex>
         <Text fontSize="sm">
-          {target
+          {fixedOnly ? "هزینه مصرف و فرم آزاد برای نامحدود صفر است. قیمت فروش از پلن انتخابی محاسبه می‌شود." : target
             ? "خالی گذاشتن هر مبلغ، قیمت پیش‌فرض گروه را اعمال می‌کند."
             : "نرخ خالی، فروش با آن روش را غیرفعال می‌کند."}
         </Text>

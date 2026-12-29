@@ -200,6 +200,24 @@ def _append_tariff_version(db, actor, tariff, price_toman, state):
     return row
 
 
+def group_unlimited(db, group_id, *, lock=False):
+    """The first live offer defines the product family. Names are display-only."""
+    query = (db.query(AdminUserPlanVersion.data_limit)
+             .select_from(PlanTariff)
+             .join(AdminUserPlan, AdminUserPlan.id == PlanTariff.id)
+             .join(AdminUserPlanVersion, AdminUserPlanVersion.id == AdminUserPlan.current_version_id)
+             .filter(PlanTariff.access_group_id == group_id, AdminUserPlan.archived_at.is_(None),
+                     AdminUserPlan.is_trial.is_(False)))
+    if lock:
+        query = query.with_for_update()
+    kinds = {limit == 0 for (limit,) in query}
+    if len(kinds) > 1:
+        if lock:
+            fail("mixed_product_group")
+        return None
+    return next(iter(kinds), None)
+
+
 def create_offer(db: Session, actor: Admin, *, template_id: int, group_id: int,
                  price_toman: int, state: SaleState, name: str | None = None,
                  category_id: int | None = None, allowed_admin_ids=(), include_subtree=False):
@@ -218,6 +236,9 @@ def create_offer(db: Session, actor: Admin, *, template_id: int, group_id: int,
     version = _latest(db, PlanTemplateVersion, PlanTemplateVersion.template_id, template_id, lock=True)
     if version is None:
         fail("tariff_version_missing")
+    family = group_unlimited(db, group_id, lock=True)
+    if not version.is_trial and family is not None and family != (version.data_limit == 0):
+        fail("mixed_product_group")
     _validate_price(price_toman, state, bool(version.is_trial))
     admin_plans._validate_category(db, actor, category_id)
     admin_plans._validate_access_targets(db, actor, list(allowed_admin_ids))
@@ -392,6 +413,8 @@ def update_template(db: Session, actor: Admin, *, template_id: int,
                       template_id, lock=True)
     if current is None or current.version_number != expected_version:
         fail("tariff_version_conflict")
+    if ids and bool(current.data_limit) != bool(terms.data_limit):
+        fail("mixed_product_group")
     if bool(current.is_trial) != terms.is_trial:
         fail("plan_trial_kind_immutable")
     if _terms(actor.id, current.is_trial, current) == terms:
@@ -429,6 +452,8 @@ def eligible_plans(db: Session, actor: Admin, plans, *, group_id: int | None,
         fail("access_group_forbidden")
     result = []
     for plan in plans:
+        if plan.is_trial and operation != Operation.CREATE:
+            continue
         tariff = db.get(PlanTariff, plan.id)
         if tariff is None:
             if not catalog_enabled(db, plan.owner_admin_id):

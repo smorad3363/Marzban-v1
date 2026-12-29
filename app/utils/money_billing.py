@@ -348,10 +348,12 @@ def charge_plan_purchase(
         if is_transfer and expected_transfer_toman != 0:
             raise admin_hierarchy.HierarchyError("tariff_transfer_billing_unavailable", "Wallet billing is required")
         return
-    if BillingMode(buyer_settings.billing_mode) not in PRICED_PLAN_MODES:
+    fixed = getattr(version, "data_limit", None) == 0
+    priced_modes = PRICED_PLAN_MODES | {BillingMode.USED_TRAFFIC} if fixed else PRICED_PLAN_MODES
+    if BillingMode(buyer_settings.billing_mode) not in priced_modes:
         if is_transfer and expected_transfer_toman != 0:
             raise admin_hierarchy.HierarchyError("tariff_transfer_billing_unavailable", "Wallet billing is required")
-        # USED_TRAFFIC may provision from Plans, but pays only for consumption.
+        # Volume plans on metered accounts settle on consumption.
         return
     operation_key = f"plan-money:{idempotency_key}"
     if db.query(AdminMoneyTransaction.id).filter(AdminMoneyTransaction.operation_key == operation_key).first():
@@ -369,7 +371,7 @@ def charge_plan_purchase(
         parent_settings = db.get(MarzhelpAdminSettings, parent.id)
         if admin_hierarchy.is_owner(db, parent) or parent_settings is None:
             break
-        if BillingMode(parent_settings.billing_mode) not in PRICED_PLAN_MODES:
+        if BillingMode(parent_settings.billing_mode) not in priced_modes:
             break
         current = parent
 
@@ -468,6 +470,7 @@ def charge_plan_purchase(
         )
     financial_controls.reconcile(db, set(settings))
     return {
+        "settlement": "fixed_plan" if fixed else "allocated",
         "buyer_price_toman": edges[0][2] if edges else 0,
         "charged_toman": -deltas.get(buyer.id, 0),
         "edges": [{"buyer_admin_id": child.id, "parent_admin_id": parent.id,

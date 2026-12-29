@@ -697,3 +697,17 @@ button.workspace-stat { cursor: pointer; transition: background-color 120ms ease
   .workspace-summary button.workspace-stat:first-child {justify-content:center; gap:12px;}
   .workspace-summary > div:nth-child(2) > div {padding-block:3px; line-height:1.45;}
 }
+.console-users-workspace .user-card-facts[data-owner="yes"] {
+  grid-template-columns: minmax(0, .92fr) minmax(0, 1.15fr) minmax(0, 1fr) max-content;
+  gap: 5px;
+  > div + div { padding-inline-start: 5px; }
+}
+.user-quick {
+  display:flex; flex:0 1 416px; min-width:0; gap:6px;
+  .chakra-select__wrapper { flex:1 1 0; min-width:0; }
+  select { width:100%; padding-inline:7px 23px; border-radius:9px; }
+  @media(max-width:48em){flex:1 1 100%;select{font-size:11px}}
+}
+.user-quick .chakra-select__wrapper:nth-child(2) { flex-grow:1.35; }
+.user-quick .chakra-select__wrapper select { padding-right:5px; padding-left:22px; text-overflow:ellipsis; }
+.user-quick .chakra-select__icon-wrapper { left:3px; right:auto; }

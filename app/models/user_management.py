@@ -17,4 +17,6 @@ class UserPlanMeta(BaseModel):
 
 
 class UsersManagementResponse(UsersResponse):
+    origins: Dict[str, Dict[str, str]] = Field(default_factory=dict)
+    creators: Dict[str, str] = Field(default_factory=dict)
     plan_meta: Dict[str, Optional[UserPlanMeta]] = Field(default_factory=dict)

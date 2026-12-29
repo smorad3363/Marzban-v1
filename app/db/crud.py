@@ -602,6 +602,8 @@ def update_user(
     # Requests may have loaded this user before another transaction committed.
     # Price and apply the modification against the same locked current state.
     db.refresh(dbuser, with_for_update=True)
+    if operation == marzhelp_policy.UserUpdateOperation.edit:
+        marzhelp_policy.check_service_edit(db, dbuser, modify, actor)
     # Explicit removal of a waiting finite entitlement is Owner-only, just
     # like clearing the absolute expiry of a started service.
     if dbuser.expire is None and dbuser.on_hold_expire_duration and modify.expire == 0:
@@ -727,8 +729,8 @@ def update_user(
     if modify.data_limit_reset_strategy is not None:
         dbuser.data_limit_reset_strategy = modify.data_limit_reset_strategy.value
 
-    if modify.on_hold_timeout is not None:
-        dbuser.on_hold_timeout = modify.on_hold_timeout
+    if dbuser.status == UserStatus.on_hold:
+        dbuser.on_hold_timeout = None
 
     if modify.on_hold_expire_duration is not None:
         dbuser.on_hold_expire_duration = modify.on_hold_expire_duration or None
@@ -749,6 +751,15 @@ def update_user(
     from app.utils import access_groups
     if requested_group is not None and requested_group != dbuser.access_group_id:
         access_groups.apply_to_user(db, dbuser, requested_group)
+    elif "network_host_ids" in fields:
+        if not dbuser.access_group_id or actor is None or not marzhelp_policy._is_effective_owner(db,actor):
+            raise marzhelp_policy.MarzhelpPolicyError("owner_only","Owner only")
+        _,hosts,_=access_groups._validated_network_scope(db,dbuser.access_group_id)
+        ids=modify.network_host_ids
+        if ids is not None and (not ids or not set(ids)<=set().union(*hosts.values())):
+            raise marzhelp_policy.MarzhelpPolicyError("access_group_scope_forbidden","Invalid hosts")
+        dbuser.network_host_ids=sorted(set(ids)) if ids else None
+        access_groups.sync_existing_user(db,dbuser)
     elif dbuser.access_group_id is not None and (modify.proxies or modify.inbounds):
         access_groups.sync_existing_user(db, dbuser)
 
@@ -792,6 +803,8 @@ def reset_user_data_usage(db: Session, dbuser: User, commit: bool = True, *, act
     paid = tariff_reservation.pending(db, dbuser.id, lock=True)
     if not scheduled:
         tariff_reservation.require_no_pending(db, dbuser.id)
+        if dbuser.next_plan is not None:
+            raise marzhelp_policy.MarzhelpPolicyError("tariff_reservation_pending", "Reset blocked by reservation")
         marzhelp_policy.validate_reset(db, dbuser, actor=actor)
     usage_log = UserUsageResetLogs(
         user=dbuser,
@@ -945,6 +958,8 @@ def reset_all_users_data_usage(db: Session, admin: Optional[Admin] = None):
     for dbuser in users:
         db.refresh(dbuser, with_for_update=True)
         tariff_reservation.require_no_pending(db, dbuser.id)
+        if dbuser.next_plan is not None:
+            raise marzhelp_policy.MarzhelpPolicyError("tariff_reservation_pending", "Reset blocked by reservation")
         marzhelp_policy.validate_reset(db, dbuser, actor=admin)
 
     for dbuser in users:
@@ -1197,8 +1212,7 @@ def activate_waiting_user(db: Session, dbuser: User, now: datetime) -> Optional[
         return None
     base = dbuser.last_status_change or dbuser.created_at
     observed_use = dbuser.online_at if dbuser.online_at and dbuser.online_at >= base else None
-    timeout_reached = dbuser.on_hold_timeout and dbuser.on_hold_timeout <= now
-    if observed_use is None and not timeout_reached:
+    if observed_use is None:
         return None
     duration = int(dbuser.on_hold_expire_duration or 0)
     if duration <= 0:
@@ -1209,9 +1223,8 @@ def activate_waiting_user(db: Session, dbuser: User, now: datetime) -> Optional[
         expire = None
     else:
         # online_at is recorded by the traffic collector, not subscription downloads.
-        # Preserve the legacy timeout for existing accounts only; new accounts have none.
         from datetime import timezone
-        expire = int((observed_use or now).replace(tzinfo=timezone.utc).timestamp()) + duration
+        expire = int(observed_use.replace(tzinfo=timezone.utc).timestamp()) + duration
     marzhelp_policy.validate_activation(db, dbuser)
     if expire is not None:
         marzhelp_policy.validate_start_expiration(db, dbuser, expire)

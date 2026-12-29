@@ -91,9 +91,11 @@ const Detail: FC<{ label: string; value: React.ReactNode; dir?: "ltr" | "rtl" }>
 
 export type UserDetailsDrawerProps = {
   user: User | null;
+  origin?: string; creator?: string;
   planMeta: UserPlanMeta | null;
   isOpen: boolean;
   onClose: () => void;
+  canEdit?: boolean;
   readOnly: boolean;
   canViewDevices: boolean;
   onEdit: (user: User) => void;
@@ -107,10 +109,10 @@ export type UserDetailsDrawerProps = {
 
 export const UserDetailsDrawer: FC<UserDetailsDrawerProps> = ({
   user,
-  planMeta,
+  planMeta, origin, creator,
   isOpen,
   onClose,
-  readOnly,
+  canEdit, readOnly,
   canViewDevices,
   onEdit,
   onDelete,
@@ -236,6 +238,8 @@ export const UserDetailsDrawer: FC<UserDetailsDrawerProps> = ({
                   <SimpleGrid columns={{ base: 1, sm: 2 }} gap={2.5}>
                     <Detail label="ادمین" value={user.admin?.username || "—"} dir="ltr" />
                     <Detail label="پلن فعلی" value={planMeta ? `${planMeta.plan_name} · v${planMeta.version_number}${planMeta.is_trial ? " · آزمایشی" : ""}` : "بدون پلن"} />
+                    <Detail label="منبع ساخت" value={origin||"نامشخص"}/>
+                    {creator&&<Detail label="سازنده" value={creator}/>}
                     <Detail label="تاریخ ایجاد" value={fmtDateTime(user.created_at)} />
                     <Detail label="آخرین فعالیت" value={fmtDateTime(user.online_at)} />
                     <Detail label="انقضا" value={fmtExpire(user.expire)} />
@@ -386,10 +390,10 @@ export const UserDetailsDrawer: FC<UserDetailsDrawerProps> = ({
         </DrawerBody>
 
         <DrawerFooter borderTopWidth="1px" borderColor="var(--panel-border)" gap={2} flexWrap="wrap">
-          {!readOnly && <Button size="sm" colorScheme="primary" color="var(--panel-accent-contrast)" onClick={() => onEdit(user)}>ویرایش</Button>}
+          {!readOnly && canEdit && <Button size="sm" colorScheme="primary" color="var(--panel-accent-contrast)" onClick={() => onEdit(user)}>ویرایش</Button>}
           {!readOnly && <Button size="sm" variant="outline" borderColor="var(--panel-border)" onClick={() => onRenew(user)}>تمدید با پلن</Button>}
           {!readOnly && <Button size="sm" variant="ghost" onClick={() => onToggleStatus(user)}>{user.status === "disabled" ? "فعال‌سازی" : "غیرفعال‌سازی"}</Button>}
-          {!readOnly && <Button size="sm" variant="ghost" onClick={() => onResetUsage(user)}>بازنشانی مصرف</Button>}
+          {!readOnly && user.can_reset_usage && <Button size="sm" variant="ghost" onClick={() => onResetUsage(user)}>بازنشانی مصرف</Button>}
           {!readOnly && <Button size="sm" variant="ghost" color="var(--panel-danger)" onClick={() => onDelete(user)}>حذف</Button>}
           <Button size="sm" variant="ghost" ms="auto" onClick={onClose}>بستن</Button>
         </DrawerFooter>

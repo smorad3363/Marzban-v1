@@ -37,7 +37,7 @@ def test_concurrent_deletion_approvals_refund_once(monkeypatch):
         db.add_all([MarzhelpAdminSettings(admin_id=owner.id,billing_mode='ALLOCATED_TRAFFIC'),MarzhelpAdminSettings(admin_id=child.id,billing_mode='ALLOCATED_TRAFFIC',total_traffic=100000,used_traffic=10000)])
         db.commit()
         admin_hierarchy.set_owner(db,owner.username)
-        user=User(username='financial-mysql-user',admin_id=child.id,status='active',data_limit=10000,used_traffic=200)
+        user=User(username='financial-mysql-user',admin_id=child.id,status='expired',data_limit=10000,used_traffic=200)
         db.add(user);db.commit()
         settings=db.get(MarzhelpAdminSettings,child.id)
         settings.money_balance_toman=1000

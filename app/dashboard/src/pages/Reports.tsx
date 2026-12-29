@@ -1,3 +1,4 @@
+import { useQueryClient } from "react-query";
 import { useState } from "react";
 import { useQuery } from "react-query";
 import {
@@ -35,13 +36,20 @@ type Options = {
   owner: boolean;
 };
 const names: Record<string, string> = {
-  net: "خالص فروش",
+  net: "خالص هزینه ادمین",
+  issued:"ساخت غیرتستی",
+  gifts:"هدیه",
+  free_count:"رایگان و معاف",
+  unclassified:"بدون قیمت و در انتظار تعیین",
+  confirmed:"تعداد فروش با مبلغ ثبت‌شده",
+  retail_total:"مبلغ ثبت‌شده مشتریان",
+  estimated:"ارزش تعرفه‌های بدون مبلغ مشتری",
   reserved: "تمدید رزروی",
   trials: "اشتراک تست",
   unlimited: "فروش نامحدود",
   metered_count: "اشتراک مصرفی",
   no_charge: "بدون کسر اعتبار",
-  plan_cost: "فروش پلن",
+  plan_cost: "کسر بابت پلن",
   form_cost: "ساخت سفارشی",
   usage_cost: "تسویه مصرف",
   funded: "شارژ و انتقال دریافتی",
@@ -133,7 +141,7 @@ function show(k: string, v: Row[string]) {
     if (k === "days") return num(v / 30);
     return (
       num(v) +
-      (["net", "refund", "charged", "refunded", "tariff", "retail"].includes(k)
+      (["retail_total", "estimated", "net", "refund", "charged", "refunded", "tariff", "retail"].includes(k)
         ? " تومان"
         : "")
     );
@@ -154,6 +162,7 @@ export function Reports({
 }: {
   initialFinance?: boolean;
 }) {
+  const cache=useQueryClient();
   const [finance, journal] = useState(initialFinance);
   const [chart, toggleChart] = useState(false);
   const [unit, setUnit] = useState("");
@@ -305,6 +314,7 @@ export function Reports({
         "created",
         "renewed",
         "sales",
+        ...(count("confirmed")?["retail_total"]:[]),
         ...(count("days") ? ["days"] : []),
         ...(monetary ? ["net"] : []),
       ]
@@ -314,6 +324,7 @@ export function Reports({
         "name",
         "kind",
         "category",
+        "retail",
         ...(count("days") ? ["days"] : []),
         ...(monetary ? ["net"] : []),
       ];
@@ -509,7 +520,9 @@ export function Reports({
                 <div>
                   <h3>اشتراک‌ها</h3>
                   {metric("sales", true)}
-                  {line("اشتراک جدید", num(count("created")))}
+                  {line("ساخت غیرتستی",num(count("issued")))}
+                  {line("اشتراک جدید تجاری", num(count("created")))}
+                  {line("فروش مستقیم / زیرمجموعه",num(count("direct"))+" / "+num(count("children")))}
                   {line(
                     "تمدید عادی",
                     num(count("renewed") - count("reserved"))
@@ -517,14 +530,18 @@ export function Reports({
                   {metric("reserved")}
                   {!!count("unlimited") && metric("unlimited")}
                   {!!count("trials") && metric("trials")}
-                  {!!count("no_charge") && metric("no_charge")}
+                  {!!count("free_count") && metric("free_count")}
+                  {!!count("gifts") && metric("gifts")}
+                  {!!count("unclassified") && metric("unclassified")}
                   {!!count("metered_count") && metric("metered_count")}
                 </div>
                 <div>
                   <h3>{monetary ? "مالی · تومان" : "اعتبار زمانی"}</h3>
+                  {line("مبلغ مشتریان · تومان",count("confirmed")?num(count("retail_total"))+" ("+num(count("confirmed"))+" فروش)":"ثبت نشده",true)}
+                  {!!count("estimated")&&line("تعرفه بدون مبلغ مشتری · تومان",num(count("estimated")))}
                   {monetary && (
                     <>
-                      {cash("net", true)}
+                      {cash("net")}
                       {cash("plan_cost")}
                       {cash("form_cost")}
                       {cash("usage_cost")}
@@ -566,13 +583,13 @@ export function Reports({
               )}
               {chart && (
                 <div>
-                  {line("خالص فروش دوره قبل", show("net", d.previous.net))}
+                  {line("خالص هزینه ادمین دوره قبل", show("net", d.previous.net))}
                   {line(
                     "فروش مستقیم / زیرمجموعه",
                     num(count("direct")) + " / " + num(count("children"))
                   )}
                   <div className="nm-line">
-                    <strong>روند خالص فروش (تومان)</strong>
+                    <strong>روند خالص هزینه ادمین (تومان)</strong>
                     <small>
                       مقیاس نمودار تا{" "}
                       {num(Math.max(0, ...d.trend.map((t) => Math.abs(t[1]))))}
@@ -645,7 +662,7 @@ export function Reports({
               finance
                 ? [
                     ["at", "زمان"],
-                    ["net", "مبلغ"],
+                    ["net", "هزینه ادمین"],
                   ]
                 : choices(
                     grouped
@@ -735,6 +752,11 @@ export function Reports({
           <DrawerCloseButton />
           <DrawerHeader pe={12}>جزئیات گزارش</DrawerHeader>
           <DrawerBody>
+            {!finance&&detail?.id&&detail.admin===userData.username&&detail.retail==null&&["create","form","renew","reserve"].includes(String(detail.kind))&&!["trial","refund","unknown"].includes(String(detail.category))&&
+              <RetailForm key={String(detail.id)} onSave={async(amount)=>{
+                await fetch("/reports/"+detail.id+"/retail",{method:"PUT",body:{amount}});
+                cache.invalidateQueries("daily-sales");cache.invalidateQueries("reports");open(null);
+              }}/>}
             {Object.entries(detail || {})
               .filter(([k]) => k !== "tariff" || options.data?.owner)
               .map(([k, v]) => (
@@ -748,4 +770,21 @@ export function Reports({
       </Drawer>
     </section>
   );
+}
+
+
+function RetailForm({onSave}:{onSave:(n:number)=>Promise<void>}){
+ const [amount,change]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(false);
+ const n=Number(amount);
+ return <form onSubmit={async e=>{
+   e.preventDefault();
+   if(busy||!amount||!Number.isSafeInteger(n)||n<0||!window.confirm((n?num(n)+" تومان":"هدیه")+" ثبت شود؟ مبلغ نهایی قابل تغییر نیست."))return;
+   setBusy(true);
+   try{await onSave(n)}catch{setError(true);setBusy(false)}
+ }}>
+ <label>مبلغ فروش به مشتری (تومان)
+ <input style={{width:"100%",padding:"6px",border:"1px solid var(--panel-border)",background:"transparent"}} type="number" min={0} max={1000000000000} step={1} required value={amount} onChange={e=>change(e.target.value)} placeholder="صفر برای هدیه"/></label>
+ <Button mt={2} mb={3} size="sm" type="submit" isLoading={busy}>ثبت بدون تغییر کیف پول</Button>
+ {error&&<p role="alert">ثبت نشد. گزارش را تازه کنید.</p>}
+ </form>
 }

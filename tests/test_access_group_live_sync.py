@@ -64,6 +64,16 @@ def test_explicit_network_edits_update_every_binding_slots_runtime_and_subscript
         share.process_inbounds_and_tags(user.inbounds,proxies,defaultdict(lambda:''),capture,host_scope=admin_plans.subscription_host_scope(session,user))
         return {address for _,address in capture.remarks}
     assert addresses(users[0])=={'old.example','new.example'}
+    from app.db import crud
+    from app.models.user import UserModify
+    crud.update_user(session,users[0],UserModify(network_host_ids=[newhost.id]),actor=owner)
+    assert addresses(users[0])=={"new.example"}
+    assert access_groups.user_inbound_scope(users[0])=={newtag}
+    assert addresses(users[1])=={"new.example","old.example"}
+    assert admin_plans.subscription_host_scopes(session,users)[users[0].id]=={newtag:{newhost.id}}
+    crud.update_user(session,users[0],UserModify(network_host_ids=None),actor=owner)
+    assert users[0].device_slots[1].credentials["vless"]==original_credentials
+    assert addresses(users[0])=={"new.example","old.example"}
     runtime=[]
     monkeypatch.setattr(xray.operations,'_replace_inbound_users',lambda api,tag,emails,accounts:runtime.append((api,tag,len(accounts))))
     node_api=object()

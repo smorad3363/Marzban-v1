@@ -144,6 +144,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(self.db.query(PlanTariffVersion).count(), 2)
 
     def test_unlimited_seat_change_expires_quote_without_changing_price(self):
+        self.terms = replace(self.terms, data_limit=0, concurrent_user_limit=2)
         plan, _, _, _ = self.import_pair()
         template = self.db.query(PlanTemplate).one()
         terms = replace(self.terms, data_limit=0, concurrent_user_limit=1)
@@ -512,6 +513,8 @@ class PurchaseIntegrationTests(unittest.TestCase):
                 # End-to-end exercise of time and consumption settlement through the same Plan API.
                 from app.db.models import AdminUserPlanAccess
                 from app.utils.group_billing import available_days
+                dedicated = access_groups.create(db, owner, AccessGroupInput(
+                    name="Unlimited", inbounds=[tag], hosts={tag:[host.id]}))
                 for mode in ("USER_CREDIT","USED_TRAFFIC"):
                     acct = Admin(username="timed" if mode=="USER_CREDIT" else "metered",
                                  hashed_password="x", parent_admin_id=owner.id, role_id=3)
@@ -529,27 +532,32 @@ class PurchaseIntegrationTests(unittest.TestCase):
                     if mode=="USER_CREDIT":
                         terms45 = PlanTerms(owner.id,0,45,2,"no_reset","replace","extend_max",False)
                         tpl,_=catalog.create_template(db,owner,name="45 days",terms=terms45)
-                        timed=catalog.create_offer(db,owner,template_id=tpl.id, group_id=a_id,
+                        timed=catalog.create_offer(db,owner,template_id=tpl.id, group_id=dedicated.id,
                             price_toman=550000,state=SaleState.ENABLED)
                         pid=timed.id
+                        with self.assertRaises(admin_hierarchy.HierarchyError) as err:
+                            catalog.create_offer(db,owner,template_id=tpl.id, group_id=a_id,
+                                price_toman=550000,state=SaleState.ENABLED)
+                        self.assertEqual(err.exception.code, "mixed_product_group")
                     else:
                         a.billing_rates={"usage":3500,"allocated":2000,"version":1}
                         pid=offer_id
                     db.add(AdminUserPlanAccess(admin_id=acct.id,plan_id=pid))
                     db.commit()
+                    gid = dedicated.id if mode == "USER_CREDIT" else a_id
                     opts=dict(actor=acct,plan_id=pid,username="service-"+acct.username,
-                              status="active",note=None,idempotency_key="new-"+mode,access_group_id=a_id)
+                              status="active",note=None,idempotency_key="new-"+mode,access_group_id=gid)
                     u,_,made=admin_plans.create_user_from_plan(db,**opts)
                     self.assertTrue(made)
                     self.assertFalse(admin_plans.create_user_from_plan(db,**opts)[2])
                     self.assertEqual(wallet.spent_days,90 if mode=="USER_CREDIT" else 0)
                     admin_plans.renew_user_from_plan(db,actor=acct,user=u,plan_id=pid,
-                        idempotency_key="renew-"+mode,access_group_id=a_id)
+                        idempotency_key="renew-"+mode,access_group_id=gid)
                     if mode=="USER_CREDIT":
                         self.assertEqual(available_days(wallet),120)
                         resolved=catalog.resolve_offer(db,plan=db.get(AdminUserPlan,pid),
-                            group_id=a_id,operation=Operation.RESERVE_RENEWAL)
-                        args45=dict(actor=acct,user_id=u.id,plan_id=pid,access_group_id=a_id,
+                            group_id=gid,operation=Operation.RESERVE_RENEWAL)
+                        args45=dict(actor=acct,user_id=u.id,plan_id=pid,access_group_id=gid,
                             expected_tariff_version_id=resolved.tariff_version.id,
                             expected_price_toman=0,idempotency_key="reserve-45-days")
                         queued,_=tariff_reservation.reserve(db,**args45)
@@ -563,6 +571,65 @@ class PurchaseIntegrationTests(unittest.TestCase):
                         self.assertEqual(wallet.money_balance_toman,0)
                     else:
                         self.assertEqual(wallet.money_balance_toman,10000)
+                samples = []
+                for group in (a, dedicated):
+                    t,_ = catalog.create_template(db,owner,name=f"Trial {group.id}",
+                        terms=PlanTerms(owner.id,2**30,1,None,"no_reset","replace","extend_max",True))
+                    samples.append((group.id,catalog.create_offer(db,owner,template_id=t.id,
+                        group_id=group.id,price_toman=0,state=SaleState.ENABLED).id))
+                for mode in ("USED_TRAFFIC", "ALLOCATED_TRAFFIC"):
+                    acct = Admin(username="fixed-"+mode.lower(), hashed_password="x", parent_admin_id=owner.id, role_id=3)
+                    db.add(acct)
+                    db.flush()
+                    wallet = MarzhelpAdminSettings(admin_id=acct.id, billing_mode=mode,
+                        user_creation_mode_id=2, money_billing_enabled=True, money_balance_toman=2_000_000,
+                        last_positive_charge_toman=2_000_000, renewal_enabled=True, all_inbounds=True,
+                        all_user_limits=True, access_group_ids=[a.id,b.id,dedicated.id])
+                    db.add(wallet)
+                    db.commit()
+                    admin_hierarchy.reparent_subtree(db, owner, acct, owner)
+                    admin_plans.grant_default_offers(db, owner, acct, wallet)
+                    self.assertTrue(admin_plans.can_use_plan(db, acct, timed.id))
+                    admin_plans.replace_sale_selection(db, owner, acct, wallet, [])
+                    self.assertFalse(admin_plans.can_use_plan(db, acct, timed.id))
+                    admin_plans.replace_sale_selection(db, owner, acct, wallet, [timed.id])
+                    u,_,made=admin_plans.create_user_from_plan(db,actor=acct,plan_id=timed.id,
+                        username="u-"+mode.lower(),status="active",note=None,
+                        idempotency_key="fixed-new-"+mode,access_group_id=dedicated.id)
+                    self.assertTrue(made)
+                    self.assertEqual(wallet.money_balance_toman, 1_450_000)
+                    admin_plans.renew_user_from_plan(db,actor=acct,user=u,plan_id=timed.id,
+                        idempotency_key="fixed-renew-"+mode,access_group_id=dedicated.id)
+                    self.assertEqual(wallet.money_balance_toman, 900_000)
+                    queued,_=tariff_reservation.reserve(db,actor=acct,user_id=u.id,plan_id=timed.id,
+                        access_group_id=dedicated.id,expected_tariff_version_id=resolved.tariff_version.id,
+                        expected_price_toman=550000,idempotency_key="fixed-reserve-"+mode)
+                    db.commit()
+                    self.assertEqual(wallet.money_balance_toman,350_000)
+                    tariff_reservation.activate(db,u,queued)
+                    db.commit()
+                    self.assertEqual(wallet.money_balance_toman,350_000)
+                    self.assertFalse(wallet.spent_days)
+                    wallet.money_balance_toman = 1_000_000
+                    self.assertEqual(wallet.trial_quota,5)
+                    admin_plans.replace_sale_selection(db,owner,acct,wallet,[timed.id]+[p for g,p in samples])
+                    for i,(gid,pid) in enumerate(samples):
+                        args=dict(actor=acct,plan_id=pid,username=f"t{i}-"+mode.lower(),
+                            status="active",note=None,idempotency_key=f"trial-{i}-"+mode,access_group_id=gid)
+                        test,_,made=admin_plans.create_user_from_plan(db,**args)
+                        self.assertTrue(made)
+                        self.assertFalse(admin_plans.create_user_from_plan(db,**args)[2])
+                        self.assertEqual(wallet.trial_quota,4-i)
+                        self.assertEqual(wallet.money_balance_toman,1_000_000)
+                        self.assertEqual(test.status,"on_hold")
+                        self.assertFalse(test.expire)
+                        self.assertEqual(test.on_hold_expire_duration,86400)
+                    for _ in range(2):
+                        admin_plans.renew_user_from_plan(db,actor=acct,user=test,plan_id=timed.id,
+                            idempotency_key="convert-"+mode,access_group_id=dedicated.id)
+                        self.assertEqual(wallet.trial_quota,4)
+                        self.assertEqual(wallet.trials_used,1)
+                        self.assertEqual(wallet.money_balance_toman,450_000)
         engine.dispose()
 
 

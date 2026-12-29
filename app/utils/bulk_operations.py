@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from app.utils.api_errors import http_error_detail
 from datetime import datetime
 from hashlib import sha256
 from typing import Iterable
@@ -120,7 +121,10 @@ def preview_selection(db: Session, actor: Admin | object, values: BulkSelectionR
         status_change = status or status_change
         settings = db.get(MarzhelpAdminSettings, user.admin_id) if user.admin_id else None
         if settings and (traffic_delta or duration_delta) and not admin_hierarchy.is_owner(db, dbactor):
-            if billing_mode(settings) == BillingMode.USER_CREDIT or not admin_hierarchy.allows_form_creation(settings):
+            if billing_mode(settings) != BillingMode.USED_TRAFFIC or not user.data_limit or user.admin_id != dbactor.id:
+                raise BulkOperationError("service_edit_locked", "Service edit restricted")
+            from app.utils import trials
+            if trials.active_trial(db,user.id):
                 raise BulkOperationError("plan_only_direct_edit_forbidden", "Use a plan renewal")
         if settings and (traffic_delta or duration_delta) and billing_mode(settings) == BillingMode.ALLOCATED_TRAFFIC and not admin_hierarchy.is_owner(db, dbactor):
             cost_toman += owner_pricing.adjustment_price(
@@ -1017,7 +1021,7 @@ def job_response(
                 attempts=int(row.attempts or 0),
                 retryable=bool(row.retryable),
                 error_code=row.error_code,
-                error_message=row.error_message,
+                error_message=http_error_detail(409, {"code": row.error_code}, "")["message_fa"] if row.error_message else None,
                 result_details=row.result_details,
                 completed_at=row.completed_at,
             )

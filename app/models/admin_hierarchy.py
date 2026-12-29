@@ -23,8 +23,6 @@ class HierarchyAdminNode(BaseModel):
     own_spend: int = 0
     time_remaining_days: Optional[int] = None
     available_traffic: Optional[int] = None
-    renewal_enabled: bool = True
-    renewal_remaining: Optional[int] = None
     trial_quota: int = 0
     trials_used: int = 0
     referral_referrer_admin_id: Optional[int] = None
@@ -42,11 +40,15 @@ class HierarchyAdminNode(BaseModel):
 
 
 class HierarchyChildCreate(BaseModel):
+    initial_money_credit_toman: int = Field(default=0, ge=0)
+    access_group_ids: Optional[list[int]] = None
+    sale_plan_ids: Optional[list[int]] = None
     username: str = Field(min_length=3, max_length=34)
     password: str = Field(min_length=6, max_length=128)
     phone: Optional[str] = Field(default=None, max_length=32)
     role: Literal["ADMIN"] = "ADMIN"
     billing_mode: BillingMode
+    initial_time_days: Optional[int] = Field(default=None, ge=1, le=300000000)
     initial_credit: Optional[int] = Field(default=None, ge=1)
     user_creation_mode: Literal["FORM_ONLY", "PLAN_ONLY", "BOTH", "FREE_FORM"] = "PLAN_ONLY"
     can_manage_plans: bool = False
@@ -113,11 +115,6 @@ class ApiTokenSummary(BaseModel):
     revoked_at: Optional[datetime] = None
     created_at: datetime
     model_config = ConfigDict(from_attributes=True)
-
-
-class RenewalPolicyUpdate(BaseModel):
-    enabled: bool = True
-    remaining: Optional[int] = Field(default=None, ge=0)
 
 
 class UserCreationModeUpdate(BaseModel):
@@ -242,6 +239,9 @@ class BulkDisableRequest(BaseModel):
 
 
 class AccountSummary(BaseModel):
+    volume_usage_bytes: int = 0
+    unlimited_usage_bytes: int = 0
+    missing_usage_rates: list[str] = Field(default_factory=list)
     can_create_plan: bool = False
     can_create_form: bool = False
     time_remaining_days: Optional[int] = None
@@ -257,8 +257,6 @@ class AccountSummary(BaseModel):
     delegated_traffic: int = 0
     own_spend: int = 0
     available_traffic: Optional[int] = None
-    renewal_enabled: bool = True
-    renewal_remaining: Optional[int] = None
     billing_mode: Optional[BillingMode] = BillingMode.LEGACY_COMPAT
     money_billing_enabled: bool = False
     money_balance_toman: int = 0
@@ -355,6 +353,7 @@ class PlanResponse(BaseModel):
 
 
 class PlanSummary(BaseModel):
+    is_trial: bool = False
     time_cost_days: Optional[int] = None
     id: int
     name: str
@@ -463,6 +462,7 @@ class AccessGroupInput(BaseModel):
 
 
 class AccessGroupResponse(BaseModel):
+    unlimited_product: Optional[bool] = None
     form_kinds: list[str] = Field(default_factory=list)
     form_price_per_gib_toman: Optional[int] = None
     id: int

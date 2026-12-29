@@ -28,6 +28,8 @@ def get_management_users(
     status: UserStatus = None,
     sort: str = None,
     plan_id: int | None = Query(default=None, ge=1),
+    origin: str | None = None,
+    access_group_id: int | None = None,
     without_plan: bool = False,
     trial: bool = False,
     online: bool = False,
@@ -68,7 +70,9 @@ def get_management_users(
         )
 
     sort_options = None
-    if sort is not None:
+    if sort in ("plan", "-plan"):
+        sort_options = sort
+    elif sort is not None:
         sort_options = []
         for option in sort.strip(",").split(","):
             try:
@@ -89,6 +93,7 @@ def get_management_users(
         search=search,
         owners=owner,
         status=status,
+        origin=origin, access_group_id=access_group_id,
         plan_id=plan_id,
         without_plan=without_plan,
         trial=trial,
@@ -109,6 +114,7 @@ def get_management_users(
 
     dbadmin = crud.get_admin(db, admin.username)
     page = offset // limit + 1
+    origins = {}
     return UsersManagementResponse(
         users=admin_plans.scoped_user_responses(
             db,
@@ -119,5 +125,11 @@ def get_management_users(
         page=page,
         page_size=limit,
         pages=(count + limit - 1) // limit,
+        creators=user_management.creator_names(db, users, dbadmin, origins), origins=origins,
         plan_meta=user_management.plan_meta_for_users(db, users),
     )
+
+
+@router.get("/users/management/options")
+def management_options(db: Session = Depends(get_db), admin: Admin = Depends(Admin.get_current)):
+    return user_management.filter_catalog(db, admin)

@@ -55,6 +55,7 @@ import {
 import { CheckedBulkDialog } from "./CheckedBulkDialog";
 
 type BulkUserActionsProps = {
+  editable?: boolean;
   users: User[];
   visibleCount: number;
   allVisibleSelected: boolean;
@@ -659,6 +660,7 @@ const ExpiredCleanupDialog: FC<ExpiredCleanupDialogProps> = ({
 };
 
 export const BulkUserActions: FC<BulkUserActionsProps> = ({
+  editable=false,
   users,
   visibleCount,
   allVisibleSelected,
@@ -806,18 +808,13 @@ export const BulkUserActions: FC<BulkUserActionsProps> = ({
                   </MenuList>
                 </Menu>
 
-                <Menu placement="bottom-end">
-                  <MenuButton
-                    as={Button}
-                    size="sm"
-                    flexShrink={0}
-                    variant="outline"
-                    color="var(--panel-accent)"
+                {editable && <Menu placement="bottom-end">
+                  <MenuButton as={Button} size="sm" flexShrink={0} variant="outline" color="var(--panel-accent)"
                     borderColor="var(--panel-accent-border)"
                     bg="var(--panel-accent-soft)"
                     rightIcon={<ChevronDownIcon width="15px" aria-hidden="true" />}
                   >
-                    اعتبار
+                    حجم و مدت
                   </MenuButton>
                   <MenuList minW="230px" bg="var(--panel-surface)" borderColor="var(--panel-border)" boxShadow="var(--shadow-elevated)">
                     <MenuItem bg="transparent" _hover={{ bg: "var(--panel-row-hover)" }} icon={<CircleStackIcon width="16px" />} onClick={() => openAction(actionDefinitions[2])}>{t(actionDefinitions[2].labelKey)}</MenuItem>
@@ -827,7 +824,7 @@ export const BulkUserActions: FC<BulkUserActionsProps> = ({
                     <MenuItem bg="transparent" _hover={{ bg: "var(--panel-row-hover)" }} icon={<CalendarDaysIcon width="16px" />} onClick={() => openAction(actionDefinitions[5])}>{t(actionDefinitions[5].labelKey)}</MenuItem>
                     <MenuItem bg="transparent" _hover={{ bg: "var(--panel-row-hover)" }} icon={<CalendarDaysIcon width="16px" />} onClick={() => openAction(actionDefinitions[6])}>{t(actionDefinitions[6].labelKey)}</MenuItem>
                   </MenuList>
-                </Menu>
+                </Menu>}
 
                 <Button
                   size="sm"
@@ -856,7 +853,7 @@ export const BulkUserActions: FC<BulkUserActionsProps> = ({
         </Flex>
       </Box>
 
-      <CheckedBulkDialog
+      <CheckedBulkDialog editable={editable}
         users={users}
         action={action}
         isOpen={actionDialog.isOpen}

@@ -59,6 +59,8 @@ export type UserPlanMeta = {
 };
 
 export type User = {
+  can_reset_usage?: boolean;
+  manual_refund_enabled?: boolean;
   owner_billing_mode?: string | null;
   form_duration_days?: number | null;
   duration_multiplier_basis_points?: number;
