@@ -1,3 +1,9 @@
+# v1.1.28
+
+Release target: v1.1.28
+
+NewMaster tariff, accounting, renewal and dashboard fixes. [Notes](docs/RELEASE_NOTES_v1.1.28.md).
+
 # v1.1.27
 
 Release target: v1.1.27

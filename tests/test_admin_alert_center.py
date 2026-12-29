@@ -180,7 +180,7 @@ def test_crud_materializes_account_ceiling_in_same_transaction(tree):
     db,owner,child,user,s=tree
     s.max_users=1;s.user_count_used=1
     db.commit()
-    crud.update_user(db,user,UserModify(note='test ceiling notification'),actor=child)
+    crud.update_user(db,user,UserModify(note='test ceiling notification'),actor=owner)
     assert db.query(AdminAlertIncident).filter_by(admin_id=child.id,resource='accounts',resolved_at=None).one().state=='exhausted'
 
 
