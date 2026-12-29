@@ -128,7 +128,7 @@ def test_sqlite_backup_contains_and_restores_marzhelp_data(tmp_path):
 
     backup_script = Path("scripts/marzban.sh").read_text(encoding="utf-8")
     assert 'cp "$sqlite_file" "$temp_dir/db_backup.sqlite"' in backup_script
-    assert 'mysqldump -u root -p"$MYSQL_ROOT_PASSWORD" marzban' in backup_script
+    assert 'mysqldump --single-transaction --set-gtid-purged=OFF -u root -p"$MYSQL_ROOT_PASSWORD" marzban' in backup_script
 
 
 def test_installer_targets_release_image_and_pinned_mysql_image():

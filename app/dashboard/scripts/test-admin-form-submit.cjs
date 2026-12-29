@@ -31,6 +31,7 @@ const fetch = (url, options) => {
   if (options?.method) return new Promise((resolve, reject) => requests.push({ url, options, resolve, reject }));
   if (url === "/admin/capabilities") return Promise.resolve(capabilities);
   if (url === "/account/summary") return Promise.resolve(account);
+  if (url === "/admin-management/sale-options") return Promise.resolve({groups:[], offers:[{id:7,group_id:42,name:"Service",assigned:false}]});
   if (url === "/plan-categories") return Promise.resolve([]);
   if (url === "/access-groups") return Promise.resolve([{id: 42, name: "Network fixture", inbounds: ["vless-fixture"]}]);
   throw new Error(`Unexpected request: ${url}`);
@@ -90,11 +91,11 @@ setLogger({ log() {}, warn() {}, error() {} });
   await act(async () => {
     change((node) => node.props.maxLength === 34, "diagnostic_admin");
     change((node) => node.props.type === "password", "diagnostic-only");
-    click("بر اساس حجم مصرفی");
-    click("فقط فرم دلخواه");
+    click("حجم مصرفی");
+
   });
   await act(async () => {
-    for (const label of ["اعتبار اولیه (تومان)", "قیمت خرید هر گیگ (تومان)"]) {
+    for (const label of ["اعتبار اولیه (تومان)"]) {
       const fieldLabel = renderer.root.findAllByType("div").find(node => node.children.some(child => child === label));
       assert.ok(fieldLabel, label);
       let control = fieldLabel.parent;
@@ -105,15 +106,16 @@ setLogger({ log() {}, warn() {}, error() {} });
       field.props.onChange({ target: { value: "2333" } });
     }
   });
-  await act(async () => { await flush(); const group = renderer.root.findAllByType("div").find(node => node.props.isChecked === false && text(node).includes("Network fixture")); assert.ok(group, "Group picker available during create"); group.props.onChange({target:{checked:true}}); });
+  assert.equal(text(renderer.root).includes("Network fixture"),false,"New accounts cannot grant groups during creation");
   assert.equal(text(submitButton()), "Create Admin");
   await act(async () => { submit(); submit(); await flush(); });
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url, "/admin-management");
   assert.equal(requests[0].options.body.username, "diagnostic_admin");
-  assert.deepEqual(requests[0].options.body.policy.access_group_ids, [42]);
+  assert.equal(requests[0].options.body.sale_plan_ids, undefined);
+  assert.equal(requests[0].options.body.policy.access_group_ids, null);
   assert.equal(requests[0].options.body.initial_money_credit_toman, 2333);
-  assert.equal(requests[0].options.body.policy.used_traffic_price_per_gib_toman, 2333);
+  assert.equal(requests[0].options.body.user_creation_mode, "PLAN_ONLY");
   assert.match(text(submitButton()), /در حال ساخت/);
   assert.equal(submitButton().props.disabled, true);
   assert.equal(closes, 0);
@@ -137,28 +139,10 @@ setLogger({ log() {}, warn() {}, error() {} });
   assert.equal(closes, 1, "only a successful response may close the form");
   assert.equal(client.getQueryState(["admin-management", 0, "", "", ""]).isInvalidated, true);
   assert(toasts.some((toast) => toast.status === "success"));
-  await act(async () => {
-    client.setQueryData("plan-categories", [{id: 7, name: "Quota plans", plan_count: 1}]);
-    click("سقف تعداد اکانت");
-    await flush();
-  });
-  assert.ok(!renderer.root.findAllByType("div").some(node => node.children.some(child => child === "اعتبار اولیه (تومان)")));
-  const quotaLabel = renderer.root.findAllByType("div").find(node => node.children.some(child => child === "حداکثر تعداد اکانت"));
-  assert.ok(quotaLabel);
-  let quotaControl = quotaLabel.parent;
-  while (quotaControl && quotaControl.findAllByType("input").length !== 1) quotaControl = quotaControl.parent;
-  await act(async () => {
-    quotaControl.findByType("input").props.onChange({target:{value:"5"}});
-    const category = renderer.root.findAllByType("div").find(node => node.props.isChecked === false && text(node).includes("Quota plans"));
-    assert.ok(category);
-    category.props.onChange({target:{checked:true}});
-  });
-  await act(async () => { submit(); await flush(); });
-  assert.equal(requests.length, 3);
-  assert.equal(requests[2].options.body.policy.max_users, 5);
-  assert.equal(requests[2].options.body.policy.money_billing_enabled, false);
-  assert.equal(requests[2].options.body.initial_money_credit_toman, 0);
-  await act(async () => { requests[2].resolve({id: 100, username:"quota-only"}); await flush(); });
+  // New administrators use metered or allocated accounts. Seat credit is legacy-only.
+  assert.equal(renderer.root.findAllByType("button").filter(n=>text(n)==="اعتبار زمانی").length,0);
+  await act(async()=>{click("حجم ساخته‌شده");await flush();});
+  assert.equal(renderer.root.findAllByType("button").find(n=>text(n)==="حجم ساخته‌شده").props["aria-pressed"],true);
   await act(async () => { renderer.unmount(); });
   client.clear();
   console.log("Admin form submission: pending, error, retry and success passed");

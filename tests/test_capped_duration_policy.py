@@ -137,6 +137,7 @@ def test_long_expiry_migration_is_replayable_and_preserves_current_data():
 
 
 def test_crud_time_extension_preserves_usage_and_does_not_charge_again_at_cap(tree):
+    from app.utils import marzhelp_policy
     from app.db.models import AdminMoneyTransaction
     db, owner, child, user, settings = tree
     gib = 1024 ** 3
@@ -149,13 +150,13 @@ def test_crud_time_extension_preserves_usage_and_does_not_charge_again_at_cap(tr
     user.duration_multiplier_basis_points = 10000
     old_expire = user.expire
     db.commit()
-    crud.update_user(db, user, UserModify(expire=old_expire + 335 * 86400), actor=child)
+    crud.update_user(db, user, UserModify(expire=old_expire + 335 * 86400), actor=child, operation=marzhelp_policy.UserUpdateOperation.renew)
     assert settings.money_balance_toman == 90000
     assert user.form_duration_days == 365
     assert user.duration_multiplier_basis_points == 12000
     assert user.used_traffic == 12345 and user.data_limit == 50 * gib
     count = db.query(AdminMoneyTransaction).count()
-    crud.update_user(db, user, UserModify(expire=user.expire + 365 * 86400), actor=child)
+    crud.update_user(db, user, UserModify(expire=user.expire + 365 * 86400), actor=child, operation=marzhelp_policy.UserUpdateOperation.renew)
     assert settings.money_balance_toman == 90000
     assert user.form_duration_days == 730
     assert user.duration_multiplier_basis_points == 12000

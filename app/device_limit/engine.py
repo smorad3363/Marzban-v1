@@ -741,6 +741,18 @@ class DeviceLimitEngine:
             action = PenaltyAction.warn
         if action == PenaltyAction.delete and not settings.auto_delete_enabled:
             action = PenaltyAction.permanent_disable
+        if action == PenaltyAction.delete:
+            from app.utils import admin_hierarchy, user_deletion_finance
+
+            # Never remove a credential or record a deletion before checking
+            # whether the service is protected by the active-use policy.
+            db.refresh(user, with_for_update=True)
+            try:
+                user_deletion_finance.deletion_state(db, user)
+            except admin_hierarchy.HierarchyError as exc:
+                if exc.code != "connected_delete_forbidden":
+                    raise
+                action = PenaltyAction.permanent_disable
         reason = (
             f"Confirmed {len(addresses)} fresh public IPs for configured device limit "
             f"{user.concurrent_user_limit}; risk={risk_score}"

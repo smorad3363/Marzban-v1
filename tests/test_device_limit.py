@@ -109,7 +109,9 @@ def test_xray_access_parser_is_bounded_and_requires_hit_threshold():
     assert mask_ip("8.8.8.8") == "8.8.***.***"
 
 
+@pytest.mark.parametrize("ended", [True, False])
 def test_auto_delete_uses_credit_guard_and_never_refunds_allocated_traffic(
+    ended,
     session,
     monkeypatch,
 ):
@@ -141,6 +143,8 @@ def test_auto_delete_uses_credit_guard_and_never_refunds_allocated_traffic(
         concurrent_user_limit=2,
         status=UserStatus.active,
     )
+    if ended:
+        user.status = UserStatus.expired
     state = DeviceLimitUserState(user=user)
     session.add_all((policy_settings, settings, stage, user, state))
     session.commit()
@@ -165,6 +169,13 @@ def test_auto_delete_uses_credit_guard_and_never_refunds_allocated_traffic(
 
     session.refresh(policy_settings)
     ledger = session.get(MarzhelpDeletedUser, user_id)
+    if not ended:
+        assert ledger is None
+        assert session.get(User, user_id).status == UserStatus.disabled
+        assert policy_settings.used_traffic == allocated
+        assert policy_settings.user_count_used == 1
+        assert session.query(AdminAuditLog).filter_by(action="device_limit.delete").count() == 0
+        return
     transaction = (
         session.query(MarzhelpAccountingTransaction)
         .filter_by(operation_key=f"delete:{user_id}")

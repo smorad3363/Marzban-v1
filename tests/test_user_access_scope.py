@@ -650,6 +650,8 @@ def test_delete_charges_actual_owner_never_actor_and_never_refunds_credit(
     actor = child if delete_actor == "self" else super_admin
     validated = get_validated_user(user.username, admin=_api_admin(actor), db=db)
 
+    user.status = UserStatus.expired
+    db.commit()
     remove_user(
         request=_request("DELETE", f"/api/user/{user.username}"),
         bg=BackgroundTasks(),
@@ -707,6 +709,8 @@ def test_super_admin_and_owner_creation_keep_owner_credit_boundaries(db):
     assert settings[super_admin.username].used_traffic == allocated
     assert db.get(MarzhelpAdminSettings, owner.id) is None
 
+    owner_user.status = UserStatus.expired
+    db.commit()
     remove_user(
         request=_request("DELETE", f"/api/user/{owner_user.username}"),
         bg=BackgroundTasks(),
@@ -824,7 +828,7 @@ def test_delete_after_usage_reset_and_renewal_preserves_lifetime_and_credit(db):
     settings[child.username].money_balance_toman = 100000
     db.commit()
 
-    with pytest.raises(marzhelp_policy.MarzhelpPolicyError, match="Paid allocation reset"):
+    with pytest.raises(marzhelp_policy.MarzhelpPolicyError, match="Only metered finite services"):
         crud.reset_user_data_usage(db, user)
     crud.reset_user_data_usage(db, user, scheduled=True)
     crud.update_user(
@@ -834,6 +838,8 @@ def test_delete_after_usage_reset_and_renewal_preserves_lifetime_and_credit(db):
         operation=marzhelp_policy.UserUpdateOperation.renew,
     )
     user.used_traffic = 2 * 1024**3
+    db.commit()
+    user.status = UserStatus.expired
     db.commit()
     remove_user(
         request=_request("DELETE", f"/api/user/{user.username}"),
