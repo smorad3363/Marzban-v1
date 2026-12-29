@@ -65,3 +65,29 @@ jobs:
               echo "Already absent: ${branch}"
             fi
           done
+
+  cleanup-integrated-newmaster:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.number == 76 &&
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.ref == 'release/v1.1.28' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Retire the two integrated NewMaster branches if still unchanged
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGED_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          retire() {
+            local branch="$1" expected="$2" api="repos/$GITHUB_REPOSITORY"
+            local ref="heads/dev%2F$branch"
+            test "$(gh api "$api/compare/$expected...$MERGED_SHA" --jq .merge_base_commit.sha)" = "$expected"
+            test "$(gh api "$api/git/ref/$ref" --jq .object.sha)" = "$expected"
+            gh api --method DELETE "$api/git/refs/$ref"
+          }
+          retire newmaster 3a76c642dfbe2921b0cfd1609e254ff9d3c66c0e
+          retire newmaster-ui fa3cc40b6651ea18f19ca323bb4575e07e9a0b26

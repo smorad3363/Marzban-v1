@@ -148,6 +148,7 @@
     "tests/test_user_status_integrity.py": "58a5e27bc8d3d0f80ff693522e7faf0dcb4ea14d37d035ac1fa68f06f193aa5b",
     "xray_api/proto/proxy/shadowsocks_2022/account_pb2.py": "91089eed1e5ef3bcf67bb6de15354e10ba077328e351d8468fb0fce076f4dafb",
     "xray_api/types/account.py": "2f3aada729a9a6c3860d33fce7cc53fa4564600bc4c4b99fdb88ccfcd644ea2b",
-    "xray_config.json": "6a2084fe879ef2371a9649d27c81993de5e20be56f49fadf5ea224831972cf7c"
+    "xray_config.json": "6a2084fe879ef2371a9649d27c81993de5e20be56f49fadf5ea224831972cf7c",
+    ".github/workflows/branch-hygiene.yml": "9e7a1f78b53e8863378fa71bd407956aa2837dc11421f8c4a45fd5e3addd1c89"
   }
 }
