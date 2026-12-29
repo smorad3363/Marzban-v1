@@ -90,6 +90,9 @@ if (process.argv.includes('--record')) {
   "src/pages/admins/RequestsAlerts.tsx": "67ffadc3fa756edfdbdb70bdce62822df3f083c962a9c297af12057493ef3a58"
 };
   // Approved tariff redesign: exact reviewed contracts, including the two new components.
+  // Snapshot of the integrated NewMaster release (fb4b4a4). Pin exact
+  // request/action ASTs and source bytes, including previously exempt files.
+  const nm = require('./newmaster-1.1.28-contracts.json');
   const tariffUI = {
   "src/components/CreateUserFromPlan.tsx": "0cb2d706ecb071e62f988ebe95fb7e9a766e5b7ac5234e827e22091f07a242fb",
   "src/components/UsersTable.tsx": "25125cc70f58da738865c653e2158442f6b40593e22145720e784bde8cf9ea0e",
@@ -98,6 +101,7 @@ if (process.argv.includes('--record')) {
   "src/components/plans/TariffUserActions.tsx": "5b1762bd8dd59ff2697fcb0f8495c4dfb866b907c62d5bff9a6b0c6d6aa55858",
   "src/pages/Plans.tsx": "6616b1ae5df6ec2ba651b3125877d9090c59d0ce0818eea9133947c84b096753"
 };
+  Object.assign(tariffUI, nm.ui);
   for(const [file,digest] of Object.entries(tariffUI)) {
     assert.equal(crypto.createHash("sha256").update(JSON.stringify(extract(file,fs.readFileSync(path.join(root,file),"utf8")))).digest("hex"),digest,file+": tariff UI contract changed");
   }
@@ -285,7 +289,7 @@ if (process.argv.includes('--record')) {
   const approvedFeatureFile = file => file === 'docs/NEWMASTER_CHECKPOINT.md' || ss2022Allowlist.has(file) || nodeMemoryAllowlist.has(file) || workspaceReleaseFiles.has(file);
   assert.deepEqual(Object.keys(protectedFiles).filter(file => !protectedNames.includes(file)), [],
     'Previously protected files were removed');
-  assert.deepEqual(protectedNames.filter(file => !(file in protectedFiles) && !(file in approvedRoleCleanup) && !(file in approvedFollowupSources) && !(file in tariffSources) && !approvedFeatureFile(file)), [],
+  assert.deepEqual(protectedNames.filter(file => !(file in nm.sources) && !(file in protectedFiles) && !(file in approvedRoleCleanup) && !(file in approvedFollowupSources) && !(file in tariffSources) && !approvedFeatureFile(file)), [],
     'Unexpected files outside presentation scope were added');
   // Owner-reviewed CLI password correction: only these exact source digests are permitted.
   const approvedCliPasswordFix = {
@@ -320,10 +324,11 @@ if (process.argv.includes('--record')) {
     "tests/test_admin_hierarchy_service.py": "92ebe1d2cbb62ce6ee3202a6165dda8375c5d6d3282fe6a0076b76e2783a1aba",
     "tests/test_capped_duration_policy.py": "2abe8f613dbea39b9c41917dc8a12bd00fa7d4f4c76cf2384578d835ed91b673"
 };
+  for (const file of Object.keys(nm.sources)) assert.ok(protectedNames.includes(file), file + ': missing protected source');
   for (const file of protectedNames) {
-    if (approvedFeatureFile(file) && file !== 'scripts/marzban.sh') continue;
+    if (!nm.sources[file] && approvedFeatureFile(file) && file !== 'scripts/marzban.sh') continue;
     const digest = crypto.createHash('sha256').update(fs.readFileSync(path.join(repository, file))).digest('hex');
-    assert.equal(digest, tariffSources[file] || approvedFollowupSources[file] || approvedRoleCleanup[file] || approvedHierarchyAudit[file] || approvedNewMasterFix[file] || approvedCliPasswordFix[file] || protectedFiles[file], file + ': protected backend, API or policy source changed');
+    assert.equal(digest, nm.sources[file] || tariffSources[file] || approvedFollowupSources[file] || approvedRoleCleanup[file] || approvedHierarchyAudit[file] || approvedNewMasterFix[file] || approvedCliPasswordFix[file] || protectedFiles[file], file + ': protected backend, API or policy source changed');
   }
   console.log(`Preserved original API payloads, unaffected query/action contracts and protected backend sources across ${Object.keys(contracts).length} files; approved workspace interactions have behavioral coverage.`);
 }

@@ -39,14 +39,16 @@ function loadComponent(name, overrides = {}) {
   return module.exports;
 }
 const scopes = loadComponent('utils/accessGroupScope.ts');
+const catalog = { useTariffCatalog: () => ({data:{templates:[]}}), TariffCatalog: () => null };
 // Keep real Chakra inputs/checkboxes; render the now-on-demand dialog inline
 // because portals do not emit their body in server-rendered markup.
 const chakra = require('@chakra-ui/react');
 const inline = ({children}) => React.createElement('div', null, children);
 let firstBoolean = true;
 const { AccessGroupManager } = loadComponent('components/AccessGroupManager.tsx', {
+  './plans/TariffCatalog': catalog,
   react: {...React, useState: (initial) => {
-    if (typeof initial === 'function') return React.useState(draft);
+    if (initial?.inbounds || typeof initial === 'function') return React.useState(draft);
     if (typeof initial === 'boolean' && firstBoolean) { firstBoolean = false; return React.useState(true); }
     return React.useState(initial);
   }},

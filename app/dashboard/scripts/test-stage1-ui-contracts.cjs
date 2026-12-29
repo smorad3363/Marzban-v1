@@ -38,9 +38,9 @@ assert.ok(dashboardOverview.includes("داشبورد کاربران"), "Admin da
 assert.ok(!dashboardOverview.includes("UserManagementControls"), "Dashboard must not embed user management controls");
 assert.ok(usersPage.includes("FiltersCompact"), "Users workspace must expose management controls");
 assert.ok(router.includes('path: "/", element: <Users />'), "Users workspace must be the landing page");
-assert.ok(usersPage.includes("WorkspaceSummary") && usersPage.includes("<Analytics embedded"), "Summary and full analytics must remain available");
+assert.ok(usersPage.includes("WorkspaceSummary") && router.includes('path: "/audit-logs/"') && read("src/pages/AuditLogs.tsx").includes("<Reports "), "Summary and full analytics must remain available");
 assert.ok(usersPage.includes("UsersTablePro"), "Users page must own the users table");
-for (const hiddenCommercialLabel of ["بر اساس حجم مصرفی", "بر اساس حجم ساخته‌شده", "سقف تعداد اکانت"]) {
+for (const hiddenCommercialLabel of ["بر اساس حجم مصرفی", "بر اساس حجم ساخته‌شده", "اعتبار زمانی (نفرماه)"]) {
   assert.ok(!dashboardOverview.includes(hiddenCommercialLabel), `Admin self dashboard must hide commercial mode label: ${hiddenCommercialLabel}`);
 }
 
@@ -84,13 +84,13 @@ for (const action of ["کپی لینک اشتراک", "ویرایش", "حذف ک
   assert.ok(usersTable.includes(action), `Users table action must remain available: ${action}`);
 }
 
-// Admin creation must always expose the three supported billing contracts to the Owner.
-for (const label of ["بر اساس حجم مصرفی", "بر اساس حجم ساخته‌شده", "سقف تعداد اکانت"]) {
+// Admin creation must always expose current billing modes and legacy time-credit editing to the Owner.
+for (const label of ["بر اساس حجم مصرفی", "بر اساس حجم ساخته‌شده", "اعتبار زمانی (نفرماه)"]) {
   assert.ok(adminForm.includes(label), `Admin billing mode must remain visible: ${label}`);
 }
 assert.ok(adminForm.includes("canonicalOwnerBillingModes"), "Owner billing mode fallback must remain explicit");
 assert.ok(adminForm.includes('accountQuery.data?.role === "OWNER"'), "Owner fallback must be gated by the account role");
-assert.ok(adminForm.includes("allowedModes.length === 0"), "Missing delegated billing modes must show a visible warning instead of a blank selector");
+assert.ok(adminForm.includes(`!allowedModes.length && <Text role="alert">`), "Missing delegated billing modes must show a visible warning instead of a blank selector");
 
 // Plans use the scoped endpoint; custom Form duration is positive and priced by the daily curve.
 assert.ok(createUserFromPlan.includes('fetch("/available-user-plans",') && createUserFromPlan.includes("access_group_id: Number(groupId)") && createUserFromPlan.includes("!!groupId"), "Plan user creation must load only effective plans");
@@ -98,7 +98,7 @@ assert.ok(createUserFromPlan.includes('fetch("/users/from-plan"'), "Plan user cr
 assert.ok(createUserFromPlan.includes("access_group_id: Number(groupId)"), "Plan user creation must keep explicit Access Group selection");
 assert.ok(userDialog.includes("Number.isInteger(selectedRestrictedDuration)") && userDialog.includes("selectedRestrictedDuration > 0"), "custom creation must require positive whole days");
 assert.ok(!userDialog.includes("restrictedDurationOptions"), "legacy presets must not cap or whitelist custom durations");
-assert.ok(userDialog.includes("Math.floor(Date.now() / 1000) + selectedRestrictedDuration * 86400"), "Restricted Form expiry must be calculated from submit time");
+assert.ok(userDialog.includes("form_days:selectedRestrictedDuration"), "Server must receive the quoted number of whole days");
 assert.ok(userDialog.includes('display={!isEditing ? "none" : "block"}'), "New creation must not expose the absolute calendar expiry control");
 
 // Admin deletion is safe retirement: immutable history is retained while accounting state is not a blocker.
@@ -127,7 +127,7 @@ const toastHandler = read("src/utils/toastHandler.ts");
 const httpService = read("src/service/http.ts");
 assert.ok(apiError.includes("candidate?.response?.data"), "API error parser must accept Axios-compatible response.data as well as ofetch data");
 assert.ok(apiError.includes("const parts = [info.message]") && !apiError.includes("[${info.code}] ${info.message}"), "Visible errors must hide raw technical codes while preserving the localized message");
-assert.ok(apiError.includes("فیلد: ${field}"), "Visible errors must identify the failing field when available");
+assert.ok(apiError.includes("فیلد: ${labels[field]}"), "Visible errors must identify the failing field when available");
 assert.ok(apiError.includes("کد پیگیری: ${info.requestId}"), "Visible errors must expose the request tracking id");
 assert.ok(toastHandler.includes("localizedApiError(e, field)"), "Validation field errors must use the contextual formatter");
 assert.ok(httpService.includes("error.message = localizedApiError(error)"), "All shared fetch failures must normalize legacy error.message");
@@ -141,7 +141,7 @@ assert.ok(durationForm.includes('aria-live="polite"') && durationForm.includes('
 assert.ok(durationForm.includes('toast.isActive("user-duration-required")'), "duration warning must be actionable without duplicate toasts");
 assert.ok(durationForm.includes('if (!creationDurationValid) { notifyRequiredDuration(); return; }'), "submit must not send missing duration");
 assert.ok(!durationSettings.includes('pricing.allow_unlimited_duration'), "unlimited-time permission must not be exposed");
-assert.ok(durationSettings.includes('duration_max_multiplier') && durationSettings.includes('duration_examples'), "Owner must see the capped duration policy");
+assert.ok(durationForm.includes("expected_cost_toman") && durationForm.includes("quote.data?.cost"), "Submit must bind to the server quote for duration pricing");
 
 const alertCenter = fs.readFileSync(path.join(root, "src/components/AlertCenter.tsx"), "utf8");
 const appShellAlerts = fs.readFileSync(path.join(root, "src/components/AppShell.tsx"), "utf8");

@@ -45,6 +45,8 @@ function loadSource(file) {
 Module._load = function (name, parent, ...rest) {
   if (parent?.filename.startsWith(root)) {
     if (name === './alerts/presentation') return { alertTime:v=>v, fa:v=>String(v) };
+    if (name === "./plans/TariffCatalog") return loadSource(path.join(root,"components/plans/TariffCatalog.tsx"));
+    if(name==="./GroupRates") return {GroupRates:()=>null};
     if (name === '@chakra-ui/react') return mockChakra;
     if (name === 'service/http') return { fetch };
     if (name === 'hooks/useGetUser') return { default: () => ({ getUserIsPending: false }) };
@@ -114,33 +116,28 @@ async function mount(Component, account) {
   g.unmount(); groups.client.clear(); requests.length = 0;
 
   const plans = await mount(Plans, { role: 'OWNER', account_status: 'ACTIVE', can_manage_plans: true }); const p = plans.renderer;
-  assert.equal(p.root.findAllByType("group-workspace").length, 0, "Owner starts in technical plans");
-  assert.ok(text(p.toJSON()).includes("20 GB"));
-  await act(async()=>{click(p,"گروه‌های دسترسی");await flush();});
-  assert.equal(p.root.findAllByType("group-workspace").length,1);
-  await act(async()=>{click(p,"تعرفه‌ها");await flush();});
-  assert.ok(text(p.toJSON()).includes("تعریف تعرفه"));
-  const cell=p.root.findAllByType("button").find(b=>text(b).includes("فروش و تمدید"));
-  await act(async()=>{cell.props.onClick();await flush();});
-  const price=p.root.findAllByType("input").find(i=>i.props.value==="49000");
+  assert.equal(p.root.findAllByType("group-workspace").length, 1, "Owner starts in Access Groups");
+  const view = await mount(AccessGroupManager);
+  const v = view.renderer;
+  await act(async()=>{v.root.findAllByType("button").find(b=>text(b).startsWith("پلن‌ها")).props.onClick();await flush();});
+  assert.ok(text(v.toJSON()).includes("20 GB"));
+  await act(async()=>{v.root.findAllByType("button").find(b=>b.props["aria-label"]==="ویرایش قیمت 20 GB").props.onClick();});
+  const price=v.root.findAllByType("input").find(i=>i.props.value==="49000");
   await act(async()=>{price.props.onChange({target:{value:"55000"}});await flush();});
-  await act(async()=>{click(p,"ذخیره");await flush();});
+  await act(async()=>{click(v,"ثبت قیمت");await flush();});
   assert.equal(requests[0].url,"/plan-tariffs/8");
   assert.deepEqual(requests[0].options.body,{expected_version:1,price_toman:55000,state:"enabled"});
   await act(async()=>{requests[0].resolve(fixtures["/tariff-catalog"]);await flush();});
   requests.length=0;
-  await act(async()=>{click(p,"پلن‌ها و قیمت‌های گروه");await flush();});
-  const groupSelect=p.root.findAllByType("select").find(i=>i.children.some(c=>typeof c!=="string"&&c.type==="option"&&text(c)==="انتخاب گروه"));
-  await act(async()=>{groupSelect.props.onChange({target:{value:"2"}});await flush();});
-  const sourceSelect=p.root.findAllByType("select").find(i=>i.children.some(c=>typeof c!=="string"&&c.type==="option"&&text(c)==="انتخاب مبدأ"));
-  await act(async()=>{sourceSelect.props.onChange({target:{value:"1"}});await flush();});
-  await act(async()=>{p.root.findAllByType("input").find(i=>i.props["aria-label"]==="مقدار تغییر کپی").props.onChange({target:{value:"10"}});await flush();});
-  await act(async()=>{click(p,"پیش‌نمایش کپی");await flush();});
+  await act(async()=>{v.root.findAllByType("mock-checkbox").find(c=>c.props["aria-label"]==="انتخاب 20 GB").props.onChange({target:{checked:true}});});
+  await act(async()=>{v.root.findAllByType("input").find(i=>i.props["aria-label"]==="مقدار تغییر").props.onChange({target:{value:"10"}});});
+  await act(async()=>{click(v,"پیش‌نمایش");await flush();});
   assert.equal(requests.length,0,"Preview must not write");
-  await act(async()=>{click(p,"تأیید کپی");await flush();});
-  assert.equal(requests[0].url,"/plan-tariffs/copy");
-  assert.deepEqual(requests[0].options.body,{source_group_id:1,destination_group_id:2,items:[{source_tariff_id:8,expected_source_version_id:9,expected_template_version_id:5,price_toman:53900}]});
+  await act(async()=>{click(v,"تأیید و ذخیره");await flush();});
+  assert.equal(requests[0].url,"/plan-tariffs/batch");
+  assert.deepEqual(requests[0].options.body,[{tariff_id:8,expected_version:1,price_toman:53900,state:"enabled"}]);
   await act(async()=>{requests[0].resolve(fixtures["/tariff-catalog"]);await flush();});
+  v.unmount();view.client.clear();
   p.unmount(); plans.client.clear();
   const delegated = await mount(Plans, { role: 'ADMIN', account_status: 'ACTIVE', can_manage_plans: true });
   assert.equal(delegated.renderer.root.findAllByType('group-workspace').length, 0, 'Delegated manager must not mount Owner network management');
