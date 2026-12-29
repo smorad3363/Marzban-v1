@@ -75,6 +75,28 @@ def _selected_users(db: Session, actor: Admin | object, user_ids: list[int], *, 
     return dbactor, users
 
 
+def _entitlement_changes(user, traffic_delta, days_delta):
+    """Use one calculation for preview, selected edits and background jobs."""
+    changes = {}
+    if traffic_delta:
+        if not user.data_limit:
+            raise BulkOperationError("unlimited_data", f"{user.username} has unlimited traffic")
+        new_limit = int(user.data_limit) + traffic_delta
+        if new_limit <= 0:
+            raise BulkOperationError("volume_required", "Remaining volume must be positive")
+        changes["data_limit"] = new_limit
+    if days_delta:
+        field = "expire" if user.expire else "on_hold_expire_duration"
+        base = getattr(user, field, None)
+        if not base:
+            raise BulkOperationError("unlimited_expiry", f"{user.username} has unlimited duration")
+        value = int(base) + days_delta * 86400
+        if value <= 0:
+            raise BulkOperationError("duration_required", "Remaining duration must be positive")
+        changes[field] = value
+    return changes
+
+
 def _selection_changes(user: User, values: BulkSelectionRequest) -> tuple[dict, int, int, str | None]:
     changes: dict = {}
     traffic_delta = 0
@@ -90,21 +112,14 @@ def _selection_changes(user: User, values: BulkSelectionRequest) -> tuple[dict, 
             changes["status"] = UserStatus.disabled
             status_change = UserStatus.disabled.value
         elif operation in (BulkUserOperation.add_data, BulkUserOperation.subtract_data):
-            if user.data_limit is None:
-                raise BulkOperationError("unlimited_data", f"{user.username} has unlimited traffic")
             traffic_delta += amount if operation == BulkUserOperation.add_data else -amount
         elif operation in (BulkUserOperation.add_days, BulkUserOperation.subtract_days):
-            if user.expire is None:
-                raise BulkOperationError("unlimited_expiry", f"{user.username} has unlimited duration")
             duration_delta += amount if operation == BulkUserOperation.add_days else -amount
         elif operation == BulkUserOperation.delete:
             changes["delete"] = True
         else:
             raise BulkOperationError("unsupported_operation", f"Unsupported operation: {operation.value}")
-    if traffic_delta:
-        changes["data_limit"] = max(1, int(user.data_limit or 0) + traffic_delta)
-    if duration_delta:
-        changes["expire"] = max(1, int(user.expire or 0) + duration_delta * 86400)
+    changes.update(_entitlement_changes(user, traffic_delta, duration_delta))
     return changes, traffic_delta, duration_delta, status_change
 
 
@@ -141,7 +156,8 @@ def preview_selection(db: Session, actor: Admin | object, values: BulkSelectionR
     )
 
 
-def execute_selection(db: Session, actor: Admin | object, values: BulkSelectionRequest) -> BulkSelectionResponse:
+def execute_selection(db: Session, actor: Admin | object, values: BulkSelectionRequest,
+                      *, runtime_changes: list | None = None) -> BulkSelectionResponse:
     dbactor = _db_actor(db, actor)
     # Serialize replay checks for this actor; persist results in the same
     # transaction as user changes, including deleted-user snapshots.
@@ -166,10 +182,12 @@ def execute_selection(db: Session, actor: Admin | object, values: BulkSelectionR
     results: list[BulkSelectionResult] = []
     for user in users:
         user_id, username, owner_admin_id = user.id, user.username, user.admin_id
+        previous = user.status
         try:
             with db.begin_nested():
                 changes, _, _, _ = _selection_changes(user, values)
-                if changes.pop("delete", False):
+                deleted = changes.pop("delete", False)
+                if deleted:
                     marzhelp_policy.capture_delete(db, user)
                     db.delete(user)
                     db.flush()
@@ -191,6 +209,8 @@ def execute_selection(db: Session, actor: Admin | object, values: BulkSelectionR
                         commit=False,
                         actor=dbactor,
                     )
+            if runtime_changes is not None and (deleted or user.status != previous):
+                runtime_changes.append((user_id, previous, None if deleted else user.status))
             results.append(BulkSelectionResult(user_id=user_id, username=username, status="SUCCESS"))
         except (BulkOperationError, marzhelp_policy.MarzhelpPolicyError, admin_hierarchy.HierarchyError, ValueError) as exc:
             results.append(
@@ -644,25 +664,17 @@ def _mutate_user(db: Session, job: AdminBulkJob, target: AdminBulkJobTarget) -> 
     elif operation in (BulkUserOperation.add_data, BulkUserOperation.subtract_data):
         if user.data_limit is None:
             return "SKIPPED", {"code": "unlimited_data", "before": before}
-        changes["data_limit"] = (
-            int(user.data_limit) + int(job.amount or 0)
-            if operation == BulkUserOperation.add_data
-            else max(1, int(user.data_limit) - int(job.amount or 0))
-        )
+        amount = int(job.amount or 0)
+        changes = _entitlement_changes(user, amount if operation == BulkUserOperation.add_data else -amount, 0)
     elif operation in (BulkUserOperation.add_days, BulkUserOperation.subtract_days):
-        if user.expire is None:
+        if not (user.expire or user.on_hold_expire_duration):
             return "SKIPPED", {"code": "unlimited_expiry", "before": before}
-        delta = int(job.days_amount or 0) * 86400
-        changes["expire"] = (
-            int(user.expire) + delta
-            if operation == BulkUserOperation.add_days
-            else max(1, int(user.expire) - delta)
-        )
+        days = int(job.days_amount or 0)
+        changes = _entitlement_changes(user, 0, days if operation == BulkUserOperation.add_days else -days)
     elif operation == BulkUserOperation.add_data_and_days:
-        if user.data_limit is None or user.expire is None:
+        if not user.data_limit or not (user.expire or user.on_hold_expire_duration):
             return "SKIPPED", {"code": "unlimited_combined_field", "before": before}
-        changes["data_limit"] = int(user.data_limit) + int(job.amount or 0)
-        changes["expire"] = int(user.expire) + int(job.days_amount or 0) * 86400
+        changes = _entitlement_changes(user, int(job.amount or 0), int(job.days_amount or 0))
     elif operation == BulkUserOperation.delete:
         marzhelp_policy.capture_delete(db, user)
         db.delete(user)

@@ -113,7 +113,12 @@ def test_single_usage_reset_preserves_status_and_xray_contract(
     queues_xray_add,
 ):
     admin = _admin(db)
+    from app.db.models import MarzhelpAdminSettings
+    admin.is_sudo = False
+    db.add(MarzhelpAdminSettings(admin_id=admin.id, billing_mode="USED_TRAFFIC", prevent_user_reset=False))
     user = _user(db, admin, f"reset-{starting_status.value}", starting_status)
+    user.data_limit=8192
+    db.commit()
     background = BackgroundTasks()
 
     reset_user_data_usage_route(
@@ -141,6 +146,12 @@ def test_bulk_usage_reset_preserves_non_active_statuses_without_xray_add(db, mon
             UserStatus.on_hold,
         )
     }
+    from app.db.models import MarzhelpAdminSettings
+    admin.is_sudo = False
+    db.add(MarzhelpAdminSettings(admin_id=admin.id, billing_mode="USED_TRAFFIC", prevent_user_reset=False))
+    for user in users.values():
+        user.data_limit=8192
+    db.commit()
     added = []
     monkeypatch.setattr(xray.operations, "add_user", added.append)
 

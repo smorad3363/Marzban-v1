@@ -77,7 +77,12 @@ def add_user(
     - **next_plan**: Next user plan (resets after use).
     """
 
-    # TODO expire should be datetime instead of timestamp
+    form_days = new_user.form_days
+    expected_cost = new_user.expected_cost_toman
+    if form_days is not None:
+        if new_user.expire or new_user.on_hold_expire_duration not in (None, form_days * 86400):
+            raise HTTPException(422, detail={"code": "duration_required"})
+        new_user = new_user.model_copy(update={"expire": int(datetime.now(timezone.utc).timestamp()) + form_days * 86400})
 
     actor = crud.get_admin(db, admin.username)
     dbadmin = actor
@@ -153,7 +158,7 @@ def add_user(
                     raise HTTPException(403, detail={"code": exc.code, "message": str(exc)}) from exc
                 try:
                     quote_expire = new_user.expire or None
-                    if delegated and new_user.status and new_user.status.value == "on_hold":
+                    if not form_days and delegated and new_user.status and new_user.status.value == "on_hold":
                         quote_expire = int(datetime.now(timezone.utc).timestamp()) + int(new_user.on_hold_expire_duration or 0)
                     form_preset = owner_pricing.duration_preset(db, quote_expire)
                     form_cost_toman = 0 if billing_mode == admin_billing.BillingMode.USER_CREDIT else owner_pricing.form_price(
@@ -166,6 +171,11 @@ def add_user(
                 except admin_hierarchy.HierarchyError as exc:
                     raise HTTPException(status_code=400, detail={"code": exc.code, "message": str(exc)})
 
+    if expected_cost is not None and expected_cost != form_cost_toman:
+        raise HTTPException(409, detail={"code": "tariff_quote_conflict"})
+    if form_days is not None:
+        new_user = new_user.model_copy(update={"expire": None, "on_hold_expire_duration": form_days * 86400,
+                                               "status": UserStatus.on_hold})
     if new_user.access_group_id is not None and dbadmin is not None and not new_user.proxies:
         # Owner form delegates the network choice entirely to the group.
         from app.models.proxy import ProxySettings, ProxyTypes
@@ -722,7 +732,7 @@ def bulk_user_action(
         db.rollback()
         raise
 
-    if payload.operation == BulkUserOperation.deactivate and updated:
+    if payload.operation == BulkUserOperation.deactivate and any(old != UserStatus.disabled for _, old in updated_users):
         # One reload handles the whole batch and disconnects active streams.
         bg.add_task(xray.operations.restart_all_cores)
 

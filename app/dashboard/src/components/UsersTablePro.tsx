@@ -2,6 +2,8 @@ import {ComputerDesktopIcon,CpuChipIcon,KeyIcon,CodeBracketIcon,QuestionMarkCirc
 import { TariffUserActions } from "components/plans/TariffUserActions";
 import { EmptyState } from "design-system/Console";
 import {
+  Alert,
+  AlertIcon,
   Badge,
   Box,
   Button,
@@ -140,7 +142,8 @@ const expiryPresentation = (user: User) => {
 };
 
 const UsageCell: FC<{ user: User }> = ({ user }) => {
-  const used = user.used_traffic ?? 0;
+  if (user.used_traffic == null) return <Text color="var(--panel-text-muted)" fontSize="sm">مصرف ترافیک —</Text>;
+  const used = user.used_traffic;
   const unlimited = !user.data_limit;
   const percent = unlimited ? 0 : Math.min(100, Math.max(0, (used / Math.max(user.data_limit || 1, 1)) * 100));
   const color = percent >= 95 ? "var(--panel-danger)" : percent >= 80 ? "var(--panel-warning)" : "var(--panel-success)";
@@ -187,6 +190,7 @@ const Action: FC<{ label: string; shortLabel: string; icon: React.ReactElement; 
 export const UsersTablePro: FC = () => {
   const {
     users: { users, plan_meta, creators, origins },
+    usersError, loading,
     onEditingUser,
     onDeletingUser,
     setQRCode,
@@ -212,25 +216,40 @@ export const UsersTablePro: FC = () => {
   const [limited,setLimited]=useState<User|null>(null);
   const [volume,setVolume]=useState("");
   const [days,setDays]=useState("");
-  const canEdit=(u:User)=>isOwner || (account.data?.billing_mode==="USED_TRAFFIC" && !!u.data_limit && !plan_meta[u.username]?.is_trial && (!u.admin || u.admin.username===userData.username));
+  const canEdit=(u:User)=>isOwner || (account.data?.billing_mode==="USED_TRAFFIC" && !!u.data_limit && !plan_meta[u.username] && (!u.admin || u.admin.username===userData.username));
   const openEdit=(u:User)=>{
     if(!canEdit(u)) return;
     if(isOwner) return onEditingUser(u);
     setVolume(String(Number(u.data_limit)/2**30));
-    setDays(u.expire?"0":String(Number(u.on_hold_expire_duration)/86400));
+    setDays(u.expire ? "0" : String(Math.ceil(Number(u.on_hold_expire_duration) / 86400)));
     setLimited(u);
   };
-  const saveLimited=async()=>{
-    if(!limited || busyUsername) return;
-    const bytes=Math.round(Number(volume)*2**30), n=Number(days);
-    if(!Number.isSafeInteger(bytes)||bytes<=0||!days.trim()||!Number.isSafeInteger(n)||(!limited.expire&&n<=0)) return;
+  const bytes = Math.round(Number(volume) * 2 ** 30);
+  const dayCount = Number(days);
+  const newExpiry = limited?.expire ? limited.expire + dayCount * 86400 : null;
+  const waitingDays = Math.ceil(Number(limited?.on_hold_expire_duration) / 86400);
+  const volumeError = !Number.isSafeInteger(bytes) || bytes <= 0;
+  const dayError = !days.trim() || !Number.isSafeInteger(dayCount) ||
+    (newExpiry == null ? dayCount <= 0 || !Number.isSafeInteger(dayCount * 86400) :
+      dayCount !== 0 && (newExpiry * 1000 <= Date.now() || !Number.isFinite(new Date(newExpiry * 1000).getTime())));
+  const changeDuration = limited?.expire ? dayCount !== 0 : dayCount !== waitingDays;
+  const canSave = !volumeError && !dayError && (changeDuration || bytes !== limited?.data_limit);
+  const saveLimited = async () => {
+    if (!limited || busyUsername || !canSave) return;
     setBusyUsername(limited.username);
     try {
-      await editUser({username:limited.username,...(bytes!==limited.data_limit?{data_limit:bytes}:{}),
-        ...(limited.expire?(n?{expire:limited.expire+n*86400}:{}):{on_hold_expire_duration:n*86400})} as UserCreate);
-      setLimited(null);toast({title:"تغییرات ذخیره شد",status:"success"});
-    } catch(e){toast({title:"ذخیره انجام نشد",description:localizedApiError(e),status:"error"});}
-    finally{setBusyUsername(null);}
+      await editUser({
+        username: limited.username,
+        ...(bytes !== limited.data_limit ? { data_limit: bytes } : {}),
+        // Preserve the exact waiting seconds on a volume-only edit.
+        ...(changeDuration ? newExpiry == null
+          ? { on_hold_expire_duration: dayCount * 86400 } : { expire: newExpiry } : {}),
+      } as UserCreate);
+      setLimited(null);
+      toast({title:"تغییرات ذخیره شد",status:"success"});
+    } catch (e) {
+      toast({title:"ذخیره انجام نشد", description:localizedApiError(e), status:"error"});
+    } finally { setBusyUsername(null); }
   };
   type Network={options:{id:number;tag:string;name:string}[];selected:number[];custom:boolean};
   const [network,setNetwork]=useState<(Network & {username:string})|null>(null);
@@ -366,6 +385,15 @@ export const UsersTablePro: FC = () => {
     </Box>
   );
 
+  if (usersError) {
+    return <Alert status="error" gap={2} flexWrap="wrap">
+      <AlertIcon />فهرست کاربران دریافت نشد
+      <Button size="sm" isLoading={loading} onClick={refetchUsers}>تلاش دوباره</Button>
+    </Alert>;
+  }
+  if (loading && users.length === 0) {
+    return <Text role="status" p={4} fontSize="sm">در حال دریافت کاربران…</Text>;
+  }
   if (users.length === 0) {
     return (
       <><EmptyState text="کاربری برای نمایش نیست" description="فیلترها را تغییر دهید یا کاربر جدید بسازید." /><Pagination /></>
@@ -461,21 +489,34 @@ export const UsersTablePro: FC = () => {
       <Pagination />
 
       <Modal isOpen={!!network} onClose={()=>setNetwork(null)} size="md" isCentered>
-        <ModalOverlay/><ModalContent dir="rtl" bg="var(--panel-surface)">
+        <ModalOverlay/><ModalContent dir="rtl" mx={3} maxW="min(28rem, calc(100vw - 24px))" bg="var(--panel-surface)">
         <ModalHeader fontSize="md">شبکه اختصاصی <bdi>{network?.username}</bdi></ModalHeader>
         <ModalBody maxH="55vh" overflowY="auto"><Stack>
         <Text fontSize="sm">با برداشتن همه هاست‌های یک اینباند، آن اینباند برای این کاربر غیرفعال می‌شود.</Text>
         {network?.options.map(o=><Checkbox key={o.id} isChecked={network.selected.includes(o.id)} onChange={e=>setNetwork({...network,selected:e.target.checked?[...network.selected,o.id]:network.selected.filter(x=>x!==o.id)})}><bdi>{o.tag} · {o.name} #{o.id}</bdi></Checkbox>)}</Stack></ModalBody>
-        <ModalFooter gap={2}><Button size="sm" isDisabled={!network?.selected.length} isLoading={!!busyUsername} onClick={()=>saveNetwork(false)}>ذخیره</Button><Button size="sm" isDisabled={!network?.custom||!!busyUsername} onClick={()=>saveNetwork(true)}>بازگشت به تنظیمات پلن</Button><Button size="sm" onClick={()=>setNetwork(null)}>بستن</Button></ModalFooter>
+        <ModalFooter gap={2} flexWrap="wrap" px={4}><Button size="sm" isDisabled={!network?.selected.length} isLoading={!!busyUsername} onClick={()=>saveNetwork(false)}>ذخیره</Button><Button size="sm" isDisabled={!network?.custom||!!busyUsername} onClick={()=>saveNetwork(true)} whiteSpace="normal" height="auto" minH="36px">بازگشت به تنظیمات پلن</Button><Button size="sm" onClick={()=>setNetwork(null)}>بستن</Button></ModalFooter>
         </ModalContent>
       </Modal>
-      <Modal isOpen={!!limited} onClose={()=>setLimited(null)} size="sm" isCentered>
+      <Modal isOpen={!!limited} onClose={()=>{if(!busyUsername) setLimited(null);}} size="sm" isCentered>
         <ModalOverlay/><ModalContent dir="rtl" bg="var(--panel-surface)">
           <ModalHeader fontSize="md">ویرایش سرویس <bdi>{limited?.username}</bdi></ModalHeader>
-          <ModalBody><Text as="label">حجم کل (گیگ)<Input dir="ltr" type="number" value={volume} onChange={e=>setVolume(e.target.value)}/></Text>
-          <Text as="label">{limited?.expire?"تغییر تاریخ پایان به روز (مثبت یا منفی)":"مدت از اولین اتصال (روز)"}<Input dir="ltr" type="number" value={days} onChange={e=>setDays(e.target.value)}/></Text>
-          {!!limited?.expire && Number.isFinite(Number(days)) && <Text fontSize="sm">پایان جدید {new Date((limited.expire+Number(days)*86400)*1000).toLocaleString("fa-IR")}</Text>}</ModalBody>
-          <ModalFooter gap={2}><Button size="sm" colorScheme="primary" isLoading={!!busyUsername} onClick={saveLimited}>ذخیره</Button><Button size="sm" onClick={()=>setLimited(null)}>انصراف</Button></ModalFooter>
+          <ModalBody><Stack spacing={3}>
+            <Text as="label">حجم کل (گیگ)
+              <Input dir="ltr" type="number" step="any" isInvalid={volumeError} value={volume} onChange={e=>setVolume(e.target.value)}/>
+            </Text>
+            {volumeError && <Text role="alert" fontSize="sm" color="var(--panel-danger)">حجم باید بیشتر از صفر باشد</Text>}
+            <Text as="label">{limited?.expire?"تغییر تاریخ پایان به روز (مثبت یا منفی)":"مدت از اولین اتصال (روز)"}
+              <Input dir="ltr" type="number" step={1} isInvalid={dayError} value={days} onChange={e=>setDays(e.target.value)}/>
+            </Text>
+            {dayError && <Text role="alert" fontSize="sm" color="var(--panel-danger)">
+              {limited?.expire ? "تعداد روز را به عدد صحیح وارد کنید تا تاریخ پایان در آینده باشد" : "تعداد روز باید عدد صحیح و بیشتر از صفر باشد"}
+            </Text>}
+            {!dayError && newExpiry != null && <Text fontSize="sm">پایان جدید {new Date(newExpiry*1000).toLocaleString("fa-IR",{timeZone:"Asia/Tehran"})}</Text>}
+          </Stack></ModalBody>
+          <ModalFooter gap={2}>
+            <Button size="sm" colorScheme="primary" isDisabled={!canSave} isLoading={!!busyUsername} onClick={saveLimited}>ذخیره</Button>
+            <Button size="sm" isDisabled={!!busyUsername} onClick={()=>setLimited(null)}>انصراف</Button>
+          </ModalFooter>
         </ModalContent>
       </Modal>
       <UserDetailsDrawer

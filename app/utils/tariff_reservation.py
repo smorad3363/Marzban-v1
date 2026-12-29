@@ -31,6 +31,15 @@ def require_no_pending(db, user_id):
         catalog.fail("tariff_reservation_pending", "Resolve the paid reservation first")
 
 
+def require_reservable(user):
+    """Ended services must use immediate renewal, not a new queued charge."""
+    now = int(datetime.now(timezone.utc).timestamp())
+    if (user.status in (UserStatus.expired, UserStatus.limited)
+            or (user.expire and user.expire <= now)
+            or (user.data_limit and int(user.used_traffic or 0) >= user.data_limit)):
+        catalog.fail("service_exhausted", "Renew this ended service immediately")
+
+
 def _authorized_user(db, actor, user_id):
     user = catalog._locked(db, User, user_id)
     if user is None:
@@ -70,8 +79,8 @@ def reserve(db, *, actor, user_id, plan_id, access_group_id,
             catalog.fail("idempotency_conflict")
         return row, False
     require_no_pending(db, user.id)
-    if user.next_plan is not None:
-        catalog.fail("tariff_reservation_pending", "Only one reservation is allowed")
+    require_reservable(user)
+    admin_plans.require_renewal_slot(db, user)
     if user.access_group_id is None:
         catalog.fail("access_group_required")
     buyer = db.get(Admin, user.admin_id)

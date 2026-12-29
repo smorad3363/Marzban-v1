@@ -552,7 +552,8 @@ def settle_used_traffic(db: Session, usage_by_admin: dict[int, int], *, weighted
     grouped = defaultdict(list)
     for (account_id, group_id), units in (grouped_usage or {}).items():
         grouped[account_id].append((group_id, units))
-    from app.utils.sale_facts import usage
+    from app.utils.sale_facts import usage, usage_bucket
+    sampled_at = datetime.utcnow()
     direct = defaultdict(int)
     initial = {}
     costs = defaultdict(int)
@@ -561,11 +562,15 @@ def settle_used_traffic(db: Session, usage_by_admin: dict[int, int], *, weighted
         current = admins.get(owner_id)
         while current is not None and not admin_hierarchy.is_owner(db, current):
             settings = all_settings.get(current.id)
-            if (
-                settings is None
-                or not settings.money_billing_enabled
-                or BillingMode(settings.billing_mode) != BillingMode.USED_TRAFFIC
-            ):
+            if settings is None or not settings.money_billing_enabled:
+                break
+            mode = BillingMode(settings.billing_mode)
+            if mode == BillingMode.ALLOCATED_TRAFFIC:
+                # This seller paid at provisioning. A metered ancestor still
+                # owes its own rate for actual finite-volume consumption.
+                current = admins.get(current.parent_admin_id)
+                continue
+            if mode != BillingMode.USED_TRAFFIC:
                 break
             billable[current.id] += byte_count
             fallback = [(None, (weighted_usage or {}).get(owner_id, byte_count * 10000))]
@@ -580,7 +585,7 @@ def settle_used_traffic(db: Session, usage_by_admin: dict[int, int], *, weighted
                 costs[current.id] += int(units) * price
             current = admins.get(current.parent_admin_id)
     if not billable:
-        usage(db, raw_group or {}, all_settings, direct, initial)
+        usage(db, raw_group or {}, all_settings, direct, initial, sampled_at=sampled_at)
         return set()
 
     involved = set(billable)
@@ -604,11 +609,11 @@ def settle_used_traffic(db: Session, usage_by_admin: dict[int, int], *, weighted
         parent = admins.get(admins[admin_id].parent_admin_id)
         if parent is not None and not admin_hierarchy.is_owner(db, parent):
             deltas[parent.id] += charge
-    usage(db, raw_group or {}, all_settings, direct, initial)
+    usage(db, raw_group or {}, all_settings, direct, initial, sampled_at=sampled_at)
     # Coalesce only contiguous usage settlements. A grant, refund, or purchase
     # between samples closes the old bucket so historical balances remain exact.
     db.flush()
-    operation_key = datetime.utcnow().strftime("usage:%Y%m%d%H")
+    operation_key = usage_bucket(sampled_at).strftime("usage:%Y%m%d%H%M")
     segment_key = f"{operation_key}:{uuid4().hex}"
     latest_ids = db.query(func.max(AdminMoneyTransaction.id)).filter(
         AdminMoneyTransaction.admin_id.in_(sorted(deltas))
@@ -631,6 +636,7 @@ def settle_used_traffic(db: Session, usage_by_admin: dict[int, int], *, weighted
             db.add(AdminMoneyTransaction(
                 operation_key=segment_key,
                 operation_type="usage_settlement",
+                created_at=sampled_at,
                 admin_id=admin_id,
                 actor_admin_id=admin_id,
                 counterparty_admin_id=admins[admin_id].parent_admin_id,

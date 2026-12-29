@@ -560,6 +560,11 @@ class PurchaseIntegrationTests(unittest.TestCase):
                         args45=dict(actor=acct,user_id=u.id,plan_id=pid,access_group_id=gid,
                             expected_tariff_version_id=resolved.tariff_version.id,
                             expected_price_toman=0,idempotency_key="reserve-45-days")
+                        with self.assertRaises(admin_hierarchy.HierarchyError) as limit:
+                            tariff_reservation.reserve(db,**args45)
+                        self.assertEqual(limit.exception.code,"waiting_renewal_limit")
+                        u.used_traffic=1
+                        db.commit()
                         queued,_=tariff_reservation.reserve(db,**args45)
                         db.commit()
                         self.assertEqual(available_days(wallet),30)
@@ -601,6 +606,14 @@ class PurchaseIntegrationTests(unittest.TestCase):
                     admin_plans.renew_user_from_plan(db,actor=acct,user=u,plan_id=timed.id,
                         idempotency_key="fixed-renew-"+mode,access_group_id=dedicated.id)
                     self.assertEqual(wallet.money_balance_toman, 900_000)
+                    with self.assertRaises(admin_hierarchy.HierarchyError) as limit:
+                        tariff_reservation.reserve(db,actor=acct,user_id=u.id,plan_id=timed.id,
+                            access_group_id=dedicated.id,expected_tariff_version_id=resolved.tariff_version.id,
+                            expected_price_toman=550000,idempotency_key="fixed-reserve-"+mode)
+                    self.assertEqual(limit.exception.code,"waiting_renewal_limit")
+                    self.assertEqual(wallet.money_balance_toman, 900_000)
+                    u.used_traffic=1
+                    db.commit()
                     queued,_=tariff_reservation.reserve(db,actor=acct,user_id=u.id,plan_id=timed.id,
                         access_group_id=dedicated.id,expected_tariff_version_id=resolved.tariff_version.id,
                         expected_price_toman=550000,idempotency_key="fixed-reserve-"+mode)

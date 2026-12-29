@@ -104,6 +104,10 @@ export type UserCreate = Pick<
   | "status"
   | "note"
 > & {
+  form_days?: number;
+  expected_cost_toman?: number;
+  concurrent_user_limit?: number | null;
+  on_hold_timeout?: string | null;
   access_group_id?: number | null;
 };
 

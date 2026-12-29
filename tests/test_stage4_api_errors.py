@@ -61,7 +61,7 @@ def test_internal_error_contains_only_tracking_code():
 
 
 def test_application_handlers_return_persian_envelopes_without_internal_details():
-    request = SimpleNamespace(state=SimpleNamespace(request_id="req-http"))
+    request = SimpleNamespace(url=SimpleNamespace(path="/api/user"), state=SimpleNamespace(request_id="req-http"))
     denied = http_exception_handler(
         request,
         HTTPException(

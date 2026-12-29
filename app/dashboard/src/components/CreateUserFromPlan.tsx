@@ -9,7 +9,7 @@ import { CreationErrorDetails } from "./RestrictionFollowup";
 import { queryClient } from "utils/react-query";
 import { formatBytes } from "utils/formatByte";
 
-type AvailableUserPlan = { is_trial: boolean; id: number; name: string; data_limit: number; duration_days: number; price_toman: number; concurrent_user_limit: number | null };
+type AvailableUserPlan = { current_version_id:number; is_trial: boolean; id: number; name: string; data_limit: number; duration_days: number; price_toman: number; concurrent_user_limit: number | null };
 const randomUsername = () => `u_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 export const usePlanCreation = ({ isOpen, onClose, ownerAdmin, billingMode, username }: { isOpen: boolean; onClose: () => void; ownerAdmin?: string; billingMode?: AdminPolicy["billing_mode"]; username: string }) => {
   const [planId, setPlanId] = useState("");
@@ -29,7 +29,7 @@ export const usePlanCreation = ({ isOpen, onClose, ownerAdmin, billingMode, user
   const create = useMutation(() => {
     const key = JSON.stringify([username.trim(), planId, groupId, ownerAdmin, waivePurchase]);
     if (request.current?.key !== key) request.current = { key, id: `create-${crypto.randomUUID()}` };
-    const body = { username: username.trim(), plan_id: Number(planId), access_group_id: Number(groupId), status: "on_hold", idempotency_key: request.current.id };
+    const body = { username: username.trim(), plan_id: Number(planId), expected_version_id:plan?.current_version_id, expected_price_toman:plan?.price_toman, access_group_id: Number(groupId), status: "on_hold", idempotency_key: request.current.id };
     return ownerAdmin ? fetch("/users/from-plan", { method: "POST", body, query: { owner_admin: ownerAdmin, waive_purchase: priced && waivePurchase } }) : fetch("/users/from-plan", { method: "POST", body });
   }, {
     onSuccess: () => { useDashboard.getState().refetchUsers(); ["account-summary", "available-user-plans", "access-groups", "users-summary", "dashboard-overview-v2", "admin-management", "assignable-admins"].forEach(key => queryClient.invalidateQueries(key)); toast({ title: "کاربر ساخته شد", status: "success", duration: 2200 }); onClose(); },

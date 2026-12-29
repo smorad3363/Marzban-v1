@@ -12,7 +12,7 @@ from app.jobs import record_usages
 @pytest.mark.parametrize("code", [1205, 1213])
 def test_record_usage_retries_sqlalchemy_wrapped_lock_errors(monkeypatch, code):
     db = Mock()
-    db.query.return_value.filter.return_value.order_by.return_value.with_for_update.return_value.all.return_value = [SimpleNamespace(id=7, admin_id=9, duration_multiplier_basis_points=13000)]
+    db.query.return_value.filter.return_value.order_by.return_value.with_for_update.return_value.all.return_value = [SimpleNamespace(id=7, admin_id=9, data_limit=1000, access_group_id=None, active_plan=None, is_trial=False, duration_multiplier_basis_points=13000)]
     @contextmanager
     def get_db():
         yield db

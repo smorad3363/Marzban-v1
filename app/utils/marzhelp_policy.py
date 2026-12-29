@@ -87,6 +87,10 @@ def check_service_edit(db, user, modify, actor):
         raise MarzhelpPolicyError("owner_only","Owner only")
     if owner:
         return
+    if fields - {"status"} and actor is not None:
+        from app.db.models import UserPlanAssignment
+        if db.query(UserPlanAssignment.id).filter_by(user_id=user.id).first():
+            raise MarzhelpPolicyError("service_edit_locked", "Plan terms must be changed through renewal")
     settings = _settings(db, user.admin_id, lock=True)
     if not settings or settings.billing_mode not in ("USED_TRAFFIC","ALLOCATED_TRAFFIC"):
         return

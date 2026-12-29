@@ -815,6 +815,34 @@ def _assignment_replay(
     return user, assignment
 
 
+def require_renewal_slot(db: Session, user: User) -> None:
+    """Caller holds the user lock. Replays must be resolved first."""
+    if user.next_plan is not None:
+        raise admin_hierarchy.HierarchyError("tariff_reservation_pending", "Resolve the reservation first")
+    if user.online_at or user.used_traffic or user.expire or money_billing.usage_total(db, user):
+        return
+    previous = db.query(UserPlanAssignment.id).filter_by(
+        user_id=user.id, operation_type="renew"
+    ).with_for_update().first()
+    if previous:
+        raise admin_hierarchy.HierarchyError("waiting_renewal_limit", "Already renewed before first use")
+
+
+def _confirm_plan_quote(db, buyer, plan, version, expected_version, expected_price):
+    if expected_version is None and expected_price is None:
+        return
+    from app.utils import sales_policy
+    current = db.query(AdminUserPlan.current_version_id).filter_by(id=plan.id).with_for_update().scalar()
+    override = db.query(AdminUserPlanPrice).filter_by(
+        admin_id=buyer.id, plan_id=plan.id
+    ).with_for_update().populate_existing().one_or_none()
+    amount = 0 if plan.is_trial else int(override.price_toman if override else version.price_toman or 0)
+    price = sales_policy.sale_price(db, buyer, amount, data_limit=version.data_limit)
+    if (current != version.id or (expected_version is not None and current != expected_version)
+            or (expected_price is not None and price != expected_price)):
+        raise admin_hierarchy.HierarchyError("tariff_quote_conflict", "Plan changed, confirm again")
+
+
 def create_user_from_plan(
     db: Session,
     *,
@@ -824,6 +852,8 @@ def create_user_from_plan(
     status: str,
     note: str | None,
     idempotency_key: str,
+    expected_version_id: int | None = None,
+    expected_price_toman: int | None = None,
     access_group_id: int | None = None,
     target: Admin | None = None,
     waive_purchase: bool = False,
@@ -876,6 +906,7 @@ def create_user_from_plan(
     if offer is not None:
         plan, version = offer.legacy_plan, offer.legacy_version
     from app.utils import sales_policy
+    _confirm_plan_quote(db, beneficiary, plan, version, expected_version_id, expected_price_toman)
     sales_policy.require_plan(db, beneficiary, version, access_group_id, trial=plan.is_trial)
     if plan.is_trial:
         replay = find_replay()
@@ -949,6 +980,8 @@ def renew_user_from_plan(
     user: User,
     plan_id: int,
     idempotency_key: str,
+    expected_version_id: int | None = None,
+    expected_price_toman: int | None = None,
     access_group_id: int | None = None,
 ) -> tuple[User, UserPlanAssignment, bool]:
     """Retry a rolled-back MySQL deadlock with the original operation identity."""
@@ -958,6 +991,7 @@ def renew_user_from_plan(
             return _renew_user_from_plan_once(
                 db, actor=db.get(Admin, actor_id), user=db.get(User, user_id),
                 plan_id=plan_id, idempotency_key=idempotency_key,
+                expected_version_id=expected_version_id, expected_price_toman=expected_price_toman,
                 access_group_id=access_group_id,
             )
         except OperationalError as exc:
@@ -976,6 +1010,8 @@ def _renew_user_from_plan_once(
     user: User,
     plan_id: int,
     idempotency_key: str,
+    expected_version_id: int | None = None,
+    expected_price_toman: int | None = None,
     access_group_id: int | None = None,
 ) -> tuple[User, UserPlanAssignment, bool]:
     replay = _assignment_replay(
@@ -1010,6 +1046,7 @@ def _renew_user_from_plan_once(
         return replay[0], replay[1], False
     from app.utils import tariff_reservation
     tariff_reservation.require_no_pending(db, user.id)
+    require_renewal_slot(db, user)
     requested_access_group_id = access_group_id
     if access_group_id is None:
         access_group_id = user.access_group_id
@@ -1067,6 +1104,7 @@ def _renew_user_from_plan_once(
     )
     mode = admin_billing.billing_mode(settings)
     from app.utils import sales_policy
+    _confirm_plan_quote(db, owner_account, plan, version, expected_version_id, expected_price_toman)
     sales_policy.require_plan(db, db.get(Admin, user.admin_id), version, access_group_id, trial=plan.is_trial, renewal=True)
     try:
         admin_billing.strategy_for(settings).validate_plan(version.concurrent_user_limit)

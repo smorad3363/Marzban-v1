@@ -60,6 +60,7 @@ type DashboardStateType = {
   };
   inbounds: Inbounds;
   loading: boolean;
+  usersError: boolean;
   filters: FilterType;
   subscribeUrl: string | null;
   QRcodeLinks: string[] | null;
@@ -96,44 +97,43 @@ let latestUsersRequest = 0;
 const invalidateUserAggregates = () => {
   queryClient.invalidateQueries(StatisticsQueryKey);
   queryClient.invalidateQueries(["users-summary"]);
+  queryClient.invalidateQueries(["account-summary"]);
+  queryClient.invalidateQueries(["dashboard-overview-v2"]);
+  queryClient.invalidateQueries(["daily-sales"]);
 };
 
-const fetchUsers = (query: FilterType): Promise<UsersPage> => {
+const fetchUsers = async (query: FilterType): Promise<void> => {
   const authToken = getAuthToken();
   const requestId = ++latestUsersRequest;
+  const current = () => getAuthToken() === authToken && requestId === latestUsersRequest;
   const requestQuery = Object.fromEntries(
     Object.entries(query).filter(([, value]) => value !== undefined && value !== null && value !== "" && value !== false)
   );
   useDashboard.setState({ loading: true });
-  return fetch("/users/management", { query: requestQuery })
-    .then((users) => {
-      if (getAuthToken() === authToken && requestId === latestUsersRequest) {
-        useDashboard.setState({ users });
-      }
-      return users;
-    })
-    .finally(() => {
-      if (getAuthToken() === authToken && requestId === latestUsersRequest) {
-        useDashboard.setState({ loading: false });
-      }
-    });
+  try {
+    const users = await fetch<UsersPage>("/users/management", { query: requestQuery });
+    if (!current()) return;
+    const size = query.limit || users.page_size;
+    if (size > 0 && (query.offset || 0) > 0 && (query.offset || 0) >= users.total) {
+      // Deleting the final row of a page may remove several pages in a bulk job.
+      const offset = Math.max(0, Math.ceil(users.total / size) - 1) * size;
+      useDashboard.getState().onFilterChange({ offset });
+      return;
+    }
+    useDashboard.setState({ users, usersError: false });
+  } catch {
+    if (current()) useDashboard.setState({ usersError: true });
+  } finally {
+    if (current()) useDashboard.setState({ loading: false });
+  }
 };
 
-export const fetchInbounds = () => {
+export const fetchInbounds = async () => {
   const authToken = getAuthToken();
-  return fetch("/inbounds")
-    .then((inbounds: Inbounds) => {
-      if (getAuthToken() === authToken) {
-        useDashboard.setState({
-          inbounds: new Map(Object.entries(inbounds)) as Inbounds,
-        });
-      }
-    })
-    .finally(() => {
-      if (getAuthToken() === authToken) {
-        useDashboard.setState({ loading: false });
-      }
-    });
+  const inbounds = await fetch<Record<string, InboundType[]>>("/inbounds");
+  if (getAuthToken() === authToken) {
+    useDashboard.setState({ inbounds: new Map(Object.entries(inbounds)) as Inbounds });
+  }
 };
 
 export const useDashboard = create(
@@ -153,6 +153,7 @@ export const useDashboard = create(
       plan_meta: {},
     },
     loading: true,
+    usersError: false,
     isResetingAllUsage: false,
     isEditingHosts: false,
     isEditingNodes: false,
@@ -185,12 +186,11 @@ export const useDashboard = create(
       set({ deletingUser });
     },
     onFilterChange: (filters) => {
-      set({
-        filters: {
-          ...get().filters,
-          ...filters,
-        },
-      });
+      set(state => ({
+        filters: { ...state.filters, ...filters },
+        users: { ...state.users, users: [], plan_meta: {}, creators: {}, origins: {} },
+        usersError: false,
+      }));
       get().refetchUsers();
     },
     setQRCode: (QRcodeLinks) => {
@@ -252,8 +252,11 @@ export const useDashboard = create(
     revokeSubscription: (user) => {
       return fetch(`/user/${user.username}/revoke_sub`, {
         method: "POST",
-      }).then((user) => {
-        set({ revokeSubscriptionUser: null, editingUser: user });
+      }).then((updated: User) => {
+        set(state => ({
+          revokeSubscriptionUser: null,
+          editingUser: state.editingUser?.id === updated.id ? updated : state.editingUser,
+        }));
         get().refetchUsers();
       });
     },
@@ -261,6 +264,7 @@ export const useDashboard = create(
 );
 
 export const resetDashboardState = () => {
+  ++latestUsersRequest;
   useDashboard.setState({
     version: null,
     editingUser: null,
@@ -277,6 +281,7 @@ export const resetDashboardState = () => {
       plan_meta: {},
     },
     loading: true,
+    usersError: false,
     isResetingAllUsage: false,
     isEditingHosts: false,
     isEditingNodes: false,

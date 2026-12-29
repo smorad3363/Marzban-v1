@@ -172,7 +172,7 @@ export const Pagination: FC = () => {
           icon={<NextIcon />}
           aria-label={t("next")}
           onClick={changePage.bind(null, page + 1)}
-          isDisabled={page + 1 === noPages || noPages === 0}
+          isDisabled={page + 1 >= noPages}
           minW="44px"
           minH="44px"
         />

@@ -1,5 +1,5 @@
-from datetime import datetime
-from typing import TYPE_CHECKING
+from datetime import datetime, timezone
+from itertools import chain
 
 from sqlalchemy.orm import Session
 
@@ -14,8 +14,8 @@ from app.utils.helpers import (calculate_expiration_days,
 from config import (JOB_REVIEW_USERS_INTERVAL, NOTIFY_DAYS_LEFT,
                     NOTIFY_REACHED_USAGE_PERCENT, WEBHOOK_ADDRESS)
 
-if TYPE_CHECKING:
-    from app.db.models import User
+from app.db.models import User
+from app.db.tariff_models import PlanTariffReservation
 
 
 def add_notification_reminders(db: Session, user: "User", now: datetime = datetime.utcnow()) -> None:
@@ -46,7 +46,8 @@ def add_notification_reminders(db: Session, user: "User", now: datetime = dateti
 
 def reset_user_by_next_report(db: Session, user: "User"):
     user = reset_user_by_next(db, user)
-
+    if user is None:
+        return
     xray.operations.update_user(user)
 
     report.user_data_reset_by_next(user=UserResponse.model_validate(user), user_admin=user.admin)
@@ -54,36 +55,52 @@ def reset_user_by_next_report(db: Session, user: "User"):
 
 def review():
     now = datetime.utcnow()
-    now_ts = now.timestamp()
+    now_ts = now.replace(tzinfo=timezone.utc).timestamp()
     with GetDB() as db:
-        for user in get_users(db, status=UserStatus.active):
-
+        # A paid renewal may have been blocked by a temporary account hold.
+        # Retry only pending paid rows, never manually disabled services.
+        retries = (db.query(User)
+                   .join(PlanTariffReservation, PlanTariffReservation.pending_user_id == User.id)
+                   .filter(User.status.in_([UserStatus.expired, UserStatus.limited]))
+                   .all())
+        for user in chain(retries, get_users(db, status=UserStatus.active)):
+            if user.status not in (UserStatus.active, UserStatus.expired, UserStatus.limited):
+                continue
+            if (user.status != UserStatus.active or
+                    (user.data_limit and user.used_traffic >= user.data_limit) or
+                    (user.expire and user.expire <= now_ts)):
+                db.refresh(user, with_for_update=True)
+                if user.status not in (UserStatus.active, UserStatus.expired, UserStatus.limited):
+                    db.rollback()
+                    continue
+            retry = user.status in (UserStatus.expired, UserStatus.limited)
             limited = user.data_limit and user.used_traffic >= user.data_limit
             expired = user.expire and user.expire <= now_ts
 
             if (
-                (limited or expired)
+                (retry or limited or expired)
                 and user.next_plan is not None
                 and (user.next_plan.fire_on_either or (limited and expired))
             ):
                 try:
                     reset_user_by_next_report(db, user)
                 except marzhelp_policy.MarzhelpPolicyError as exc:
-                    if exc.code not in {
-                        "queued_paid_renewal_forbidden",
-                        "seat_plan_renewal_required",
-                        "paid_reservation_activation_blocked",
-                    }:
-                        raise
-                    # Do not let an unpaid queued renewal prevent normal
-                    # limit/expiry enforcement for this or subsequent users.
-                    logger.warning(
-                        "Skipped unpaid queued renewal for user %s: %s",
-                        user.username, exc.code,
-                    )
+                    db.rollback()
+                    logger.warning("Queued renewal deferred for user %s: %s", user.username, exc.code)
+                    if retry:
+                        continue
+                    db.refresh(user, with_for_update=True)
+                    if user.status != UserStatus.active:
+                        db.rollback()
+                        continue
+                    limited = user.data_limit and user.used_traffic >= user.data_limit
+                    expired = user.expire and user.expire <= now_ts
                 else:
                     continue
 
+            if retry:
+                db.rollback()
+                continue
             if limited:
                 status = UserStatus.limited
             elif expired:

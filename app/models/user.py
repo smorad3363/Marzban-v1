@@ -139,6 +139,8 @@ class User(BaseModel):
 
 
 class UserCreate(User):
+    form_days: Optional[int] = Field(default=None, gt=0, le=24855)
+    expected_cost_toman: Optional[int] = Field(default=None, ge=0)
     username: str
     status: UserStatusCreate = None
     access_group_id: Optional[int] = Field(default=None, gt=0)

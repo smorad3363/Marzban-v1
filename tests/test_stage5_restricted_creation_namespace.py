@@ -378,7 +378,8 @@ def test_proxyless_existing_user_remains_readable_for_operator_recovery(db, monk
 def test_restricted_raw_endpoint_rejects_protected_network_and_device_fields(db, monkeypatch):
     session, _ = db
     tag, _ = _network(session, monkeypatch)
-    admin, _ = _admin(session, "used-api", billing_mode="USED_TRAFFIC")
+    admin, form_settings = _admin(session, "used-api", billing_mode="USED_TRAFFIC")
+    form_settings.user_creation_mode_id = 1
     session.get(AdminHierarchySettings, 1).enabled = True
     session.commit()
 
@@ -399,6 +400,7 @@ def test_restricted_raw_endpoint_creates_from_simple_fields(db, monkeypatch, bil
     session, _ = db
     tag, _ = _network(session, monkeypatch)
     admin, settings = _admin(session, f"simple-{billing_mode.lower()}", billing_mode=billing_mode)
+    settings.user_creation_mode_id = 1
     from datetime import datetime, timezone
     from app.db.models import OwnerDurationPreset
     session.add_all([OwnerDurationPreset(duration_days=30, multiplier_basis_points=10000, enabled=True), OwnerDurationPreset(duration_days=60, multiplier_basis_points=13000, enabled=True)])
@@ -420,7 +422,7 @@ def test_restricted_raw_endpoint_creates_from_simple_fields(db, monkeypatch, bil
         UserCreate(
             username="simple-customer",
             data_limit=2048,
-            expire=int(datetime.now(timezone.utc).timestamp()) + days * 86400,
+            form_days=days,
             note="description",
         ),
         BackgroundTasks(),
@@ -642,6 +644,16 @@ def test_custom_sales_matrix(db,monkeypatch,mode,volume,seats,charge,spent):
     auth=APIAdmin(username=child.username)
     groups=get_access_groups(session,auth,purpose="form")
     assert len(groups)==1 and groups[0].allowed_admin_ids==[] and not groups[0].hosts
+    if mode == "USED_TRAFFIC" and not volume:
+        # Unlimited metered-wallet products must be sold as a plan.
+        assert "unlimited" not in groups[0].form_kinds
+        with pytest.raises(HTTPException) as exc:
+            add_user(Request({"type":"http","method":"POST","path":"/api/user","headers":[]}),
+                     UserCreate(username="wrong",data_limit=0,access_group_id=group.id,
+                                concurrent_user_limit=seats,form_days=30), BackgroundTasks(),session,auth)
+        assert exc.value.status_code == 403
+        assert session.query(User).count() == 0
+        return
     assert ("unlimited" if not volume else "volume") in groups[0].form_kinds
     summary=sales_options(session,auth)
     assert summary["billing_mode"]==mode and "multiplier" not in str(summary)
@@ -689,10 +701,15 @@ def test_bot_only_sees_authorized_products_and_current_prices(db,monkeypatch):
     with pytest.raises(HTTPException):
         sales_options(session,bot)
     bot.api_scopes.update({"plans:read","users:write"})
+    from app.db.models import ProxyHost
+    host = session.query(ProxyHost).first()
+    dedicated = access_groups.create(session,owner,AccessGroupInput(
+        name="dedicated unlimited", inbounds=[tag],hosts={tag:[host.id]}))
+    settings.access_group_ids=[group.id]
     def offer(name,volume):
         terms=PlanTerms(owner.id,volume,30,None if volume else 2,"no_reset","replace","extend_max",False)
         template,_=catalog.create_template(session,owner,name=name,terms=terms)
-        return catalog.create_offer(session,owner,template_id=template.id,group_id=group.id,
+        return catalog.create_offer(session,owner,template_id=template.id,group_id=group.id if volume else dedicated.id,
                                     price_toman=45000,state=SaleState.ENABLED)
     volume=offer("volume",1024)
     unlimited=offer("unlimited",0)
@@ -704,6 +721,7 @@ def test_bot_only_sees_authorized_products_and_current_prices(db,monkeypatch):
     assert [(p["id"],p["price_toman"]) for p in data["create"]]==[(volume.id,54000)]
     assert not data["can_create_form"] and "45000" not in str(data)
     settings.billing_mode="USER_CREDIT"
+    settings.access_group_ids=[dedicated.id]
     settings.money_billing_enabled=False
     session.commit()
     data=sales_options(session,bot)

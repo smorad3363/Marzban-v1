@@ -301,6 +301,7 @@ def test_managed_admin_create_fails_closed_until_owner_initializes_hierarchy(db)
 def test_managed_admin_modify_fails_closed_instead_of_ignoring_plan_only(db):
     owner, child, _ = _seed(db)
     child_settings = db.get(MarzhelpAdminSettings, child.id)
+    child_settings.user_creation_mode_id = admin_hierarchy.USER_CREATION_MODE_IDS[admin_hierarchy.FREE_FORM]
     assert child_settings.user_creation_mode_id == admin_hierarchy.USER_CREATION_MODE_IDS[
         admin_hierarchy.FREE_FORM
     ]

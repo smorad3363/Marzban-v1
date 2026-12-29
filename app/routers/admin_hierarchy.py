@@ -1702,6 +1702,7 @@ def get_available_user_plan_summaries(
     policy = db.get(MarzhelpAdminSettings, actor.id)
     return [
         PlanSummary(
+            current_version_id=plan.current_version_id,
             is_trial=plan.is_trial,
             time_cost_days=(plan.version.duration_days * (plan.version.concurrent_user_limit or 1)
                             if policy and policy.billing_mode == "USER_CREDIT" else None),
@@ -2174,6 +2175,8 @@ def create_user_from_plan(
             waive_purchase=waive_purchase,
             audit_request=request,
             plan_id=values.plan_id,
+            expected_version_id=values.expected_version_id,
+            expected_price_toman=values.expected_price_toman,
             username=values.username,
             status=values.status,
             note=values.note,
@@ -2222,6 +2225,8 @@ def renew_user_from_plan(
             actor=actor,
             user=user,
             plan_id=values.plan_id,
+            expected_version_id=values.expected_version_id,
+            expected_price_toman=values.expected_price_toman,
             idempotency_key=values.idempotency_key,
             access_group_id=values.access_group_id,
         )

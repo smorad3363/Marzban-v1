@@ -508,79 +508,60 @@ const ExpiredCleanupDialog: FC<ExpiredCleanupDialogProps> = ({
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const [days, setDays] = useState("30");
-  const [matches, setMatches] = useState<string[]>([]);
-  const [matchCount, setMatchCount] = useState(0);
-  const [isChecking, setIsChecking] = useState(false);
+  const [preview, setPreview] = useState<{ cutoff: string; count: number; key: string } | null>(null);
+  const [checkFailed, setCheckFailed] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-
+  const [retry, setRetry] = useState(0);
   const cutoff = useMemo(() => {
     const value = Number(days);
-    if (!Number.isFinite(value) || value < 1) return null;
-    return new Date(
-      Date.now() - Math.round(value) * 86400 * 1000
-    ).toISOString();
-  }, [days]);
+    if (!isOpen || !Number.isSafeInteger(value) || value < 1) return null;
+    const date = new Date(Date.now() - value * 86400 * 1000);
+    return Number.isFinite(date.getTime()) && date.getUTCFullYear() > 0 ? date.toISOString() : null;
+  }, [days, isOpen, trialOnly, retry]);
 
+  // A changed cutoff immediately disarms confirmation, even during debounce.
+  const currentPreview = preview && preview.cutoff === cutoff ? preview : null;
+  const matchCount = currentPreview?.count ?? 0;
+  const isChecking = !!cutoff && !currentPreview && !checkFailed;
   useEffect(() => {
-    if (!isOpen || !cutoff) {
-      setMatches([]);
-      setMatchCount(0);
-      return;
-    }
+    setPreview(null);
+    setCheckFailed(false);
+    if (!cutoff) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
-      setIsChecking(true);
+      const options = { query: { expired_before: cutoff }, signal: controller.signal };
       try {
-        if (trialOnly) {
-          const result = await fetch<{ count: number; usernames: string[] }>("/trials/cleanup/preview", {
-            query: { expired_before: cutoff },
-            signal: controller.signal,
-          });
-          setMatches(result.usernames);
-          setMatchCount(result.count);
-        } else {
-          const result = await fetch<string[]>("/users/expired", {
-            query: { expired_before: cutoff },
-            signal: controller.signal,
-          });
-          setMatches(result);
-          setMatchCount(result.length);
-        }
-      } catch (error) {
+        const count = trialOnly
+          ? (await fetch<{ count: number }>("/trials/cleanup/preview", options)).count
+          : (await fetch<string[]>("/users/expired", options)).length;
         if (!controller.signal.aborted) {
-          setMatches([]);
-          setMatchCount(0);
-          toast({
-            title: t("usersTable.bulkFailed"),
-            description: getErrorMessage(error),
-            status: "error",
-          });
+          setPreview({ cutoff, count, key: trialOnly ? `trial-cleanup-${crypto.randomUUID()}` : "" });
         }
-      } finally {
-        if (!controller.signal.aborted) setIsChecking(false);
+      } catch {
+        if (!controller.signal.aborted) setCheckFailed(true);
       }
     }, 350);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [cutoff, isOpen, t, toast, trialOnly]);
+  }, [cutoff, trialOnly]);
 
   const removeExpired = async () => {
-    if (!cutoff || matches.length === 0 || isDeleting) return;
+    if (!currentPreview || matchCount <= 0 || isDeleting) return;
     setIsDeleting(true);
     try {
       const removed = trialOnly
-        ? (await fetch<{ count: number; usernames: string[] }>("/trials/cleanup", {
+        ? (await fetch<{ count: number }>("/trials/cleanup", {
             method: "POST",
-            body: { expired_before: cutoff, idempotency_key: `trial-cleanup-${crypto.randomUUID()}` },
-          })).usernames
-        : await fetch<string[]>("/users/expired", {
+            body: { expired_before: currentPreview.cutoff, idempotency_key: currentPreview.key },
+          })).count
+        : (await fetch<string[]>("/users/expired", {
             method: "DELETE",
-            query: { expired_before: cutoff },
-          });
+            query: { expired_before: currentPreview.cutoff },
+          })).length;
       toast({
-        title: t("usersTable.cleanupSuccess", { count: removed.length }),
+        title: t("usersTable.cleanupSuccess", { count: removed }),
         status: "success",
         duration: 5000,
         isClosable: true,
@@ -619,19 +600,21 @@ const ExpiredCleanupDialog: FC<ExpiredCleanupDialogProps> = ({
                 min="1"
                 step="1"
                 value={days}
-                onChange={(event) => setDays(event.target.value)}
+                isDisabled={isDeleting}
+                onChange={(event) => { setPreview(null); setDays(event.target.value); }}
                 dir="ltr"
               />
             </FormControl>
             <Alert
-              status={matches.length > 0 ? "error" : "info"}
+              status={matchCount > 0 ? "error" : "info"}
               borderRadius="10px"
               borderWidth="1px"
-              borderColor={matches.length > 0 ? "red.700" : "whiteAlpha.200"}
+              borderColor={matchCount > 0 ? "red.700" : "whiteAlpha.200"}
             >
               <AlertDescription fontSize="sm" lineHeight="1.8">
-                {isChecking
-                  ? t("usersTable.cleanupChecking")
+                {!cutoff ? "تعداد روز باید عدد صحیح و بیشتر از صفر باشد" :
+                  checkFailed ? <>دریافت پیش‌نمایش انجام نشد <Button size="sm" onClick={()=>setRetry(n=>n+1)}>تلاش دوباره</Button></> :
+                  isChecking ? t("usersTable.cleanupChecking")
                   : t("usersTable.cleanupMatches", { count: matchCount })}
               </AlertDescription>
             </Alert>
@@ -649,9 +632,9 @@ const ExpiredCleanupDialog: FC<ExpiredCleanupDialogProps> = ({
             leftIcon={<TrashIcon width="18px" aria-hidden="true" />}
             onClick={removeExpired}
             isLoading={isDeleting}
-            isDisabled={isChecking || matches.length === 0 || !cutoff}
+            isDisabled={isChecking || !currentPreview || matchCount <= 0 || !cutoff}
           >
-            {t("usersTable.cleanupConfirm", { count: matches.length })}
+            {t("usersTable.cleanupConfirm", { count: matchCount })}
           </Button>
         </ModalFooter>
       </ModalContent>

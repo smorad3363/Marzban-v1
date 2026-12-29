@@ -274,7 +274,7 @@ def _assert_mysql_account_plan_renewal_idempotency(engine: sa.Engine, monkeypatc
         settings = seed.get(MarzhelpAdminSettings, child.id)
         settings.billing_mode = "USER_CREDIT"
         settings.user_creation_mode_id = admin_hierarchy.USER_CREATION_MODE_IDS[admin_hierarchy.PLAN_ONLY]
-        settings.max_users = 1
+        settings.max_users = 4  # 2 devices x 30 days x two cycles
         settings.money_billing_enabled = True
         settings.money_balance_toman = 400
         settings.last_positive_charge_toman = 400
@@ -329,12 +329,14 @@ def _assert_mysql_account_plan_renewal_idempotency(engine: sa.Engine, monkeypatc
     # and the idempotency index without a deadlock or an unintended wallet debit.
     with factory() as seed:
         settings = seed.get(MarzhelpAdminSettings, admin_id)
-        settings.max_users = 2
+        settings.max_users = 10  # five 60-day debits
         settings.renewal_remaining = 2
         settings.money_balance_toman = 600
         settings.last_positive_charge_toman = 600
         seed.commit()
         first = seed.get(User, user_id)
+        first.used_traffic = 1
+        seed.commit()
         second, _, created = admin_plans.create_user_from_plan(
             seed, actor=seed.get(Admin, admin_id), plan_id=plan_id,
             username="canonical-second-user", status="active", note=None,
@@ -361,7 +363,8 @@ def _assert_mysql_account_plan_renewal_idempotency(engine: sa.Engine, monkeypatc
         assert settings.money_balance_toman == 600
         assert settings.user_count_used == 2 and settings.capacity_used == 0
         assert settings.renewal_remaining == 2 and settings.renewals_used == 3
-        assert verify.get(User, user_id).on_hold_expire_duration == 90 * 86400
+        assert verify.get(User, user_id).expire is not None
+        assert settings.spent_days == 300
         assert verify.get(User, second_id).on_hold_expire_duration == 60 * 86400
         assert verify.query(AdminMoneyTransaction).filter_by(admin_id=admin_id).count() == 0
 

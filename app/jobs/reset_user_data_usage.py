@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 from app import logger, scheduler, xray
 from app.db import crud, GetDB, get_users
@@ -32,9 +32,16 @@ def reset_user_data_usage():
             if not (now - last_reset_time).days >= num_days_to_reset:
                 continue
 
+            # A queued or overdue entitlement must be resolved by review().
+            # A periodic reset must not erase the trigger for a paid renewal.
+            if user.expire and user.expire <= now.replace(tzinfo=timezone.utc).timestamp():
+                continue
+            if user.next_plan and (user.status == UserStatus.limited or
+                                   (user.data_limit and user.used_traffic >= user.data_limit)):
+                continue
+            was_limited = user.status == UserStatus.limited
             crud.reset_user_data_usage(db, user, scheduled=True)
-            # make user active if limited on usage reset
-            if user.status == UserStatus.limited:
+            if was_limited and user.status == UserStatus.active:
                 xray.operations.add_user(user)
 
             logger.info(f"User data usage reset for User \"{user.username}\"")

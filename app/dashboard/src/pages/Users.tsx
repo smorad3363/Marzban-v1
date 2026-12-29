@@ -1,4 +1,4 @@
-import { Box, Card, Stack } from "@chakra-ui/react";
+import { Alert, AlertIcon, Box, Button, Card, Stack } from "@chakra-ui/react";
 import { AppShell } from "components/AppShell";
 import { DeleteUserModal } from "components/DeleteUserModal";
 import { FiltersCompact } from "components/FiltersCompact";
@@ -9,12 +9,14 @@ import { UserDialog } from "components/UserDialog";
 import { WorkspaceSummary } from "components/WorkspaceSummary";
 import { UsersTablePro } from "components/UsersTablePro";
 import { fetchInbounds, useDashboard } from "contexts/DashboardContext";
-import { FC, useEffect } from "react";
+import { FC, useEffect, useState } from "react";
 
 export const Users: FC = () => {
+  const [networkError, setNetworkError] = useState(false);
+  const loadNetwork = () => fetchInbounds().then(() => setNetworkError(false), () => setNetworkError(true));
   useEffect(() => {
     useDashboard.getState().refetchUsers();
-    fetchInbounds();
+    loadNetwork();
   }, []);
   return (
     <AppShell>
@@ -30,6 +32,12 @@ export const Users: FC = () => {
           boxShadow="var(--shadow-panel)"
           overflow="hidden"
         >
+          {networkError && (
+            <Alert status="error" flexWrap="wrap" gap={2}>
+              <AlertIcon />دریافت اینباندها انجام نشد
+              <Button size="sm" onClick={loadNetwork}>تلاش دوباره</Button>
+            </Alert>
+          )}
           <FiltersCompact />
           <Box px={{ base: 2, md: 3 }} pb={3}>
             <UsersTablePro />

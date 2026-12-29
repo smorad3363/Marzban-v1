@@ -25,6 +25,7 @@ def usage_command(message):
 
         statuses = {
             'active': '✅',
+            'on_hold': '⏳',
             'expired': '🕰',
             'limited': '📵',
             'disabled': '❌'}

@@ -242,12 +242,15 @@ export const UserDetailsDrawer: FC<UserDetailsDrawerProps> = ({
                     {creator&&<Detail label="سازنده" value={creator}/>}
                     <Detail label="تاریخ ایجاد" value={fmtDateTime(user.created_at)} />
                     <Detail label="آخرین فعالیت" value={fmtDateTime(user.online_at)} />
-                    <Detail label="انقضا" value={fmtExpire(user.expire)} />
+                    {!user.expire && !!user.on_hold_expire_duration ? (
+                      <Detail label="مدت از اولین اتصال" value={Math.ceil(user.on_hold_expire_duration / 86400).toLocaleString("fa-IR") + " روز"} />
+                    ) : <Detail label="انقضا" value={fmtExpire(user.expire)} />}
                     {user.form_duration_days != null && <Detail label="مدت انتخابی" value={`${user.form_duration_days} روز`} />}
                     <Detail label="سقف دستگاه" value={user.concurrent_user_limit ?? "نامحدود"} />
                   </SimpleGrid>
 
                   <Box p={3.5} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="12px" bg="var(--panel-nested)">
+                    {user.used_traffic == null ? <Text fontSize="sm">مصرف ترافیک —</Text> : <>
                     <HStack justify="space-between" align="end">
                       <Box>
                         <Text color="var(--panel-text-muted)" fontSize="xs" fontWeight="700">مصرف ترافیک</Text>
@@ -258,6 +261,7 @@ export const UserDetailsDrawer: FC<UserDetailsDrawerProps> = ({
                       <Text color={usageTone} fontSize="xs" fontWeight="700">{unlimited ? "∞" : `${Math.round(usagePercent)}٪`}</Text>
                     </HStack>
                     {!unlimited && <Progress mt={2.5} value={usagePercent} h="5px" borderRadius="full" bg="var(--panel-surface)" sx={{ "& > div": { background: usageTone } }} />}
+                    </>}
                   </Box>
 
                   <Box p={3.5} borderWidth="1px" borderColor="var(--panel-border)" borderRadius="12px" bg="var(--panel-nested)">
@@ -267,14 +271,14 @@ export const UserDetailsDrawer: FC<UserDetailsDrawerProps> = ({
 
                   <SimpleGrid columns={{ base: 1, sm: 2 }} gap={2.5}>
                     <Detail label="User-Agent آخر" value={user.sub_last_user_agent || "—"} dir="ltr" />
-                    <Detail label="دفعات بازنشانی مصرف" value={(user.reset_history?.length || 0).toLocaleString("fa-IR")} />
+                    <Detail label="دفعات بازنشانی مصرف" value={user.used_traffic == null ? "—" : (user.reset_history?.length || 0).toLocaleString("fa-IR")} />
                   </SimpleGrid>
 
                   {user.next_plan && (
                     <Box p={3.5} borderWidth="1px" borderColor="var(--panel-accent-border)" borderRadius="12px" bg="var(--panel-accent-soft)">
                       <Text color="var(--panel-accent)" fontSize="xs" fontWeight="700">پلن بعدی تنظیم‌شده</Text>
                       <Text mt={1.5} fontSize="xs">
-                        حجم: {user.next_plan.data_limit ? String(formatBytes(user.next_plan.data_limit)) : "نامحدود"} · انقضا: {fmtExpire(user.next_plan.expire)}
+                        حجم: {user.next_plan.data_limit ? String(formatBytes(user.next_plan.data_limit)) : "نامحدود"} · پایان تخمینی {fmtExpire(user.next_plan.expire)}
                       </Text>
                     </Box>
                   )}

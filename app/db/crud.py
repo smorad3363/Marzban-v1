@@ -668,9 +668,9 @@ def update_user(
                 dbproxy.excluded_inbounds = [get_or_create_inbound(db, tag) for tag in tags]
 
     if modify.status is not None:
-        from app.utils.financial_controls import mark_manual_status
-        mark_manual_status(db, dbuser)
         if dbuser.status != modify.status:
+            from app.utils.financial_controls import mark_manual_status
+            mark_manual_status(db, dbuser)
             dbuser.last_status_change = datetime.utcnow()
         dbuser.status = modify.status
         device_limit_state = dbuser.device_limit_state
@@ -856,7 +856,7 @@ def reset_user_by_next(db: Session, dbuser: User) -> User:
             db.commit()
             db.refresh(dbuser)
             return dbuser
-        except admin_hierarchy.HierarchyError as exc:
+        except (admin_hierarchy.HierarchyError, marzhelp_policy.MarzhelpPolicyError) as exc:
             db.rollback()
             raise marzhelp_policy.MarzhelpPolicyError(
                 "paid_reservation_activation_blocked", exc.code) from exc
@@ -902,14 +902,22 @@ def revoke_user_sub(db: Session, dbuser: User) -> User:
     Returns:
         User: The updated user object.
     """
-    marzhelp_policy.validate_revoke(db, dbuser)
-    dbuser.sub_revoked_at = datetime.utcnow()
+    from uuid import uuid4
+    from app.models.proxy import ProxySettings
 
-    user = UserResponse.model_validate(dbuser)
-    for proxy_type, settings in user.proxies.copy().items():
+    db.refresh(dbuser, with_for_update=True)
+    marzhelp_policy.validate_revoke(db, dbuser)
+    # Rotate only credentials. A full UserResponse is not an edit request and
+    # would re-submit the existing status, paid plan and pending reservation.
+    dbuser.sub_revoked_at = dbuser.edit_at = datetime.utcnow()
+    for proxy in dbuser.proxies:
+        settings = ProxySettings.from_dict(proxy.type, proxy.settings)
         settings.revoke()
-        user.proxies[proxy_type] = settings
-    dbuser = update_user(db, dbuser, user)
+        proxy.settings = settings.dict(no_obj=True)
+    for slot in dbuser.device_slots:
+        slot.token_version = str(uuid4())
+        slot.credentials = {}
+    sync_device_slots(db, dbuser)
 
     db.commit()
     db.refresh(dbuser)
@@ -1171,6 +1179,9 @@ def set_owner(
         User: The updated user object.
     """
     db.refresh(dbuser, with_for_update=True)
+    if dbuser.admin_id != admin.id:
+        from app.utils import tariff_reservation
+        tariff_reservation.require_no_pending(db, dbuser.id)
     ids = {value for value in (dbuser.admin_id, admin.id) if value is not None}
     db.query(MarzhelpAdminSettings).filter(MarzhelpAdminSettings.admin_id.in_(ids)).order_by(
         MarzhelpAdminSettings.admin_id).with_for_update().populate_existing().all()

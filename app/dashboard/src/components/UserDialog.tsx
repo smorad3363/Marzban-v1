@@ -558,6 +558,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
     }
   }, [editingUser, userData.username]);
 
+  const { dirtyFields } = form.formState;
   const submit = (values: FormType) => {
     if (planMode || invalidSale || timeShort || (needsQuote && !quote.isSuccess)) return;
     if (!creationDurationValid) { notifyRequiredDuration(); return; }
@@ -578,7 +579,8 @@ export const UserDialog: FC<UserDialogProps> = () => {
         username: values.username,
         data_limit: unlimitedForm ? 0 : values.data_limit,
         ...(unlimitedForm ? {concurrent_user_limit}:{}),
-        expire: Math.floor(Date.now() / 1000) + selectedRestrictedDuration * 86400,
+        form_days: selectedRestrictedDuration,
+        ...(needsQuote ? {expected_cost_toman: quote.data?.cost} : {}),
         note: values.note,
         access_group_id: values.access_group_id,
       }
@@ -587,7 +589,8 @@ export const UserDialog: FC<UserDialogProps> = () => {
         ...(!isEditing ? { expire: null, status: selectedRestrictedDuration > 0 ? "on_hold" : "active", on_hold_expire_duration: selectedRestrictedDuration > 0 ? selectedRestrictedDuration * 86400 : null, on_hold_timeout: null } : {}),
         concurrent_user_limit: finiteVolumeRequired ? null : concurrent_user_limit,
         data_limit: unlimitedForm ? 0 : values.data_limit,
-        proxies: !isEditing && values.access_group_id ? {} : mergeProxies(selected_proxies, values.proxies),
+        ...(commercialForm ? {form_days:selectedRestrictedDuration, expected_cost_toman:needsQuote ? quote.data?.cost : undefined} : {}),
+        ...(!isEditing && values.access_group_id ? {} : {proxies:mergeProxies(selected_proxies, values.proxies)}),
         ...(!isEditing && values.access_group_id ? {inbounds:{}} : {}),
         data_limit_reset_strategy:
           values.data_limit && values.data_limit > 0
@@ -601,6 +604,7 @@ export const UserDialog: FC<UserDialogProps> = () => {
             : "active",
       }) as UserCreate;
 
+    if (!isEditing && values.access_group_id) delete (body as Partial<UserCreate>).proxies;
     // A waiting, unlimited Owner service has no duration to submit; preserve its
     // existing state on metadata edits without supplying an invalid on-hold payload.
     if (isEditing && editingUser?.status === "on_hold" && !editingUser.on_hold_expire_duration
@@ -616,16 +620,20 @@ export const UserDialog: FC<UserDialogProps> = () => {
 
     let savedUsername = values.username;
     const delegatedCreate = !isEditing && shouldAssignOwner;
-    const operation = delegatedCreate
+    if (isEditing && shouldAssignOwner && Object.keys(dirtyFields).some(key => key !== "owner_admin")) {
+      setLoading(false);
+      toast({title:"تغییر مالک را جدا از ویرایش مشخصات ذخیره کنید.", status:"warning"});
+      return;
+    }
+    const operation = isEditing && shouldAssignOwner
+      ? fetch<User>(`/user/${encodeURIComponent(savedUsername)}/set-owner`, {
+          method: "PUT", query: { admin_username: requestedOwner },
+        })
+      : delegatedCreate
       ? fetch<User>("/user", { method: "POST", body, query: { owner_admin: requestedOwner, waive_purchase: selectedOwner?.policy.billing_mode === "ALLOCATED_TRAFFIC" && waivePurchase } })
       : methods[method](body);
     const request = operation.then(async (savedUser) => {
       if (savedUser) savedUsername = savedUser.username;
-      if (isEditing && shouldAssignOwner) {
-        await fetch(`/user/${encodeURIComponent(savedUsername)}/set-owner`, {
-          method: "PUT", query: { admin_username: requestedOwner },
-        });
-      }
       if (shouldAssignOwner) {
         ["admin-management", "assignable-admins", "account-summary", "users-summary", "dashboard-overview-v2"].forEach(key => queryClient.invalidateQueries(key));
         useDashboard.getState().refetchUsers();
@@ -783,10 +791,10 @@ export const UserDialog: FC<UserDialogProps> = () => {
                           >
                             <option value="">{userData.username}</option>
                             {adminsQuery.data?.filter((admin) => !admin.is_sudo).map((admin) => {
-                              const isFull = !isEditing && admin.quota.max_users !== null &&
+                              const isFull = admin.quota.max_users !== null &&
                                 admin.quota.current_users >= admin.quota.max_users;
                               return (
-                                <option key={admin.username} value={admin.username} disabled={isFull || (!isEditing && admin.account_status !== "ACTIVE")}>
+                                <option key={admin.username} value={admin.username} disabled={(isFull || admin.account_status !== "ACTIVE") && admin.username !== editingUser?.admin?.username}>
                                   {admin.username} — {billingLabels[admin.policy.billing_mode || ""] || "نامشخص"}{admin.quota.max_users !== null ? ` (${admin.quota.current_users}/${admin.quota.max_users})` : ""}
                                 </option>
                               );

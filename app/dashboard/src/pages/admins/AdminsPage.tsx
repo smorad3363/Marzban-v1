@@ -119,6 +119,12 @@ export const AdminsPage: FC = () => {
     { keepPreviousData: true, enabled: canManage, refetchInterval: 15000 }
   );
 
+  useEffect(() => {
+    if (query.isSuccess && !query.isPreviousData && page > 0 && page * PAGE_SIZE >= query.data.total) {
+      setPage(Math.max(0, Math.ceil(query.data.total / PAGE_SIZE) - 1));
+    }
+  }, [page, query.data, query.isPreviousData, query.isSuccess]);
+
   const refreshAdminData = () => {
     queryClient.invalidateQueries("admin-management");
     queryClient.invalidateQueries("admin-hierarchy-tree");

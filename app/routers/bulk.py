@@ -23,6 +23,18 @@ from app.utils.audit import AuditLogService
 router = APIRouter(tags=["Bulk Operations"], prefix="/api", responses={401: responses._401})
 
 
+def _sync_runtime(bg, changes):
+    """Changing quota alone does not require disconnecting all clients."""
+    online = {"active", "on_hold"}
+    if any(old in online and new not in online for _, old, new in changes):
+        # Removing credentials alone leaves existing connections open.
+        bg.add_task(xray.operations.restart_all_cores)
+        return
+    for user_id, old, new in changes:
+        if old not in online and new in online:
+            bg.add_task(xray.operations.update_user_by_id, user_id=user_id)
+
+
 @router.post("/users/bulk-selection/preview", response_model=BulkSelectionPreview)
 def preview_checked_users(
     values: BulkSelectionRequest,
@@ -43,13 +55,13 @@ def execute_checked_users(
     db: Session = Depends(get_db),
     admin: Admin = Depends(Admin.get_current),
 ):
+    runtime_changes = []
     try:
-        result = bulk_operations.execute_selection(db, admin, values)
+        result = bulk_operations.execute_selection(db, admin, values, runtime_changes=runtime_changes)
     except Exception as exc:
         db.rollback()
         _raise_domain(exc)
-    if result.success:
-        bg.add_task(xray.operations.restart_all_cores)
+    _sync_runtime(bg, runtime_changes)
     AuditLogService.log(
         db,
         admin,
@@ -135,20 +147,17 @@ def _execute(
     successful = 0
     if processed_ids:
         target_type = "USER" if expected_kind == "USER" else "ADMIN"
-        successful = (
-            db.query(AdminBulkJobTarget)
-            .filter(
-                AdminBulkJobTarget.job_id == job.id,
-                AdminBulkJobTarget.target_type == target_type,
-                AdminBulkJobTarget.target_id.in_(processed_ids),
-                AdminBulkJobTarget.status == "SUCCESS",
-            )
-            .count()
-        )
-    if expected_kind == "USER" and successful:
-        # One bounded post-commit reload synchronizes every successful mutation in
-        # this chunk without holding database locks during Xray I/O.
-        bg.add_task(xray.operations.restart_all_cores)
+        targets = (db.query(AdminBulkJobTarget.target_id, AdminBulkJobTarget.result_details)
+                   .filter(AdminBulkJobTarget.job_id == job.id,
+                           AdminBulkJobTarget.target_type == target_type,
+                           AdminBulkJobTarget.target_id.in_(processed_ids),
+                           AdminBulkJobTarget.status == "SUCCESS").all())
+        successful = len(targets)
+        if target_type == "USER":
+            _sync_runtime(bg, [
+                (uid, details["before"]["status"], details.get("after", {}).get("status"))
+                for uid, details in targets
+            ])
     AuditLogService.log(
         db,
         admin,

@@ -370,6 +370,8 @@ def quote_reservation(username: str, values: ReservationQuoteInput,
     try:
         user = tariff_reservation._authorized_user(db, actor, user.id)
         tariff_reservation.require_no_pending(db, user.id)
+        tariff_reservation.require_reservable(user)
+        admin_plans.require_renewal_slot(db, user)
         if user.next_plan is not None:
             catalog.fail("tariff_reservation_pending")
         buyer = db.get(DBAdmin, user.admin_id)

@@ -353,6 +353,7 @@ class PlanResponse(BaseModel):
 
 
 class PlanSummary(BaseModel):
+    current_version_id: Optional[int] = None
     is_trial: bool = False
     time_cost_days: Optional[int] = None
     id: int
@@ -423,6 +424,8 @@ class AccessGroupNetworkOption(BaseModel):
 
 
 class PlanUserCreate(BaseModel):
+    expected_price_toman: Optional[int] = Field(default=None, ge=0)
+    expected_version_id: Optional[int] = Field(default=None, gt=0)
     username: str
     plan_id: int
     access_group_id: Optional[int] = Field(default=None, gt=0)
@@ -432,6 +435,8 @@ class PlanUserCreate(BaseModel):
 
 
 class PlanRenewRequest(BaseModel):
+    expected_price_toman: Optional[int] = Field(default=None, ge=0)
+    expected_version_id: Optional[int] = Field(default=None, gt=0)
     plan_id: int
     access_group_id: Optional[int] = Field(default=None, gt=0)
     idempotency_key: str = Field(min_length=8, max_length=128)

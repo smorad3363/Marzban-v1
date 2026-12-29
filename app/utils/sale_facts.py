@@ -59,12 +59,16 @@ def split_usage(db, admin_id):
                 unlimited_usage_bytes=int(totals.get("unlimited", 0)))
 
 
-def usage(db, raw, settings, rates, initial, *, unlimited=False, trial=False):
+def usage_bucket(now):
+    """Keep ledger and usage facts on the same UTC half-hour (Tehran midnight)."""
+    return now.replace(minute=30 if now.minute >= 30 else 0, second=0, microsecond=0)
+
+
+def usage(db, raw, settings, rates, initial, *, unlimited=False, trial=False, sampled_at=None):
     category = "trial_usage" if trial else "unlimited" if unlimited else "usage"
     # Allocate the original integer settlement remainder to direct groups
     # in stable group order before descendant usage. Never count upstream legs.
-    now = datetime.utcnow()
-    hour = now.replace(minute=30 if now.minute >= 30 else 0, second=0, microsecond=0)
+    hour = usage_bucket(sampled_at or datetime.utcnow())
     divisor = (1 << 30) * 10000
     rows = []
     buckets = {}
