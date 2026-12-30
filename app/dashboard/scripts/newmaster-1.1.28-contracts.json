@@ -26,9 +26,9 @@
   "sources": {
     "Dockerfile": "cc16ef00a2119ec6b29a2cef8f63e6c708dc192be4a8bfd72f2ca548f5c66d8f",
     "README.md": "4de3d99d3385aac0319a8bb3780b2cca05c1380b363901faa616572ed381194d",
-    "RELEASES.md": "bff3c2bffc2fe22487b11fe51214c5ef5ce864ebd6a74c08dd6567c16a929214",
-    "VERSION": "88804ba15933968c7cdea26762dc0a9a6d938a2a816b48b5c270931c7fc9e982",
-    "app/__init__.py": "7f978be147b988776c6e3193b27df561515d2f6f422cc70b509ce38c906295da",
+    "RELEASES.md": "fc94886fef9e29f94784220baa39222e7869c08b26039fa5987a1ff10e4d87f1",
+    "VERSION": "f4fb95ed8ab3f613774e30982f3dd3e4b88a69200b2e2b96f44deef85c3b830f",
+    "app/__init__.py": "d1dba46004a230ba011c57ac70aaf6cb8e36b97f342e88c3873090729891bd0a",
     "app/dashboard/src/contexts/DashboardContext.tsx": "f3cb54e0ad66565b67736d8200ee0785d91e277030e205a7c55385090e2370c9",
     "app/dashboard/src/service/http.ts": "11a10271d174ee935ffdb92d1c869d823f0ab29c9e1ab7729bb17c8df24ee8e3",
     "app/dashboard/src/types/Admin.ts": "17ad1116c003339288f436e9bde15e5455567d6c6dc3b6d98b33bb06c31c336a",
@@ -93,7 +93,7 @@
     "app/xray/config.py": "5a6b4f2ef11e47deb1c2c5caa528693e306d5714e12b834030f338ac0964c610",
     "app/xray/node.py": "0d2a7b768d8a14e2574b05ed7b8900b50a6c0b35f2909fadba74f6c089d7cb8b",
     "docker-compose.node.yml": "799f2c282e559d470869e615f922763d156ac11adff2f919a7a114ab70b6e21e",
-    "docker-compose.yml": "8e7867a9a01bd972fbc632b407ab29d939633d68c28982075853c58bae60e7ee",
+    "docker-compose.yml": "af474545803d4ec968b6f4c805a59b0410555ac35d3925bf512d1c4df39047f5",
     "docs/NEWMASTER-SYNC-2026-12-28.md": "c05ec8e119b7f7e9c01f5e9d395ce4e297010caf52ff6cdcec558c6be8c33470",
     "docs/NEWMASTER-TARIFFS.md": "41ffc241fdfc80e35224bf8bd689648f445e45d6c94c9f9cf7e2967e4002b549",
     "docs/NEWMASTER_CHECKPOINT.md": "c280422632592062ec32c7c6ffe8df99889e5f6c1717552cc285f76cb839e30a",
@@ -109,7 +109,7 @@
     "node_runtime/memory.py": "1404c6158b2a847839a45282aaf6de804b4e76fddc9514324fe80aa1192e69d8",
     "scripts/Dockerfile.dev": "4f9d1fd2d67696f743bd249300c6400ea11a30c2bed74ab77cb4d3f1dc6f5458",
     "scripts/install-xray.sh": "d4524d54c14bdf36014295233714b20639b7654b2990f7fab352628f7acff04a",
-    "scripts/marzban.sh": "cbbc4c509e9b131f5d2f42fd4a3a2dd6932ecf521383acaa3d96f2f707079553",
+    "scripts/marzban.sh": "93d5ba54377a77bc17d9a9a5b2d538cc85ca4e03cb93c78a25816aa1305a02d2",
     "scripts/migrate_shadowsocks2022.py": "dd774251fca093e0bd59f0a833db4255f2833433a4df1d55b144323cd3abbb17",
     "tests/node_memory_e2e.py": "fc5f2d4f9ccf90c2e1aab5c13ccedfd005c6ce3ceeea9ec849dfb384e2685cb0",
     "tests/node_panel_e2e.sh": "482c36668e3bf051a66b973c92053226b4cffcc299148851a9a749d203c5e91c",
@@ -149,6 +149,7 @@
     "xray_api/proto/proxy/shadowsocks_2022/account_pb2.py": "91089eed1e5ef3bcf67bb6de15354e10ba077328e351d8468fb0fce076f4dafb",
     "xray_api/types/account.py": "2f3aada729a9a6c3860d33fce7cc53fa4564600bc4c4b99fdb88ccfcd644ea2b",
     "xray_config.json": "6a2084fe879ef2371a9649d27c81993de5e20be56f49fadf5ea224831972cf7c",
-    ".github/workflows/branch-hygiene.yml": "9e7a1f78b53e8863378fa71bd407956aa2837dc11421f8c4a45fd5e3addd1c89"
+    ".github/workflows/branch-hygiene.yml": "9e7a1f78b53e8863378fa71bd407956aa2837dc11421f8c4a45fd5e3addd1c89",
+    "docs/RELEASE_NOTES_v1.1.29.md": "3fb4519955f9f5032bb2579bc8e2c1ad6d734390e12f9c761749134636fc41ca"
   }
 }
