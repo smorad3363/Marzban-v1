@@ -192,6 +192,13 @@ def ensure_admin_namespace_prefix(db: Session, admin: Admin) -> str:
 
 
 def customer_username(db: Session, admin: Admin, requested_username: str) -> str:
+    # The owner bot allocates unique counter logins before issuing the invoice.
+    # A numeric counter cannot overlap any administrator's u-prefixed namespace.
+    counter, _, suffix = requested_username.partition("_")
+    if (admin.is_sudo and counter.isascii() and counter.isdecimal()
+            and len(counter) >= 6 and int(counter) >= 170000 and suffix
+            and len(requested_username) <= MAX_CUSTOMER_USERNAME_LENGTH):
+        return requested_username
     prefix = ensure_admin_namespace_prefix(db, admin)
     final_username = f"{prefix}_{requested_username}"
     if len(final_username) > MAX_CUSTOMER_USERNAME_LENGTH:

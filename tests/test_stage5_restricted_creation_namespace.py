@@ -796,3 +796,17 @@ def test_owner_group_supplies_network(db, monkeypatch):
     user = session.query(User).filter_by(username=saved.username).one()
     assert user.access_group_id == group.id
     assert user.proxies
+
+
+def test_owner_counter_login_matches_invoice_without_affecting_reseller_namespaces(db):
+    session, _ = db
+    from app.utils import marzhelp_policy
+
+    owner, _ = _admin(session, "counter-owner")
+    owner.is_sudo = True
+    reseller, _ = _admin(session, "counter-reseller")
+    session.flush()
+    login = "170000_Javaher_Support"
+    assert marzhelp_policy.customer_username(session, owner, login) == login
+    assert marzhelp_policy.customer_username(session, reseller, login) == f"{reseller.user_namespace_prefix}_{login}"
+    assert marzhelp_policy.customer_username(session, owner, "ordinary") == f"{owner.user_namespace_prefix}_ordinary"
